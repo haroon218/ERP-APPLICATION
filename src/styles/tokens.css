@@ -1,0 +1,79 @@
+/* Design tokens (docs/18-ux-design-system.md Section 3). Light is the default; .dark on <html> switches. */
+:root {
+  --bg: #f7f8fa;
+  --surface: #ffffff;
+  --surface-2: #f1f3f6;
+  --border: #e1e5eb;
+  --border-strong: #8792a2;
+  --text: #1a2029;
+  --text-muted: #5a6472;
+  --text-disabled: #9aa3af;
+  /* Tenant brand colour: ThemeService overrides --brand-500/600/50 per company. */
+  --brand-500: #2563eb;
+  --brand-600: #1d4fd7;
+  --brand-50: #eef4ff;
+  --on-brand: #ffffff;
+  --success: #15803d;
+  --success-bg: #e8f6ec;
+  --warning: #b45309;
+  --warning-bg: #fef4e2;
+  --danger: #b91c1c;
+  --danger-bg: #fdecec;
+  --info: #0369a1;
+  --info-bg: #e6f3fa;
+  --focus: #2563eb;
+
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 20px;
+  --sp-6: 24px;
+  --sp-8: 32px;
+  --sp-10: 40px;
+  --sp-12: 48px;
+
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 10px;
+  --r-full: 9999px;
+
+  --shadow-1: 0 1px 2px rgba(16, 24, 40, 0.06);
+  --shadow-2: 0 4px 12px rgba(16, 24, 40, 0.1);
+  --shadow-3: 0 12px 32px rgba(16, 24, 40, 0.16);
+
+  --dur-fast: 100ms;
+  --dur: 160ms;
+  --dur-slow: 240ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+
+  --sidebar-w: 248px;
+  --sidebar-w-collapsed: 56px;
+  --topbar-h: 52px;
+  color-scheme: light;
+}
+
+.dark {
+  --bg: #0f1216;
+  --surface: #171b21;
+  --surface-2: #1e232b;
+  --border: #2b323c;
+  --border-strong: #6b7685;
+  --text: #e8ecf1;
+  --text-muted: #a3adba;
+  --text-disabled: #5f6875;
+  --brand-500: #5b8def;
+  --brand-600: #7ba4f4;
+  --brand-50: #172554;
+  --on-brand: #0b1220;
+  --success: #4ade80;
+  --success-bg: #10291a;
+  --warning: #fbbf24;
+  --warning-bg: #2e2208;
+  --danger: #f87171;
+  --danger-bg: #2f1414;
+  --info: #38bdf8;
+  --info-bg: #0c2836;
+  --focus: #93b4f8;
+  color-scheme: dark;
+}

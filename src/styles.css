@@ -1,0 +1,129 @@
+@import 'tailwindcss';
+@import './styles/tokens.css';
+
+/* Map design tokens into Tailwind theme so utilities like bg-surface work. */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-text: var(--text);
+  --color-muted: var(--text-muted);
+  --color-brand: var(--brand-500);
+  --color-brand-hover: var(--brand-600);
+  --color-brand-soft: var(--brand-50);
+  --color-on-brand: var(--on-brand);
+  --color-success: var(--success);
+  --color-success-bg: var(--success-bg);
+  --color-warning: var(--warning);
+  --color-warning-bg: var(--warning-bg);
+  --color-danger: var(--danger);
+  --color-danger-bg: var(--danger-bg);
+  --color-info: var(--info);
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: Inter, 'Noto Naskh Arabic', 'Noto Nastaliq Urdu', system-ui, -apple-system, 'Segoe UI',
+    Roboto, sans-serif;
+  font-size: 14px;
+  line-height: 22px;
+  -webkit-font-smoothing: antialiased;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.erp-control {
+  height: 36px;
+  width: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--text);
+  padding: 0 var(--sp-3);
+  font: inherit;
+  transition: border-color var(--dur-fast) var(--ease);
+}
+.erp-control:hover {
+  border-color: var(--text-muted);
+}
+.erp-control:disabled {
+  color: var(--text-disabled);
+  background: var(--surface-2);
+}
+.erp-control[aria-invalid='true'] {
+  border-color: var(--danger);
+}
+.erp-control.compact {
+  height: 32px;
+  padding: 0 var(--sp-2);
+}
+
+.erp-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 20px;
+}
+.erp-table th {
+  text-align: start;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: var(--surface-2);
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  white-space: nowrap;
+}
+.erp-table td {
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--border);
+}
+.erp-table tbody tr:hover {
+  background: var(--surface-2);
+}
+.erp-table th.num,
+.erp-table td.num {
+  text-align: end;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+}
+
+@keyframes erp-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
