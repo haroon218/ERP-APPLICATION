@@ -16,7 +16,11 @@ export interface ProblemDetails {
   detail?: string;
   instance?: string;
   request_id?: string;
+  /** Field messages keyed by field path, as the API sends them: `{ "lines[0].qty": "must be > 0" }`. */
+  fields?: Record<string, string>;
+  /** Older draft of the contract: a list of field errors. Still read if present. */
   errors?: ProblemFieldError[];
+  /** Optional hint on how to fix the problem. */
   fix?: string;
 }
 
@@ -76,5 +80,6 @@ export function isProblem(v: unknown): v is ProblemDetails {
 export function fieldErrors(p: ProblemDetails | null | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   for (const e of p?.errors ?? []) out[e.field] = e.message;
+  for (const [field, message] of Object.entries(p?.fields ?? {})) out[field] = message;
   return out;
 }

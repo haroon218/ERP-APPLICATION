@@ -1,0 +1,357 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal, viewChild } from '@angular/core';
+import { ContextStore } from '../../core/context/context.store';
+import { ProblemDetails, fieldErrors, toProblem } from '../../core/errors/problem';
+import { newIdempotencyKey } from '../../core/http/interceptors';
+import { ToastService } from '../../core/notify/toast.service';
+import { ShortcutService } from '../../core/shortcuts/shortcut.service';
+import { LookupApi, MoneyAccount, PartyRef, Warehouse, itemDetail, itemLabel, partyDetail, partyLabel } from '../../shared/data/lookup.api';
+import { MoneyPipe } from '../../shared/pipes/format.pipes';
+import {
+  AutocompleteComponent,
+  ButtonComponent,
+  CardComponent,
+  DecimalInputComponent,
+  ErrorStateComponent,
+  FormFieldComponent,
+  InputComponent,
+  LineColumn,
+  LineGridComponent,
+  PageHeaderComponent,
+  SelectComponent,
+  SkeletonComponent,
+} from '../../shared/ui';
+import { dec, formatMoney, sum, toFixed, toMoneyString } from '../../shared/util/decimal';
+import {
+  ItemLine,
+  blankItemLine,
+  defaultsFor,
+  isFilled,
+  linePrecision,
+  priceIn,
+  reconcileLines,
+  uomOf,
+  uomOptions,
+} from '../../shared/util/doc-lines';
+import { today } from '../../shared/util/load';
+import { PurchaseApi, QuickPurchaseRequest } from './purchase.api';
+
+export interface PurchaseTotals {
+  subtotal: string;
+  charges: string;
+  total: string;
+  paid: string;
+  payable: string;
+}
+
+/** Totals of a Quick Purchase. Paying more than the bill is not allowed (it would be a vendor advance). */
+export function computePurchaseTotals(lineAmounts: string[], charges: string, paidNow: string): PurchaseTotals {
+  const subtotal = sum(lineAmounts);
+  const total = subtotal.plus(dec(charges));
+  const paid = dec(paidNow);
+  return {
+    subtotal: toFixed(subtotal, 2),
+    charges: toFixed(charges, 2),
+    total: toFixed(total, 2),
+    paid: toFixed(paid, 2),
+    payable: toFixed(total.minus(paid), 2),
+  };
+}
+
+/** Quick Purchase: one screen for bill + stock in + optional payment (Scenario 1). */
+@Component({
+  selector: 'erp-quick-purchase-page',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [
+    MoneyPipe,
+    AutocompleteComponent,
+    ButtonComponent,
+    CardComponent,
+    DecimalInputComponent,
+    ErrorStateComponent,
+    FormFieldComponent,
+    InputComponent,
+    LineGridComponent,
+    PageHeaderComponent,
+    SelectComponent,
+    SkeletonComponent,
+  ],
+  template: `
+    <erp-page-header title="Quick Purchase" subtitle="Stock comes in and the vendor bill is recorded in one step">
+      <button erp-button type="button" (click)="reset()">New <kbd>Alt N</kbd></button>
+      <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">Save <kbd>Ctrl S</kbd></button>
+    </erp-page-header>
+
+    @if (mastersError(); as err) {
+      <erp-error-state [problem]="err" (retry)="loadMasters()" />
+    } @else if (!ready()) {
+      <erp-card><erp-skeleton [lines]="6" height="36px" /></erp-card>
+    } @else {
+      <div class="doc-split">
+        <div class="doc-stack">
+          @if (saveError(); as p) {
+            <div class="note note-danger" role="alert">
+              <strong>{{ p.title }}</strong>
+              @if (p.detail) {
+                <span>{{ p.detail }}</span>
+              }
+              @if (p.fix) {
+                <span>{{ p.fix }}</span>
+              }
+            </div>
+          }
+          <erp-card>
+            <div class="doc-head">
+              <erp-form-field label="Vendor" [required]="true" [error]="errors()['vendor_id']">
+                <erp-autocomplete #vendorBox [search]="lookups.searchVendors" [display]="partyLabel" [detail]="partyDetail" [(selected)]="vendor" [invalid]="!!errors()['vendor_id']" placeholder="Type a vendor name" ariaLabel="Vendor" />
+              </erp-form-field>
+              <erp-form-field label="Date" [required]="true" [error]="errors()['doc_date']">
+                <erp-input type="date" [(value)]="docDate" ariaLabel="Date" />
+              </erp-form-field>
+              <erp-form-field label="Receive into" [required]="true" [error]="errors()['warehouse_id']">
+                <erp-select [options]="warehouseOptions()" [(value)]="warehouseId" ariaLabel="Warehouse" />
+              </erp-form-field>
+              <erp-form-field label="Vendor bill no." hint="The number printed on the vendor's bill.">
+                <erp-input [(value)]="vendorRef" ariaLabel="Vendor bill number" />
+              </erp-form-field>
+            </div>
+          </erp-card>
+
+          <erp-card title="Items" [flush]="true">
+            <erp-line-grid #grid [columns]="columns" [rows]="rows()" (rowsChange)="setRows($event)" [newRow]="newRow" (lookupPicked)="onItemPicked($event)" />
+            @if (errors()['lines']; as msg) {
+              <p class="line-error" role="alert">{{ msg }}</p>
+            }
+          </erp-card>
+        </div>
+
+        <erp-card title="Total">
+          <div class="doc-stack">
+            <erp-form-field label="Freight and other charges" hint="Added to the cost of the items, by value.">
+              <erp-decimal-input [(value)]="charges" [precision]="2" ariaLabel="Freight and other charges" />
+            </erp-form-field>
+            <dl class="totals">
+              <dt>Items</dt>
+              <dd>{{ totals().subtotal | money }}</dd>
+              <dt>Charges</dt>
+              <dd>{{ totals().charges | money }}</dd>
+              <dt class="grand">Bill total</dt>
+              <dd class="grand">{{ totals().total | money: 2 : currency() }}</dd>
+            </dl>
+            <erp-form-field label="Paid now" hint="Leave 0 to buy on credit." [error]="errors()['payment.amount']">
+              <erp-decimal-input [(value)]="paidNow" [precision]="2" [invalid]="!!errors()['payment.amount']" ariaLabel="Paid now" />
+            </erp-form-field>
+            @if (hasPayment()) {
+              <erp-form-field label="Paid from" [required]="true" [error]="errors()['payment.account_id']">
+                <erp-select [options]="accountOptions()" [(value)]="accountId" [invalid]="!!errors()['payment.account_id']" ariaLabel="Paid from" />
+              </erp-form-field>
+            }
+            <dl class="totals">
+              <dt>You will owe the vendor</dt>
+              <dd class="grand">{{ totals().payable | money }}</dd>
+            </dl>
+            @if (owes()) {
+              <erp-form-field label="Pay by" [error]="errors()['due_date']">
+                <erp-input type="date" [(value)]="dueDate" ariaLabel="Due date" />
+              </erp-form-field>
+            }
+            <button erp-button variant="primary" size="lg" type="button" [loading]="saving()" (click)="save()">Save purchase</button>
+          </div>
+        </erp-card>
+      </div>
+    }
+  `,
+  styles: `
+    .line-error {
+      margin: 0;
+      padding: var(--sp-2) var(--sp-3);
+      color: var(--danger);
+      font-size: 13px;
+    }
+  `,
+})
+export class QuickPurchasePage {
+  private readonly api = inject(PurchaseApi);
+  protected readonly lookups = inject(LookupApi);
+  private readonly ctx = inject(ContextStore);
+  private readonly toast = inject(ToastService);
+
+  protected readonly partyLabel = partyLabel;
+  protected readonly partyDetail = partyDetail;
+  protected readonly newRow = blankItemLine;
+  protected readonly currency = this.ctx.currency;
+
+  private readonly warehouses = signal<Warehouse[]>([]);
+  private readonly accounts = signal<MoneyAccount[]>([]);
+  protected readonly ready = signal(false);
+  protected readonly mastersError = signal<ProblemDetails | null>(null);
+
+  protected readonly vendor = signal<PartyRef | null>(null);
+  protected readonly docDate = signal(today());
+  protected readonly warehouseId = signal<string | null>(null);
+  protected readonly vendorRef = signal('');
+  protected readonly rows = signal<ItemLine[]>([blankItemLine()]);
+  protected readonly charges = signal('');
+  protected readonly paidNow = signal('');
+  protected readonly accountId = signal<string | null>(null);
+  protected readonly dueDate = signal('');
+
+  protected readonly saving = signal(false);
+  protected readonly saveError = signal<ProblemDetails | null>(null);
+  protected readonly errors = signal<Record<string, string>>({});
+  private idempotencyKey = newIdempotencyKey();
+
+  private readonly grid = viewChild<LineGridComponent<ItemLine>>('grid');
+  private readonly vendorBox = viewChild<AutocompleteComponent<PartyRef>>('vendorBox');
+
+  protected readonly warehouseOptions = computed(() => {
+    const branch = this.ctx.branchId();
+    const list = this.warehouses();
+    const mine = list.filter((w) => !branch || w.branch_id === branch);
+    return (mine.length ? mine : list).map((w) => ({ value: w.id, label: w.name }));
+  });
+  protected readonly accountOptions = computed(() => this.accounts().map((a) => ({ value: a.id, label: a.name })));
+
+  protected readonly totals = computed(() =>
+    computePurchaseTotals(
+      this.rows()
+        .filter(isFilled)
+        .map((l) => l.amount || '0'),
+      this.charges(),
+      this.paidNow(),
+    ),
+  );
+  protected readonly hasPayment = computed(() => dec(this.paidNow()).gt(0));
+  protected readonly owes = computed(() => dec(this.totals().payable).gt(0));
+
+  protected readonly columns: LineColumn<ItemLine>[] = [
+    { key: 'item', header: 'Item', type: 'lookup', search: this.lookups.searchItems, display: itemLabel, detail: itemDetail, placeholder: 'Type name, code or scan', error: (_, i) => this.errors()[`lines[${i}].item_id`] },
+    { key: 'uom_id', header: 'Unit', type: 'select', width: '110px', options: (r) => uomOptions(r.item) },
+    { key: 'qty', header: 'Qty', type: 'decimal', width: '120px', precision: linePrecision, error: (_, i) => this.errors()[`lines[${i}].entered_qty`] },
+    { key: 'price', header: 'Cost', type: 'decimal', width: '130px', precision: 4, error: (_, i) => this.errors()[`lines[${i}].unit_price`] },
+    { key: 'amount', header: 'Amount', type: 'readonly', width: '130px', numeric: true, format: (r) => (r.amount ? formatMoney(r.amount) : '') },
+  ];
+
+  constructor() {
+    inject(ShortcutService).registerFor(inject(DestroyRef), [
+      { combo: 'ctrl+s', description: 'Save the purchase', handler: () => this.save() },
+      { combo: 'alt+n', description: 'New purchase', handler: () => this.reset() },
+    ]);
+    this.loadMasters();
+  }
+
+  protected loadMasters(): void {
+    this.mastersError.set(null);
+    let pending = 2;
+    const done = (): void => {
+      if (--pending === 0) {
+        this.ready.set(true);
+        this.applyDefaults();
+        setTimeout(() => this.vendorBox()?.focus());
+      }
+    };
+    const fail = (e: unknown): void => this.mastersError.set(toProblem(e));
+    this.lookups.warehouses().subscribe({ next: (w) => (this.warehouses.set(w), done()), error: fail });
+    this.lookups.moneyAccounts().subscribe({ next: (a) => (this.accounts.set(a), done()), error: fail });
+  }
+
+  private applyDefaults(): void {
+    if (!this.warehouseId()) this.warehouseId.set(this.warehouseOptions()[0]?.value ?? null);
+    if (!this.accountId()) {
+      const cash = this.accounts().find((a) => a.kind === 'cash') ?? this.accounts()[0];
+      this.accountId.set(cash?.id ?? null);
+    }
+  }
+
+  protected setRows(next: ItemLine[]): void {
+    const prev = this.rows();
+    // A unit change re-prices the line from the item's cost in the new unit.
+    const repriced = next.map((l) => {
+      const p = prev.find((x) => x._id === l._id);
+      const uom = uomOf(l.item, l.uom_id);
+      return p && l.item && uom && p.item === l.item && p.uom_id !== l.uom_id ? { ...l, price: priceIn(l.item, uom, 'purchase') } : l;
+    });
+    this.rows.set(reconcileLines(prev, repriced, false));
+  }
+
+  protected onItemPicked(e: { index: number; key: string; option: unknown }): void {
+    const row = this.rows()[e.index];
+    if (!row?.item) return;
+    const d = defaultsFor(row.item, 'purchase');
+    this.setRows(this.rows().map((l, i) => (i === e.index ? { ...l, uom_id: d.uom_id, price: d.price === '0' ? '' : d.price } : l)));
+  }
+
+  private validate(): Record<string, string> {
+    const errors: Record<string, string> = {};
+    if (!this.vendor()) errors['vendor_id'] = 'Choose the vendor.';
+    if (!this.docDate()) errors['doc_date'] = 'Enter the date.';
+    if (!this.warehouseId()) errors['warehouse_id'] = 'Choose where the stock goes.';
+    const lines = this.rows().filter((l) => l.item);
+    if (!lines.length) errors['lines'] = 'Add at least one item.';
+    this.rows().forEach((l, i) => {
+      if (!l.item) return;
+      if (l.qty === '' || dec(l.qty).lte(0)) errors[`lines[${i}].entered_qty`] = 'Enter a quantity.';
+      if (l.price === '') errors[`lines[${i}].unit_price`] = 'Enter the cost.';
+    });
+    const t = this.totals();
+    if (dec(t.paid).gt(dec(t.total))) errors['payment.amount'] = 'Paid now is more than the bill total.';
+    if (this.hasPayment() && !this.accountId()) errors['payment.account_id'] = 'Choose where the money was paid from.';
+    return errors;
+  }
+
+  protected save(): void {
+    if (this.saving() || !this.ready()) return;
+    const errors = this.validate();
+    this.errors.set(errors);
+    this.saveError.set(null);
+    if (Object.keys(errors).length) {
+      this.toast.warning('Cannot save yet', Object.values(errors)[0]);
+      return;
+    }
+    const account = this.accounts().find((a) => a.id === this.accountId());
+    const body: QuickPurchaseRequest = {
+      vendor_id: this.vendor()!.id,
+      doc_date: this.docDate(),
+      warehouse_id: this.warehouseId()!,
+      vendor_ref: this.vendorRef().trim() || undefined,
+      lines: this.rows()
+        .filter((l) => l.item)
+        .map((l) => ({ item_id: l.item!.id, entered_qty: l.qty, entered_uom_id: l.uom_id, unit_price: toMoneyString(l.price) })),
+      charges: dec(this.charges()).gt(0) ? [{ charge_type: 'freight', amount: toMoneyString(this.charges()), alloc_method: 'value' }] : [],
+      payment:
+        this.hasPayment() && account
+          ? { method: account.kind === 'cash' ? 'cash' : 'bank', account_id: account.id, amount: toMoneyString(this.paidNow()) }
+          : undefined,
+      due_date: this.owes() && this.dueDate() ? this.dueDate() : undefined,
+    };
+    this.saving.set(true);
+    this.api.quickPurchase(body, this.idempotencyKey).subscribe({
+      next: (res) => {
+        this.toast.success(`Purchase ${res.doc_no} saved`, dec(res.payable).gt(0) ? `You owe ${formatMoney(res.payable)}.` : 'Paid in full.');
+        for (const w of res.warnings ?? []) this.toast.warning(w.message);
+        this.reset();
+      },
+      error: (e: unknown) => {
+        const p = toProblem(e);
+        // A rejected request was not saved: the corrected one is a new request. A lost reply keeps its key.
+        if (p.status >= 400 && p.status < 500) this.idempotencyKey = newIdempotencyKey();
+        this.saveError.set(p);
+        this.errors.set(fieldErrors(p));
+        this.saving.set(false);
+      },
+    });
+  }
+
+  protected reset(): void {
+    this.idempotencyKey = newIdempotencyKey();
+    this.vendor.set(null);
+    this.vendorRef.set('');
+    this.rows.set([blankItemLine()]);
+    this.charges.set('');
+    this.paidNow.set('');
+    this.dueDate.set('');
+    this.errors.set({});
+    this.saveError.set(null);
+    this.saving.set(false);
+    setTimeout(() => this.vendorBox()?.focus());
+  }
+}

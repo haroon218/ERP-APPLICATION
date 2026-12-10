@@ -1,0 +1,302 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
+import { Observable, forkJoin, map, of, switchMap } from 'rxjs';
+import { ProblemDetails, fieldErrors, toProblem } from '../../core/errors/problem';
+import { ToastService } from '../../core/notify/toast.service';
+import { ShortcutService } from '../../core/shortcuts/shortcut.service';
+import { LookupApi } from '../../shared/data/lookup.api';
+import {
+  ButtonComponent,
+  CardComponent,
+  DecimalInputComponent,
+  ErrorStateComponent,
+  FormFieldComponent,
+  InputComponent,
+  PageHeaderComponent,
+  SelectComponent,
+  SkeletonComponent,
+} from '../../shared/ui';
+import {
+  FormField,
+  ItemDetail,
+  ItemFormSchema,
+  ItemValues,
+  ItemsApi,
+  createRequest,
+  patchRequest,
+  simpleItemSchema,
+  toFormSchema,
+  valuesOf,
+} from './items.api';
+
+/** Validates values against the schema. Returns messages keyed by field. */
+export function validateItem(schema: ItemFormSchema, values: ItemValues, editing = false): Record<string, string> {
+  const errors: Record<string, string> = {};
+  for (const section of schema.sections) {
+    for (const f of section.fields) {
+      if (editing && f.createOnly) continue;
+      const v = values[f.key];
+      if (f.required && (v === undefined || v === null || v === '')) errors[f.key] = `${f.label} is required.`;
+    }
+  }
+  return errors;
+}
+
+/**
+ * Item form with progressive disclosure. A new item shows only name, barcode, unit, cost price,
+ * sale price and category. For an existing item the server says which sections to show
+ * (GET /inventory/items/{id}/form-schema), and advanced options are switched on one at a time.
+ */
+@Component({
+  selector: 'erp-item-form-page',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [
+    RouterLink,
+    ButtonComponent,
+    CardComponent,
+    DecimalInputComponent,
+    ErrorStateComponent,
+    FormFieldComponent,
+    InputComponent,
+    PageHeaderComponent,
+    SelectComponent,
+    SkeletonComponent,
+  ],
+  template: `
+    <erp-page-header [title]="id() ? 'Edit item' : 'New item'" subtitle="Only the basics are needed. Switch on advanced options when an item needs them.">
+      @if (id()) {
+        <a erp-button [routerLink]="['/items', id(), 'story']">Item Story</a>
+      }
+      <a erp-button routerLink="/items">Cancel</a>
+      <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">Save <kbd>Ctrl S</kbd></button>
+    </erp-page-header>
+
+    @if (loadError(); as err) {
+      <erp-error-state [problem]="err" (retry)="load()" />
+    } @else if (!schema()) {
+      <erp-card><erp-skeleton [lines]="6" height="36px" /></erp-card>
+    } @else {
+      <form class="doc-stack" (submit)="$event.preventDefault(); save()" novalidate>
+        @if (saveError(); as p) {
+          <div class="note note-danger" role="alert">
+            <strong>{{ p.title }}</strong>
+            @if (p.detail) {
+              <span>{{ p.detail }}</span>
+            }
+            @if (p.fix) {
+              <span>{{ p.fix }}</span>
+            }
+          </div>
+        }
+        @for (section of schema()!.sections; track section.id) {
+          <erp-card [title]="section.title">
+            @if (section.note) {
+              <p class="muted">{{ section.note }}</p>
+            }
+            @if (section.fields.length) {
+              <div class="grid">
+                @for (f of section.fields; track f.key) {
+                  <erp-form-field [label]="f.label" [required]="!!f.required && !locked(f)" [hint]="locked(f) ? 'Set when the item was created.' : (f.hint ?? '')" [error]="errors()[f.key]">
+                    @switch (f.type) {
+                      @case ('decimal') {
+                        <erp-decimal-input [value]="text(f)" (valueChange)="set(f.key, $event)" [precision]="f.precision ?? 2" [disabled]="locked(f)" [invalid]="!!errors()[f.key]" [ariaLabel]="f.label" />
+                      }
+                      @case ('select') {
+                        <erp-select [options]="f.options ?? []" [value]="text(f) || null" (valueChange)="set(f.key, $event)" [disabled]="locked(f)" [invalid]="!!errors()[f.key]" [clearable]="!f.required" [ariaLabel]="f.label" />
+                      }
+                      @case ('bool') {
+                        <input type="checkbox" [checked]="values()[f.key] === true" [disabled]="locked(f)" (change)="set(f.key, $any($event.target).checked)" [attr.aria-label]="f.label" />
+                      }
+                      @default {
+                        <erp-input [value]="text(f)" (valueChange)="set(f.key, $event)" [disabled]="locked(f)" [invalid]="!!errors()[f.key]" [ariaLabel]="f.label" />
+                      }
+                    }
+                  </erp-form-field>
+                }
+              </div>
+            }
+          </erp-card>
+        }
+
+        @if (schema()!.available_features.length) {
+          <erp-card title="Advanced options">
+            <p class="muted">Off by default. Switch one on and its section appears above.</p>
+            <ul class="features">
+              @for (f of schema()!.available_features; track f.key) {
+                <li>
+                  <label>
+                    <input type="checkbox" [checked]="f.enabled" [disabled]="toggling() === f.key" (change)="toggleFeature(f.key, $any($event.target))" />
+                    <span><strong>{{ f.label }}</strong><br /><span class="muted">{{ f.description }}</span></span>
+                  </label>
+                </li>
+              }
+            </ul>
+          </erp-card>
+        } @else if (!id()) {
+          <p class="muted">Batches, expiry, serial numbers, more units and recipes can be switched on after the item is saved.</p>
+        }
+      </form>
+    }
+  `,
+  styles: `
+    form {
+      max-width: 880px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: var(--sp-4);
+    }
+    .features {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: var(--sp-3);
+    }
+    .features label {
+      display: flex;
+      gap: var(--sp-2);
+      align-items: flex-start;
+      cursor: pointer;
+    }
+    p.muted {
+      margin: 0 0 var(--sp-3);
+      font-size: 13px;
+    }
+  `,
+})
+export class ItemFormPage {
+  private readonly api = inject(ItemsApi);
+  private readonly lookups = inject(LookupApi);
+  private readonly router = inject(Router);
+  private readonly toast = inject(ToastService);
+
+  /** Route param; empty for a new item. */
+  readonly id = input<string>('');
+
+  protected readonly schema = signal<ItemFormSchema | null>(null);
+  protected readonly values = signal<ItemValues>({});
+  protected readonly errors = signal<Record<string, string>>({});
+  protected readonly loadError = signal<ProblemDetails | null>(null);
+  protected readonly saveError = signal<ProblemDetails | null>(null);
+  protected readonly saving = signal(false);
+  protected readonly toggling = signal<string | null>(null);
+  protected readonly editing = computed(() => !!this.id());
+  private version = 0;
+  private options: { units: { value: string; label: string }[]; categories: { value: string; label: string }[] } = { units: [], categories: [] };
+
+  constructor() {
+    inject(ShortcutService).registerFor(inject(DestroyRef), [
+      { combo: 'ctrl+s', description: 'Save the item', handler: () => this.save() },
+    ]);
+    queueMicrotask(() => this.load());
+  }
+
+  protected load(): void {
+    this.loadError.set(null);
+    this.schema.set(null);
+    const id = this.id();
+    forkJoin([this.lookups.uoms(), this.lookups.categories()])
+      .pipe(
+        switchMap(([uoms, cats]) => {
+          this.options = {
+            units: uoms.map((u) => ({ value: u.code, label: u.name ? `${u.name} (${u.code})` : u.code })),
+            categories: cats.map((c) => ({ value: c.id, label: c.name })),
+          };
+          if (!id) return of(simpleItemSchema(this.options.units, this.options.categories));
+          return this.api.get(id).pipe(
+            switchMap((item) => {
+              this.accept(item);
+              return this.schemaFor(item);
+            }),
+          );
+        }),
+      )
+      .subscribe({
+        next: (s) => this.schema.set(s),
+        error: (e: unknown) => this.loadError.set(toProblem(e)),
+      });
+  }
+
+  private accept(item: ItemDetail): void {
+    this.version = item.version;
+    this.values.set(valuesOf(item));
+  }
+
+  private schemaFor(item: ItemDetail): Observable<ItemFormSchema> {
+    return this.api
+      .formSchema(item.id)
+      .pipe(map((wire) => toFormSchema(wire, this.options.units, this.options.categories, item.features)));
+  }
+
+  /** Create-only fields (unit, opening cost, barcode) are shown but locked on an existing item. */
+  protected locked(f: FormField): boolean {
+    return this.editing() && !!f.createOnly;
+  }
+
+  protected text(f: FormField): string {
+    const v = this.values()[f.key];
+    return typeof v === 'string' ? v : '';
+  }
+
+  protected set(key: string, value: string | boolean | null): void {
+    this.values.update((v) => ({ ...v, [key]: value }));
+    if (this.errors()[key]) this.errors.update(({ [key]: _, ...rest }) => rest);
+  }
+
+  /** Switches an advanced section on or off, then reloads the sections the server shows. */
+  protected toggleFeature(key: string, box: HTMLInputElement): void {
+    const id = this.id();
+    const on = box.checked;
+    if (!id || this.toggling()) return;
+    this.toggling.set(key);
+    this.api
+      .setFeature(id, key, on)
+      .pipe(
+        switchMap((item) => {
+          this.version = item.version;
+          return this.schemaFor(item);
+        }),
+      )
+      .subscribe({
+        next: (s) => {
+          this.schema.set(s);
+          this.toggling.set(null);
+        },
+        error: (e: unknown) => {
+          this.toggling.set(null);
+          box.checked = !on; // the server refused: show the option as it really is
+          this.toast.problem(toProblem(e));
+        },
+      });
+  }
+
+  protected save(): void {
+    const schema = this.schema();
+    if (!schema || this.saving()) return;
+    const id = this.id();
+    const errors = validateItem(schema, this.values(), !!id);
+    this.errors.set(errors);
+    this.saveError.set(null);
+    if (Object.keys(errors).length) {
+      this.toast.warning('Some fields need attention', Object.values(errors)[0]);
+      return;
+    }
+    this.saving.set(true);
+    const req = id ? this.api.update(id, patchRequest(this.version, this.values())) : this.api.create(createRequest(this.values()));
+    req.subscribe({
+      next: (item) => {
+        this.toast.success(id ? 'Item saved' : 'Item created', id ? undefined : `${item.name} · ${item.code}`);
+        void this.router.navigateByUrl('/items');
+      },
+      error: (e: unknown) => {
+        const p = toProblem(e);
+        this.saveError.set(p);
+        this.errors.set(fieldErrors(p));
+        this.saving.set(false);
+      },
+    });
+  }
+}

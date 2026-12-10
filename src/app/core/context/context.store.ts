@@ -1,16 +1,24 @@
 import { Injectable, computed, effect, inject, signal } from '@angular/core';
-import { AuthStore, CompanyAccess } from '../auth/auth.store';
+import { AuthStore, BranchRef, CompanyAccess } from '../auth/auth.store';
+import { ApiClient } from '../http/api-client';
 
 const COMPANY_KEY = 'erp.company';
 const BRANCH_KEY = 'erp.branch';
 
-/** Which company and branch the user is working in. Sent as X-Company-Id / X-Branch-Id. */
+/**
+ * Which company and branch the user is working in. The company is sent as X-Company-Id on every
+ * API call (the API requires it on company data); the branch as X-Branch-Id.
+ */
 @Injectable({ providedIn: 'root' })
 export class ContextStore {
   private readonly auth = inject(AuthStore);
+  private readonly api = inject(ApiClient);
 
   private readonly chosenCompany = signal<string | null>(localStorage.getItem(COMPANY_KEY));
   private readonly chosenBranch = signal<string | null>(localStorage.getItem(BRANCH_KEY));
+  /** Branches loaded from GET /branches, for the company they belong to. */
+  private readonly loaded = signal<{ companyId: string; list: BranchRef[] } | null>(null);
+  private loadingFor: string | null = null;
 
   readonly companies = computed<CompanyAccess[]>(() => this.auth.me()?.companies ?? []);
 
@@ -22,7 +30,17 @@ export class ContextStore {
 
   readonly companyId = computed(() => this.company()?.id ?? null);
   readonly currency = computed(() => this.company()?.base_currency ?? 'PKR');
-  readonly branches = computed(() => this.company()?.branches ?? []);
+
+  /** Active branches of the company that the user's scope allows. */
+  readonly branches = computed<BranchRef[]>(() => {
+    const company = this.company();
+    if (!company) return [];
+    const loaded = this.loaded();
+    const all = company.branches ?? (loaded?.companyId === company.id ? loaded.list : []);
+    const scope = this.auth.me()?.scope;
+    const allowed = scope && !scope.all_branches ? new Set(scope.branch_ids ?? []) : null;
+    return all.filter((b) => b.is_active !== false && (!allowed || allowed.has(b.id)));
+  });
 
   readonly branch = computed(() => {
     const list = this.branches();
@@ -51,5 +69,21 @@ export class ContextStore {
 
   setBranch(id: string): void {
     if (this.branches().some((b) => b.id === id)) this.chosenBranch.set(id);
+  }
+
+  /**
+   * Loads the active company's branches from GET /branches (once per company). /auth/me does not
+   * list branches. Without permission to view branches the list stays empty and no branch is sent.
+   */
+  loadBranches(): void {
+    const company = this.company();
+    if (!company || company.branches) return;
+    if (this.loaded()?.companyId === company.id || this.loadingFor === company.id) return;
+    this.loadingFor = company.id;
+    this.api.list<BranchRef>('/branches', { limit: 200 }, { silent: true }).subscribe({
+      next: (page) => this.loaded.set({ companyId: company.id, list: page.data }),
+      error: () => this.loaded.set({ companyId: company.id, list: [] }),
+      complete: () => (this.loadingFor = null),
+    });
   }
 }

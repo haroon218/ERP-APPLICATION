@@ -3,22 +3,44 @@ import { Router } from '@angular/router';
 import { Observable, catchError, finalize, map, of, shareReplay, tap, throwError } from 'rxjs';
 import { ApiClient } from '../http/api-client';
 
+export interface BranchRef {
+  id: string;
+  code: string;
+  name: string;
+  is_active?: boolean;
+}
+
+/** A company the user can switch to (GET /auth/me `companies[]`). */
 export interface CompanyAccess {
   id: string;
   code: string;
   name: string;
   base_currency: string;
   brand_color?: string | null;
-  branches: { id: string; code: string; name: string }[];
+  /** Not sent by /auth/me today; branches are loaded from GET /branches. Used when present. */
+  branches?: BranchRef[];
 }
 
+/** Branches and warehouses the user may work in, within the active company. */
+export interface AccessScope {
+  all_branches: boolean;
+  branch_ids?: string[];
+  all_warehouses: boolean;
+  warehouse_ids?: string[];
+}
+
+/** GET /auth/me */
 export interface Me {
   user: { id: string; email: string; full_name: string; locale: string };
   tenant: { id: string; name: string; slug: string };
   companies: CompanyAccess[];
+  /** The company named by X-Company-Id on the /auth/me call, if any. */
+  company_id?: string | null;
   /** Permission codes "module.resource.action". "*" means everything (owner). */
   permissions: string[];
-  features: string[];
+  scope?: AccessScope;
+  /** Tenant feature flags, if the API sends them. */
+  features?: string[];
 }
 
 export interface LoginRequest {
@@ -27,18 +49,20 @@ export interface LoginRequest {
   password: string;
 }
 
+/** POST /auth/login and POST /auth/refresh */
 export interface TokenResponse {
   access_token: string;
+  refresh_token: string;
+  token_type?: string;
   expires_in: number;
-  /** Present only when the server does not use an httpOnly cookie for the refresh token. */
-  refresh_token?: string;
 }
 
 const REFRESH_KEY = 'erp.refresh';
 
 /**
- * Session state. The access token lives in memory only. The refresh token is an httpOnly cookie
- * set by the API; if the API returns it in the body instead, it is kept in sessionStorage.
+ * Session state. The access token lives in memory only; it is never written to storage.
+ * The refresh token comes in the response body and is kept in sessionStorage, so a reload in
+ * the same tab stays signed in and closing the tab signs out.
  */
 @Injectable({ providedIn: 'root' })
 export class AuthStore {
@@ -104,8 +128,12 @@ export class AuthStore {
   refresh(): Observable<string> {
     if (this.refreshInFlight) return this.refreshInFlight;
     const stored = sessionStorage.getItem(REFRESH_KEY);
+    if (!stored) {
+      this.clear();
+      return throwError(() => ({ title: 'Please sign in', status: 401, code: 'no_refresh_token' }));
+    }
     this.refreshInFlight = this.api
-      .post<TokenResponse>('/auth/refresh', stored ? { refresh_token: stored } : {}, {
+      .post<TokenResponse>('/auth/refresh', { refresh_token: stored }, {
         silent: true,
         skipAuth: true,
       })
@@ -126,15 +154,18 @@ export class AuthStore {
     return this.api.get<Me>('/auth/me', undefined, { silent: true }).pipe(tap((me) => this.meSignal.set(me)));
   }
 
+  /** Revokes the refresh token on the server (if there is one), then drops the session locally. */
   logout(): void {
     const stored = sessionStorage.getItem(REFRESH_KEY);
+    const done = (): void => {
+      this.clear();
+      void this.router.navigate(['/login']);
+    };
+    if (!stored) return done();
     this.api
-      .post<void>('/auth/logout', stored ? { refresh_token: stored } : {}, { silent: true, skipAuth: true })
+      .post<void>('/auth/logout', { refresh_token: stored }, { silent: true, skipAuth: true })
       .pipe(catchError(() => of(undefined)))
-      .subscribe(() => {
-        this.clear();
-        void this.router.navigate(['/login']);
-      });
+      .subscribe(done);
   }
 
   /** Drops the session locally (used when refresh fails). */
@@ -146,6 +177,7 @@ export class AuthStore {
 
   private acceptTokens(t: TokenResponse): void {
     this.token.set(t.access_token);
+    // Refresh tokens rotate: always keep the newest one.
     if (t.refresh_token) sessionStorage.setItem(REFRESH_KEY, t.refresh_token);
   }
 }

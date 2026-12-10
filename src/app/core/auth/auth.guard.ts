@@ -12,7 +12,7 @@ export const authGuard: CanActivateFn = (_route, state) => {
   );
 };
 
-/** Route guard for a permission: `canActivate: [authGuard, permissionGuard('sales.invoice.create')]`. */
+/** Route guard for a permission: `canActivate: [authGuard, permissionGuard('sales.quick_sale.create')]`. */
 export function permissionGuard(permission: string): CanActivateFn {
   return () => {
     const auth = inject(AuthStore);

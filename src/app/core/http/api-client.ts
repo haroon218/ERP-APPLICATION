@@ -1,6 +1,6 @@
 import { HttpClient, HttpContext, HttpContextToken, HttpParams } from '@angular/common/http';
 import { Injectable, InjectionToken, inject } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, map } from 'rxjs';
 
 /** Base URL of the API. The dev server proxies /api to the Go backend. */
 export const API_BASE_URL = new InjectionToken<string>('API_BASE_URL', {
@@ -13,10 +13,26 @@ export const SILENT_ERRORS = new HttpContextToken<boolean>(() => false);
 /** Set on auth endpoints so the auth interceptor does not attach a token or try to refresh. */
 export const SKIP_AUTH = new HttpContextToken<boolean>(() => false);
 
-/** List envelope: keyset pagination only (docs/16-api-design.md Section 2). */
+/**
+ * List page as the app uses it: keyset pagination only (docs/16-api-design.md Section 2).
+ * The wire format is `{ items, next_cursor? }` (next_cursor is left out on the last page);
+ * `ApiClient.list` converts it to this shape so screens see one form.
+ */
 export interface Page<T> {
   data: T[];
   next_cursor: string | null;
+}
+
+/** List body as the API sends it. `data` is accepted too, for endpoints written to the older draft. */
+export interface WirePage<T> {
+  items?: T[] | null;
+  data?: T[] | null;
+  next_cursor?: string | null;
+}
+
+/** Converts a wire list body to a Page. */
+export function toPage<T>(body: WirePage<T> | null | undefined): Page<T> {
+  return { data: body?.items ?? body?.data ?? [], next_cursor: body?.next_cursor || null };
 }
 
 export type QueryValue = string | number | boolean | null | undefined;
@@ -25,6 +41,8 @@ export type Query = Record<string, QueryValue>;
 export interface RequestOptions {
   silent?: boolean;
   skipAuth?: boolean;
+  /** Reuse one key for every retry of the same save, so the server does not post the document twice. */
+  idempotencyKey?: string;
 }
 
 /** Thin typed wrapper over HttpClient. Feature API services use only this. */
@@ -38,11 +56,18 @@ export class ApiClient {
   }
 
   list<T>(path: string, query?: Query, opts?: RequestOptions): Observable<Page<T>> {
-    return this.get<Page<T>>(path, query, opts);
+    return this.get<WirePage<T>>(path, query, opts).pipe(map((body) => toPage(body)));
   }
 
   post<T>(path: string, body: unknown, opts?: RequestOptions): Observable<T> {
-    return this.http.post<T>(this.base + path, body, { context: ctx(opts), withCredentials: !!opts?.skipAuth });
+    return this.http.post<T>(this.base + path, body, {
+      context: ctx(opts),
+      headers: opts?.idempotencyKey ? { 'Idempotency-Key': opts.idempotencyKey } : undefined,
+    });
+  }
+
+  put<T>(path: string, body: unknown, opts?: RequestOptions): Observable<T> {
+    return this.http.put<T>(this.base + path, body, { context: ctx(opts) });
   }
 
   patch<T>(path: string, body: unknown, opts?: RequestOptions): Observable<T> {
