@@ -1,39 +1,40 @@
 import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
-import { ApiWarning } from '../../core/errors/problem';
-import { ApiClient, Page } from '../../core/http/api-client';
-import { PartyRef } from '../../shared/data/lookup.api';
+import { ApiClient } from '../../core/http/api-client';
+import { PartyRef, PaymentMethod } from '../../shared/data/lookup.api';
 import { Allocation, OpenItem } from '../../shared/util/allocation';
+import { clean } from '../../shared/util/body';
+import { dateOnly } from '../../shared/util/dates';
 
+/** POST /sales/receipts (sales ReceiptInput). Allocations left out = oldest bills first. */
 export interface ReceiptRequest {
-  party_id: string;
-  doc_date: string;
-  method: string;
-  account_id: string;
+  customer_id: string;
+  date: string;
+  method: PaymentMethod;
   amount: string;
   reference?: string;
-  /** Send either explicit allocations or auto_allocate. */
+  notes?: string;
   allocations?: Allocation[];
-  auto_allocate?: 'oldest_first';
 }
 
+/** acct.PaymentResult */
 export interface ReceiptResult {
   id: string;
   doc_no: string;
-  amount: string;
-  allocated: string;
+  journal_id: string;
+  allocations: Allocation[] | null;
   /** Kept as an advance when the payment is more than the open bills. */
-  unallocated: string;
-  balance_after: string;
-  warnings?: ApiWarning[];
+  unallocated_amount: string;
+  party_balance: string;
 }
 
-/** One row of the party ledger (khata), oldest first, with a running balance. */
-export interface LedgerRow {
-  id: string;
-  date: string;
-  doc_type: string;
+/** One row of the customer ledger (khata), oldest first, with a running balance. */
+export interface KhataRow {
+  doc_date: string;
+  due_date?: string | null;
   doc_no: string;
+  source_type: string;
+  source_id: string;
   description: string;
   /** Increases what the customer owes. */
   debit: string;
@@ -42,15 +43,31 @@ export interface LedgerRow {
   balance: string;
 }
 
-/** GET /sales/customers/{id}/credit */
+/** GET /sales/customers/{id}/khata */
+export interface Khata {
+  party_id: string;
+  side: string;
+  opening_balance: string;
+  rows: KhataRow[] | null;
+  total_debit: string;
+  total_credit: string;
+  closing_balance: string;
+}
+
+/** GET /sales/customers/{id}/outstanding, with the open items as plain dates. */
 export interface CreditSummary {
-  customer_id: string;
+  party_id: string;
   balance: string;
+  loan_balance: string;
+  overdue: string;
+  unused_credit: string;
   credit_limit: string;
-  credit_days: number;
-  overdue_amount: string;
-  oldest_due_date?: string | null;
-  on_hold: boolean;
+  available_credit: string;
+  open_items: OpenItem[];
+}
+
+interface WireOutstanding extends Omit<CreditSummary, 'open_items'> {
+  open_items: OpenItem[] | null;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -61,21 +78,25 @@ export class CreditApi {
     return this.api.get<PartyRef>(`/core/parties/${id}`, undefined, { silent: true });
   }
 
-  openItems(partyId: string): Observable<OpenItem[]> {
-    return this.api
-      .list<OpenItem>(`/acct/parties/${partyId}/open-items`, { limit: 200 }, { silent: true })
-      .pipe(map((p) => p.data));
-  }
-
+  /** Balance, credit position and open bills of a customer. */
   summary(customerId: string): Observable<CreditSummary> {
-    return this.api.get<CreditSummary>(`/sales/customers/${customerId}/credit`, undefined, { silent: true });
+    return this.api.get<WireOutstanding>(`/sales/customers/${customerId}/outstanding`, undefined, { silent: true }).pipe(
+      map((o) => ({
+        ...o,
+        open_items: (o.open_items ?? []).map((i) => ({ ...i, doc_date: dateOnly(i.doc_date), due_date: dateOnly(i.due_date) })),
+      })),
+    );
   }
 
-  ledger(partyId: string, from: string, to: string, cursor: string | null): Observable<Page<LedgerRow>> {
-    return this.api.list<LedgerRow>(`/acct/parties/${partyId}/ledger`, { from, to, cursor, limit: 100 }, { silent: true });
+  openItems(customerId: string): Observable<OpenItem[]> {
+    return this.summary(customerId).pipe(map((s) => s.open_items));
+  }
+
+  khata(customerId: string, from: string, to: string): Observable<Khata> {
+    return this.api.get<Khata>(`/sales/customers/${customerId}/khata`, { side: 'ar', from, to }, { silent: true });
   }
 
   receive(body: ReceiptRequest, idempotencyKey: string): Observable<ReceiptResult> {
-    return this.api.post<ReceiptResult>('/acct/receipts', body, { silent: true, idempotencyKey });
+    return this.api.post<ReceiptResult>('/sales/receipts', clean(body), { silent: true, idempotencyKey });
   }
 }

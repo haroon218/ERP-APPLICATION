@@ -84,3 +84,24 @@ export function daysOverdue(dueDate: string, today: string): number {
   const now = Date.UTC(+today.slice(0, 4), +today.slice(5, 7) - 1, +today.slice(8, 10));
   return Math.round((now - due) / 86_400_000);
 }
+
+export interface PreviewRow {
+  item: OpenItem;
+  overdueDays: number;
+  pays: string;
+  left: string;
+}
+
+/** Rows of the allocation preview: each open bill with what this payment pays and what is left. */
+export function previewRows(items: OpenItem[], allocations: Allocation[], onDate: string): PreviewRow[] {
+  const byId = new Map(allocations.map((a) => [a.open_item_id, a.amount]));
+  return sortOldestFirst(items).map((item) => {
+    const pays = dec(byId.get(item.id));
+    return {
+      item,
+      overdueDays: daysOverdue(item.due_date, onDate),
+      pays: toFixed(pays, 2),
+      left: toFixed(dec(item.open_amount).minus(pays), 2),
+    };
+  });
+}

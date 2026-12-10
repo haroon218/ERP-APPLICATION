@@ -16,8 +16,8 @@ import {
 import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
 import { OpenItem, daysOverdue, sortOldestFirst } from '../../shared/util/allocation';
 import { dec } from '../../shared/util/decimal';
-import { listState, loadState, today } from '../../shared/util/load';
-import { CreditApi, CreditSummary, LedgerRow } from './credit.api';
+import { loadState, today } from '../../shared/util/load';
+import { CreditApi, CreditSummary, Khata, KhataRow } from './credit.api';
 
 /** Customer khata: what they owe, which bills are open, and every entry with a running balance. */
 @Component({
@@ -52,16 +52,19 @@ import { CreditApi, CreditSummary, LedgerRow } from './credit.api';
         @let s = summary.data()!;
         <div class="tiles">
           <div class="tile"><span>Owes now</span><strong>{{ s.balance | money }}</strong></div>
-          <div class="tile" [class.bad]="isOverdue()"><span>Overdue</span><strong>{{ s.overdue_amount | money }}</strong></div>
+          <div class="tile" [class.bad]="isOverdue()"><span>Overdue</span><strong>{{ s.overdue | money }}</strong></div>
           <div class="tile"><span>Credit limit</span><strong>{{ hasLimit() ? (s.credit_limit | money) : 'No limit' }}</strong></div>
-          <div class="tile"><span>Days to pay</span><strong>{{ s.credit_days }}</strong></div>
-          @if (s.on_hold) {
-            <div class="tile bad"><span>Status</span><strong>On hold</strong></div>
+          @if (hasLimit()) {
+            <div class="tile"><span>Can still buy on credit</span><strong>{{ s.available_credit | money }}</strong></div>
+          }
+          <div class="tile"><span>Days to pay</span><strong>{{ party.data()?.customer?.credit_days ?? 0 }}</strong></div>
+          @if (hasAdvance()) {
+            <div class="tile"><span>Advance paid</span><strong>{{ s.unused_credit | money }}</strong></div>
           }
         </div>
       }
 
-      @if (openItems.data()?.length) {
+      @if (sortedOpen().length) {
         <erp-card title="Unpaid bills" [flush]="true">
           <table class="erp-table">
             <thead>
@@ -92,17 +95,19 @@ import { CreditApi, CreditSummary, LedgerRow } from './credit.api';
           <erp-form-field label="From"><erp-input type="date" [(value)]="from" ariaLabel="From date" /></erp-form-field>
           <erp-form-field label="To"><erp-input type="date" [(value)]="to" ariaLabel="To date" /></erp-form-field>
         </div>
+        @if (ledger.data(); as k) {
+          <p class="open-bal muted">Opening balance {{ k.opening_balance | money }} · Closing balance <strong>{{ k.closing_balance | money }}</strong></p>
+        }
         <erp-data-grid
           [columns]="columns"
-          [rows]="ledger.rows()"
+          [rows]="ledgerRows()"
           [loading]="ledger.loading()"
           [error]="ledger.error()"
-          [hasMore]="ledger.hasMore()"
+          dataKey="source_id"
           scrollHeight="480px"
           emptyTitle="No entries in this period"
           emptyMessage="Sales on credit and payments appear here."
-          (loadMore)="ledger.more()"
-          (retry)="ledger.reload()"
+          (retry)="loadLedger()"
         />
       </erp-card>
     </div>
@@ -132,6 +137,11 @@ import { CreditApi, CreditSummary, LedgerRow } from './credit.api';
     .tile.bad strong {
       color: var(--danger);
     }
+    .open-bal {
+      margin: 0;
+      padding: 0 var(--sp-3) var(--sp-2);
+      font-size: 13px;
+    }
     .bar {
       display: flex;
       flex-wrap: wrap;
@@ -148,17 +158,18 @@ export class KhataPage {
 
   protected readonly party = loadState<PartyRef>();
   protected readonly summary = loadState<CreditSummary>();
-  protected readonly openItems = loadState<OpenItem[]>();
   protected readonly from = signal(`${today().slice(0, 4)}-01-01`);
   protected readonly to = signal(today());
-  protected readonly ledger = listState<LedgerRow>((cursor) => this.api.ledger(this.id(), this.from(), this.to(), cursor));
+  protected readonly ledger = loadState<Khata>();
+  protected readonly ledgerRows = computed(() => this.ledger.data()?.rows ?? []);
 
-  protected readonly sortedOpen = computed(() => sortOldestFirst(this.openItems.data() ?? []));
+  protected readonly sortedOpen = computed(() => sortOldestFirst(this.summary.data()?.open_items ?? []));
   protected readonly hasLimit = computed(() => dec(this.summary.data()?.credit_limit).gt(0));
-  protected readonly isOverdue = computed(() => dec(this.summary.data()?.overdue_amount).gt(0));
+  protected readonly isOverdue = computed(() => dec(this.summary.data()?.overdue).gt(0));
+  protected readonly hasAdvance = computed(() => dec(this.summary.data()?.unused_credit).gt(0));
 
-  protected readonly columns: GridColumn<LedgerRow>[] = [
-    { field: 'date', header: 'Date', type: 'date', width: '120px' },
+  protected readonly columns: GridColumn<KhataRow>[] = [
+    { field: 'doc_date', header: 'Date', type: 'date', width: '120px' },
     { field: 'doc_no', header: 'Document', width: '160px' },
     { field: 'description', header: 'What' },
     { field: 'debit', header: 'Sold on credit', type: 'money', format: (r) => (dec(r.debit).eq(0) ? '' : r.debit) },
@@ -175,7 +186,7 @@ export class KhataPage {
       this.id();
       this.from();
       this.to();
-      this.ledger.reload();
+      this.loadLedger();
     });
     inject(ShortcutService).registerFor(inject(DestroyRef), [
       { combo: 'alt+n', description: 'Receive payment', handler: () => void this.router.navigate(['/credit/receive'], { queryParams: { party_id: this.id() } }) },
@@ -187,7 +198,10 @@ export class KhataPage {
     const id = this.id();
     this.party.run(this.api.party(id));
     this.summary.run(this.api.summary(id));
-    this.openItems.run(this.api.openItems(id));
+  }
+
+  protected loadLedger(): void {
+    if (this.from() && this.to()) this.ledger.run(this.api.khata(this.id(), this.from(), this.to()));
   }
 
   protected late(o: OpenItem): number {

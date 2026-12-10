@@ -6,7 +6,18 @@ import { ProblemDetails, fieldErrors, toProblem } from '../../core/errors/proble
 import { newIdempotencyKey } from '../../core/http/interceptors';
 import { ToastService } from '../../core/notify/toast.service';
 import { ShortcutService } from '../../core/shortcuts/shortcut.service';
-import { LookupApi, MoneyAccount, PartyRef, Warehouse, itemDetail, itemLabel, partyDetail, partyLabel } from '../../shared/data/lookup.api';
+import {
+  LookupApi,
+  PAYMENT_METHODS,
+  PartyRef,
+  PaymentMethod,
+  Warehouse,
+  itemDetail,
+  itemLabel,
+  partyDetail,
+  partyLabel,
+  warehouseOptionsFor,
+} from '../../shared/data/lookup.api';
 import { MoneyPipe } from '../../shared/pipes/format.pipes';
 import {
   AutocompleteComponent,
@@ -30,6 +41,7 @@ import {
   blankItemLine,
   defaultsFor,
   linePrecision,
+  lineUnit,
   priceIn,
   reconcileLines,
   uomOf,
@@ -37,11 +49,12 @@ import {
 } from '../../shared/util/doc-lines';
 import { today } from '../../shared/util/load';
 import { LineInput, computeSaleTotals, creditCheck } from '../../shared/util/totals';
-import { CustomerCredit, QuickSaleRequest, SalesApi } from './sales.api';
+import { opt } from '../../shared/util/body';
+import { CREDIT_BLOCK_CODES, Outstanding, SaleRequest, SalesApi } from './sales.api';
 
 interface PaymentRow {
   _id: number;
-  account_id: string | null;
+  method: PaymentMethod | null;
   amount: string;
 }
 
@@ -62,6 +75,57 @@ export function saleLineInputs(lines: ItemLine[]): LineInput[] {
 export function addDays(date: string, days: number): string {
   const d = new Date(Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10) + days));
   return d.toISOString().slice(0, 10);
+}
+
+const CREDIT_WARNINGS: Record<string, string> = {
+  credit_limit_exceeded: 'The customer is now over the credit limit.',
+  credit_overdue: 'The customer has overdue bills.',
+};
+
+export interface QuickSaleForm {
+  customerId: string;
+  warehouseId: string;
+  docDate: string;
+  dueDate: string;
+  lines: ItemLine[];
+  payments: { method: PaymentMethod | null; amount: string }[];
+  /** Total actually received (cash above the total is change and is not recorded). */
+  paid: string;
+  override: boolean;
+}
+
+/** The POST /sales/quick-sales body (SaleInput), empty optionals left out. */
+export function quickSaleBody(f: QuickSaleForm): SaleRequest {
+  let left = dec(f.paid);
+  const payments = f.payments
+    .filter((p) => p.method && dec(p.amount).gt(0))
+    .map((p) => {
+      const take = dec(p.amount).gt(left) ? left : dec(p.amount);
+      left = left.minus(take);
+      return { method: p.method!, amount: toMoneyString(take) };
+    })
+    .filter((p) => dec(p.amount).gt(0));
+  return {
+    kind: 'quick',
+    customer_id: opt(f.customerId),
+    warehouse_id: f.warehouseId,
+    date: f.docDate,
+    due_date: opt(f.dueDate),
+    lines: f.lines
+      .filter((l) => l.item)
+      .map((l) => {
+        const u = lineUnit(l);
+        return {
+          item_id: l.item!.id,
+          ...(l.by_amount ? { amount: toMoneyString(l.amount) } : { qty: l.qty }),
+          uom_id: u.id,
+          uom: u.code,
+          unit_price: toMoneyString(l.price),
+        };
+      }),
+    payments,
+    override_credit: f.override || undefined,
+  };
 }
 
 /** Quick Sale: invoice + stock out + payment, with the unpaid part going to the customer's account. */
@@ -129,10 +193,10 @@ export function addDays(date: string, days: number): string {
                   <span>Owes now <strong>{{ cr.balance | money }}</strong></span>
                   <span>Limit <strong>{{ hasLimit() ? (cr.credit_limit | money) : 'none' }}</strong></span>
                   @if (overdue()) {
-                    <erp-badge tone="danger">Overdue {{ cr.overdue_amount | money }}</erp-badge>
+                    <erp-badge tone="danger">Overdue {{ cr.overdue | money }}</erp-badge>
                   }
-                  @if (cr.on_hold) {
-                    <erp-badge tone="danger">On hold</erp-badge>
+                  @if (hasAdvance()) {
+                    <erp-badge tone="info">Advance {{ cr.unused_credit | money }}</erp-badge>
                   }
                   <a [routerLink]="['/credit/customers', c.id]">Open khata</a>
                 } @else {
@@ -166,7 +230,7 @@ export function addDays(date: string, days: number): string {
 
             @for (p of payments(); track p._id; let i = $index) {
               <div class="pay">
-                <erp-select [options]="accountOptions()" [value]="p.account_id" (valueChange)="setPayment(i, { account_id: $event })" [compact]="true" [ariaLabel]="'Payment ' + (i + 1) + ' account'" />
+                <erp-select [options]="methods" [value]="p.method" (valueChange)="setPayment(i, { method: $event })" [compact]="true" [ariaLabel]="'Payment ' + (i + 1) + ' method'" />
                 <erp-decimal-input [value]="p.amount" (valueChange)="setPayment(i, { amount: $event })" [precision]="2" [compact]="true" [ariaLabel]="'Payment ' + (i + 1) + ' amount'" (enter)="save()" />
                 @if (payments().length > 1) {
                   <button type="button" class="x" (click)="removePayment(i)" [attr.aria-label]="'Remove payment ' + (i + 1)">×</button>
@@ -286,17 +350,17 @@ export class QuickSalePage {
   protected readonly canOverride = inject(AuthStore).can('sales.credit.override_limit');
 
   private readonly warehouses = signal<Warehouse[]>([]);
-  private readonly accounts = signal<MoneyAccount[]>([]);
+  protected readonly methods = PAYMENT_METHODS;
   protected readonly ready = signal(false);
   protected readonly mastersError = signal<ProblemDetails | null>(null);
 
   protected readonly customer = signal<PartyRef | null>(null);
-  protected readonly credit = signal<CustomerCredit | null>(null);
+  protected readonly credit = signal<Outstanding | null>(null);
   protected readonly creditLoading = signal(false);
   protected readonly docDate = signal(today());
   protected readonly warehouseId = signal<string | null>(null);
   protected readonly rows = signal<ItemLine[]>([blankItemLine()]);
-  protected readonly payments = signal<PaymentRow[]>([{ _id: ++paySeq, account_id: null, amount: '' }]);
+  protected readonly payments = signal<PaymentRow[]>([{ _id: ++paySeq, method: 'cash', amount: '' }]);
   protected readonly dueDate = signal('');
 
   protected readonly saving = signal(false);
@@ -308,13 +372,7 @@ export class QuickSalePage {
 
   private readonly customerBox = viewChild<AutocompleteComponent<PartyRef>>('customerBox');
 
-  protected readonly warehouseOptions = computed(() => {
-    const branch = this.ctx.branchId();
-    const list = this.warehouses();
-    const mine = list.filter((w) => !branch || w.branch_id === branch);
-    return (mine.length ? mine : list).map((w) => ({ value: w.id, label: w.name }));
-  });
-  protected readonly accountOptions = computed(() => this.accounts().map((a) => ({ value: a.id, label: a.name })));
+  protected readonly warehouseOptions = computed(() => warehouseOptionsFor(this.warehouses(), this.ctx.branchId()));
 
   protected readonly totals = computed(() =>
     computeSaleTotals(
@@ -326,7 +384,8 @@ export class QuickSalePage {
   protected readonly hasChange = computed(() => dec(this.totals().change).gt(0));
   protected readonly hasRounding = computed(() => !dec(this.totals().rounding).eq(0));
   protected readonly hasLimit = computed(() => dec(this.credit()?.credit_limit).gt(0));
-  protected readonly overdue = computed(() => dec(this.credit()?.overdue_amount).gt(0));
+  protected readonly overdue = computed(() => dec(this.credit()?.overdue).gt(0));
+  protected readonly hasAdvance = computed(() => dec(this.credit()?.unused_credit).gt(0));
   protected readonly check = computed(() => {
     const cr = this.credit();
     return cr ? creditCheck(cr.balance, this.totals().onCredit, cr.credit_limit) : null;
@@ -352,11 +411,11 @@ export class QuickSalePage {
       this.credit.set(null);
       if (!c) return;
       this.creditLoading.set(true);
-      const sub = this.api.customerCredit(c.id).subscribe({
+      this.dueDate.set(addDays(this.docDate(), c.customer?.credit_days || 0));
+      const sub = this.api.outstanding(c.id).subscribe({
         next: (cr) => {
           this.credit.set(cr);
           this.creditLoading.set(false);
-          this.dueDate.set(addDays(this.docDate(), cr.credit_days || 0));
         },
         error: () => this.creditLoading.set(false),
       });
@@ -367,26 +426,15 @@ export class QuickSalePage {
 
   protected loadMasters(): void {
     this.mastersError.set(null);
-    let pending = 2;
-    const done = (): void => {
-      if (--pending === 0) {
+    this.lookups.warehouses().subscribe({
+      next: (w) => {
+        this.warehouses.set(w);
         this.ready.set(true);
-        this.applyDefaults();
+        if (!this.warehouseId()) this.warehouseId.set(this.warehouseOptions()[0]?.value ?? null);
         setTimeout(() => this.customerBox()?.focus());
-      }
-    };
-    const fail = (e: unknown): void => this.mastersError.set(toProblem(e));
-    this.lookups.warehouses().subscribe({ next: (w) => (this.warehouses.set(w), done()), error: fail });
-    this.lookups.moneyAccounts().subscribe({ next: (a) => (this.accounts.set(a), done()), error: fail });
-  }
-
-  private defaultAccount(): string | null {
-    return (this.accounts().find((a) => a.kind === 'cash') ?? this.accounts()[0])?.id ?? null;
-  }
-
-  private applyDefaults(): void {
-    if (!this.warehouseId()) this.warehouseId.set(this.warehouseOptions()[0]?.value ?? null);
-    this.payments.update((list) => list.map((p) => (p.account_id ? p : { ...p, account_id: this.defaultAccount() })));
+      },
+      error: (e: unknown) => this.mastersError.set(toProblem(e)),
+    });
   }
 
   protected setRows(next: ItemLine[]): void {
@@ -411,9 +459,9 @@ export class QuickSalePage {
   }
 
   protected addPayment(): void {
-    const used = new Set(this.payments().map((p) => p.account_id));
-    const other = this.accounts().find((a) => !used.has(a.id));
-    this.payments.update((list) => [...list, { _id: ++paySeq, account_id: other?.id ?? this.defaultAccount(), amount: '' }]);
+    const used = new Set(this.payments().map((p) => p.method));
+    const other = PAYMENT_METHODS.find((m) => !used.has(m.value))?.value ?? 'cash';
+    this.payments.update((list) => [...list, { _id: ++paySeq, method: other, amount: '' }]);
   }
 
   protected removePayment(index: number): void {
@@ -438,7 +486,7 @@ export class QuickSalePage {
       if (l.price === '' || dec(l.price).lte(0)) errors[`lines[${i}].unit_price`] = 'Enter the price.';
       if (l.qty === '' || dec(l.qty).lte(0)) errors[`lines[${i}].entered_qty`] = 'Enter a quantity or an amount.';
     });
-    if (this.payments().some((p) => dec(p.amount).gt(0) && !p.account_id)) errors['payments'] = 'Choose where each payment goes.';
+    if (this.payments().some((p) => dec(p.amount).gt(0) && !p.method)) errors['payments'] = 'Choose how each payment was made.';
     if (this.onCredit() && !this.customer()) errors['customer_id'] = 'Choose a customer to sell on credit.';
     return errors;
   }
@@ -453,49 +501,32 @@ export class QuickSalePage {
       return;
     }
     const t = this.totals();
-    const kinds = new Map(this.accounts().map((a) => [a.id, a.kind]));
-    // Cash tendered above the total is change, not income: cap what is recorded at the total.
-    let left = dec(t.paid);
-    const payments = this.payments()
-      .filter((p) => p.account_id && dec(p.amount).gt(0))
-      .map((p) => {
-        const take = dec(p.amount).gt(left) ? left : dec(p.amount);
-        left = left.minus(take);
-        return { method: kinds.get(p.account_id!) === 'cash' ? 'cash' : 'bank', account_id: p.account_id!, amount: toMoneyString(take) };
-      })
-      .filter((p) => dec(p.amount).gt(0));
-    const body: QuickSaleRequest = {
-      customer_id: this.customer()?.id,
-      doc_date: this.docDate(),
-      warehouse_id: this.warehouseId()!,
-      lines: this.rows()
-        .filter((l) => l.item)
-        .map((l) => ({
-          item_id: l.item!.id,
-          ...(l.by_amount ? { amount: toMoneyString(l.amount) } : { entered_qty: l.qty }),
-          entered_uom_id: l.uom_id,
-          unit_price: toMoneyString(l.price),
-        })),
-      payments,
-      due_date: this.onCredit() && this.dueDate() ? this.dueDate() : undefined,
-      confirm: confirmCredit ? ['credit_limit'] : undefined,
-    };
+    const body = quickSaleBody({
+      customerId: this.customer()?.id ?? '',
+      warehouseId: this.warehouseId()!,
+      docDate: this.docDate(),
+      dueDate: this.onCredit() ? this.dueDate() : '',
+      lines: this.rows(),
+      payments: this.payments(),
+      paid: t.paid,
+      override: confirmCredit,
+    });
     this.confirmOpen.set(false);
     this.saving.set(true);
     this.api.quickSale(body, this.idempotencyKey).subscribe({
       next: (res) => {
-        const detail = dec(res.on_credit).gt(0) ? `${formatMoney(res.paid)} received, ${formatMoney(res.on_credit)} on credit.` : 'Paid in full.';
+        const detail = dec(res.credit_amount).gt(0) ? `${formatMoney(res.paid_amount)} received, ${formatMoney(res.credit_amount)} on credit.` : 'Paid in full.';
         this.toast.success(`Sale ${res.doc_no} saved`, detail);
         if (this.hasChange()) this.toast.info(`Give back ${formatMoney(t.change)} change`);
-        for (const w of res.warnings ?? []) this.toast.warning(w.message);
+        for (const w of res.warnings ?? []) this.toast.warning(CREDIT_WARNINGS[w] ?? w);
         this.reset();
       },
       error: (e: unknown) => {
         const p = toProblem(e);
         if (p.status >= 400 && p.status < 500) this.idempotencyKey = newIdempotencyKey();
         this.saving.set(false);
-        if (p.status === 422 && p.code.includes('credit_limit')) {
-          this.confirmText.set(p.detail ?? 'This sale takes the customer over the credit limit.');
+        if ((p.status === 409 || p.status === 422) && CREDIT_BLOCK_CODES.includes(p.code)) {
+          this.confirmText.set(p.detail ?? 'This sale breaks the customer\'s credit terms.');
           this.confirmOpen.set(true);
           return;
         }
@@ -509,7 +540,7 @@ export class QuickSalePage {
     this.idempotencyKey = newIdempotencyKey();
     this.customer.set(null);
     this.rows.set([blankItemLine()]);
-    this.payments.set([{ _id: ++paySeq, account_id: this.defaultAccount(), amount: '' }]);
+    this.payments.set([{ _id: ++paySeq, method: 'cash', amount: '' }]);
     this.dueDate.set('');
     this.errors.set({});
     this.saveError.set(null);

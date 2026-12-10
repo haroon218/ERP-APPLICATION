@@ -1,24 +1,50 @@
 import { Injectable, inject } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, switchMap, of, map } from 'rxjs';
 import { ApiClient, Page } from '../../core/http/api-client';
+import { clean } from '../../shared/util/body';
+import { toMoneyString } from '../../shared/util/decimal';
+
+/**
+ * Parties API (backend/internal/modules/parties/http.go): GET/POST /core/parties, GET/PATCH
+ * /core/parties/{id}, POST /core/parties/{id}/addresses. The customer and vendor sides are nested
+ * profiles; the form below works on a flat shape and maps to and from the wire shape.
+ */
 
 export type PartyKind = 'customer' | 'vendor';
 
-export interface PartyRow {
+export interface PartyAddress {
+  id?: string;
+  label: string;
+  line1: string;
+  line2?: string | null;
+  city?: string | null;
+  region?: string | null;
+  country?: string | null;
+  postal_code?: string | null;
+  is_default: boolean;
+}
+
+/** Party as GET /core/parties and GET /core/parties/{id} return it. */
+export interface Party {
   id: string;
   code: string;
   name: string;
-  phone?: string | null;
-  city?: string | null;
+  kind: string;
   is_customer: boolean;
   is_vendor: boolean;
-  balance: string;
-  credit_limit: string;
-  credit_days: number;
-  status: string;
+  phone: string | null;
+  whatsapp?: string | null;
+  email: string | null;
+  tax_id: string | null;
   version: number;
+  customer?: { credit_limit: string; credit_days: number; credit_policy: string; payment_term_id?: string | null } | null;
+  vendor?: { credit_days: number; lead_time_days: number; payment_term_id?: string | null } | null;
+  addresses?: PartyAddress[] | null;
 }
 
+export type PartyRow = Party;
+
+/** The party form. */
 export interface PartyInput {
   name: string;
   phone: string;
@@ -31,12 +57,69 @@ export interface PartyInput {
   /** Money string; "0" means no limit. */
   credit_limit: string;
   credit_days: number;
+  /** Sell past the limit with a warning, or block the sale. */
+  credit_policy: 'warn' | 'block';
 }
 
-export interface PartyDetail extends PartyInput {
-  id: string;
-  code: string;
-  version: number;
+/** Wire party → form values. */
+export function partyToInput(p: Party): PartyInput {
+  const addr = (p.addresses ?? []).find((a) => a.is_default) ?? p.addresses?.[0];
+  return {
+    name: p.name,
+    phone: p.phone ?? '',
+    email: p.email ?? '',
+    address: addr?.line1 ?? '',
+    city: addr?.city ?? '',
+    tax_no: p.tax_id ?? '',
+    is_customer: p.is_customer,
+    is_vendor: p.is_vendor,
+    credit_limit: p.customer?.credit_limit ?? '0',
+    credit_days: p.customer?.credit_days ?? p.vendor?.credit_days ?? 0,
+    credit_policy: p.customer?.credit_policy === 'block' ? 'block' : 'warn',
+  };
+}
+
+function profiles(v: PartyInput): Pick<Party, 'customer' | 'vendor'> {
+  return {
+    customer: v.is_customer
+      ? { credit_limit: toMoneyString(v.credit_limit || '0'), credit_days: v.credit_days, credit_policy: v.credit_policy }
+      : undefined,
+    vendor: v.is_vendor ? { credit_days: v.credit_days, lead_time_days: 0 } : undefined,
+  };
+}
+
+function address(v: PartyInput): PartyAddress | undefined {
+  return v.address.trim() ? { label: 'Main', line1: v.address.trim(), city: v.city.trim() || undefined, is_default: true } : undefined;
+}
+
+/** POST /core/parties body (parties.Input). */
+export function createBody(v: PartyInput): object {
+  const a = address(v);
+  return clean({
+    name: v.name.trim(),
+    kind: 'organisation',
+    is_customer: v.is_customer,
+    is_vendor: v.is_vendor,
+    phone: v.phone.trim(),
+    email: v.email.trim(),
+    tax_id: v.tax_no.trim(),
+    ...profiles(v),
+    addresses: a ? [a] : undefined,
+  });
+}
+
+/** PATCH /core/parties/{id} body (parties.Patch). Empty text clears the field. */
+export function patchBody(version: number, v: PartyInput): object {
+  return {
+    version,
+    name: v.name.trim(),
+    is_customer: v.is_customer,
+    is_vendor: v.is_vendor,
+    phone: v.phone.trim(),
+    email: v.email.trim(),
+    tax_id: v.tax_no.trim(),
+    ...clean(profiles(v)),
+  };
 }
 
 @Injectable({ providedIn: 'root' })
@@ -45,19 +128,24 @@ export class PartiesApi {
 
   list(kind: PartyKind, q: string, cursor: string | null): Observable<Page<PartyRow>> {
     const filter = kind === 'customer' ? { is_customer: true } : { is_vendor: true };
-    return this.api.list<PartyRow>('/core/parties', { ...filter, q, cursor, limit: 50, sort: 'name' }, { silent: true });
+    return this.api.list<PartyRow>('/core/parties', { ...filter, q, cursor, limit: 50 }, { silent: true });
   }
 
-  get(id: string): Observable<PartyDetail> {
-    return this.api.get<PartyDetail>(`/core/parties/${id}`, undefined, { silent: true });
+  get(id: string): Observable<Party> {
+    return this.api.get<Party>(`/core/parties/${id}`, undefined, { silent: true });
   }
 
-  create(input: PartyInput): Observable<{ id: string }> {
-    return this.api.post<{ id: string }>('/core/parties', input, { silent: true });
+  create(input: PartyInput): Observable<Party> {
+    return this.api.post<Party>('/core/parties', createBody(input), { silent: true });
   }
 
-  update(id: string, version: number, input: PartyInput): Observable<{ id: string }> {
-    return this.api.patch<{ id: string }>(`/core/parties/${id}`, { ...input, version }, { silent: true });
+  /** Saves the party; a new or changed address is added as the default address. */
+  update(id: string, version: number, input: PartyInput, before: PartyInput | null): Observable<Party> {
+    const a = address(input);
+    const addressChanged = !!a && (!before || before.address !== input.address || before.city !== input.city);
+    return this.api
+      .patch<Party>(`/core/parties/${id}`, patchBody(version, input), { silent: true })
+      .pipe(switchMap((p) => (addressChanged ? this.api.post(`/core/parties/${id}/addresses`, clean(a), { silent: true }).pipe(map(() => p)) : of(p))));
   }
 }
 
@@ -73,6 +161,7 @@ export function blankParty(kind: PartyKind): PartyInput {
     is_vendor: kind === 'vendor',
     credit_limit: '0',
     credit_days: 0,
+    credit_policy: 'warn',
   };
 }
 

@@ -51,9 +51,9 @@ const FALLBACK_FIX: Record<number, string> = {
 /** Turns any HTTP failure into a ProblemDetails so the UI has one shape to show. */
 export function toProblem(err: unknown): ProblemDetails {
   if (err instanceof HttpErrorResponse) {
-    const body = err.error;
+    const body = parseText(err.error) as Partial<ProblemDetails> | null;
     if (body && typeof body === 'object' && typeof body.code === 'string') {
-      return { title: FALLBACK_TITLES[err.status] ?? 'Error', status: err.status, ...body };
+      return { title: FALLBACK_TITLES[err.status] ?? 'Error', status: err.status, ...body, code: body.code };
     }
     return {
       title: FALLBACK_TITLES[err.status] ?? 'Request failed',
@@ -70,6 +70,16 @@ export function toProblem(err: unknown): ProblemDetails {
     code: 'client_error',
     detail: err instanceof Error ? err.message : String(err),
   };
+}
+
+/** A problem sent to a text request (CSV export) arrives as a JSON string. */
+function parseText(body: unknown): unknown {
+  if (typeof body !== 'string' || !body.trim().startsWith('{')) return body;
+  try {
+    return JSON.parse(body) as unknown;
+  } catch {
+    return body;
+  }
 }
 
 export function isProblem(v: unknown): v is ProblemDetails {

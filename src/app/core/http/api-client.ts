@@ -30,6 +30,11 @@ export interface WirePage<T> {
   next_cursor?: string | null;
 }
 
+/** A report page: rows plus grand totals of the whole result (sent with the first page only). */
+export interface ReportPage<T, Totals = unknown> extends Page<T> {
+  totals: Totals | null;
+}
+
 /** Converts a wire list body to a Page. */
 export function toPage<T>(body: WirePage<T> | null | undefined): Page<T> {
   return { data: body?.items ?? body?.data ?? [], next_cursor: body?.next_cursor || null };
@@ -55,8 +60,18 @@ export class ApiClient {
     return this.http.get<T>(this.base + path, { params: toParams(query), context: ctx(opts) });
   }
 
+  /** A file the API sends as text (CSV exports). Errors are left to the caller. */
+  text(path: string, query?: Query): Observable<string> {
+    return this.http.get(this.base + path, { params: toParams(query), context: ctx({ silent: true }), responseType: 'text' });
+  }
+
   list<T>(path: string, query?: Query, opts?: RequestOptions): Observable<Page<T>> {
     return this.get<WirePage<T>>(path, query, opts).pipe(map((body) => toPage(body)));
+  }
+
+  /** A report list ({items, next_cursor, totals}). */
+  report<T, Totals = unknown>(path: string, query?: Query, opts?: RequestOptions): Observable<ReportPage<T, Totals>> {
+    return this.get<WirePage<T> & { totals?: Totals | null }>(path, query, opts).pipe(map((body) => ({ ...toPage(body), totals: body?.totals ?? null })));
   }
 
   post<T>(path: string, body: unknown, opts?: RequestOptions): Observable<T> {

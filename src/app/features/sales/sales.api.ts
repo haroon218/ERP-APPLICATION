@@ -1,60 +1,107 @@
 import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
-import { ApiWarning } from '../../core/errors/problem';
 import { ApiClient } from '../../core/http/api-client';
+import { PaymentMethod } from '../../shared/data/lookup.api';
+import { clean } from '../../shared/util/body';
 
-/** A line is entered by quantity, or by amount ("Rs 520 worth"): send one of `entered_qty` or `amount`. */
-export interface QuickSaleLine {
+/**
+ * Sales API (backend/internal/modules/sales/http.go, mounted at /api/v1/sales). Bodies follow the
+ * json tags of SaleInput / SaleLine / Tender. Dates are YYYY-MM-DD strings (`date`, `due_date`).
+ */
+
+/** SaleLine. Send `qty`, or `amount` to sell by amount (the server works out the quantity). */
+export interface SaleLine {
   item_id: string;
-  entered_qty?: string;
+  qty?: string;
   amount?: string;
-  entered_uom_id: string;
-  unit_price: string;
+  uom_id?: string;
+  uom?: string;
+  /** Left out = the customer's price list, then the item price. */
+  unit_price?: string;
+  discount?: string;
+  lot_id?: string;
 }
 
-export interface QuickSaleRequest {
-  /** Omit for a walk-in cash sale. */
+/** Tender: money taken now. The server picks the account from the method. */
+export interface Tender {
+  method: PaymentMethod;
+  amount: string;
+  reference?: string;
+}
+
+/** SaleInput (kind "quick"). A sale without a customer must be paid in full. */
+export interface SaleRequest {
+  kind?: 'quick' | 'invoice' | 'pos';
   customer_id?: string;
-  doc_date: string;
   warehouse_id: string;
-  lines: QuickSaleLine[];
-  payments: { method: string; account_id: string; amount: string }[];
-  /** When part of the sale goes on credit. */
+  date: string;
   due_date?: string;
-  /** Decisions the user confirmed after a 422, e.g. ["credit_limit"]. */
-  confirm?: string[];
+  lines: SaleLine[];
+  payments?: Tender[];
+  /** Lets a sale through that the customer's credit policy blocks (needs sales.credit.override_limit). */
+  override_credit?: boolean;
+  notes?: string;
 }
 
-export interface QuickSaleResult {
+export interface SaleResult {
   id: string;
   doc_no: string;
+  kind: string;
+  doc_date: string;
+  customer_id: string;
+  subtotal: string;
+  discount_total: string;
+  rounding: string;
   total: string;
-  paid: string;
-  on_credit: string;
-  status: 'paid' | 'partly_paid' | 'credit';
-  warnings?: ApiWarning[];
+  paid_amount: string;
+  credit_amount: string;
+  cost_total: string;
+  profit: string;
+  due_date: string | null;
+  below_cost: boolean;
+  /** Codes, e.g. credit_limit_exceeded when the policy only warns. */
+  warnings: string[] | null;
+  party_balance: string;
+  journal_id: string;
+  payment_ids: string[] | null;
 }
 
-/** GET /sales/customers/{id}/credit */
-export interface CustomerCredit {
-  customer_id: string;
-  balance: string;
-  credit_limit: string;
-  credit_days: number;
-  overdue_amount: string;
-  oldest_due_date?: string | null;
-  on_hold: boolean;
+/** acct.OpenRow */
+export interface OpenRow {
+  id: string;
+  source_type: string;
+  source_id: string;
+  doc_no: string;
+  doc_date: string;
+  due_date: string;
+  amount: string;
+  open_amount: string;
 }
+
+/** GET /sales/customers/{id}/outstanding */
+export interface Outstanding {
+  party_id: string;
+  balance: string;
+  loan_balance: string;
+  overdue: string;
+  unused_credit: string;
+  credit_limit: string;
+  available_credit: string;
+  open_items: OpenRow[] | null;
+}
+
+/** Codes the credit check returns (409) when the customer's policy is "block". */
+export const CREDIT_BLOCK_CODES = ['credit_limit_exceeded', 'credit_overdue'];
 
 @Injectable({ providedIn: 'root' })
 export class SalesApi {
   private readonly api = inject(ApiClient);
 
-  quickSale(body: QuickSaleRequest, idempotencyKey: string): Observable<QuickSaleResult> {
-    return this.api.post<QuickSaleResult>('/sales/quick-sales', body, { silent: true, idempotencyKey });
+  quickSale(body: SaleRequest, idempotencyKey: string): Observable<SaleResult> {
+    return this.api.post<SaleResult>('/sales/quick-sales', clean(body), { silent: true, idempotencyKey });
   }
 
-  customerCredit(customerId: string): Observable<CustomerCredit> {
-    return this.api.get<CustomerCredit>(`/sales/customers/${customerId}/credit`, undefined, { silent: true });
+  outstanding(customerId: string): Observable<Outstanding> {
+    return this.api.get<Outstanding>(`/sales/customers/${customerId}/outstanding`, undefined, { silent: true });
   }
 }

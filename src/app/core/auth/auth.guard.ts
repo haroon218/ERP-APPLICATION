@@ -12,11 +12,14 @@ export const authGuard: CanActivateFn = (_route, state) => {
   );
 };
 
-/** Route guard for a permission: `canActivate: [authGuard, permissionGuard('sales.quick_sale.create')]`. */
-export function permissionGuard(permission: string): CanActivateFn {
+/**
+ * Route guard for a permission: `canActivate: [permissionGuard('sales.quick_sale.post')]`.
+ * With several permissions any one of them lets the user in (like the server's RequireAny).
+ */
+export function permissionGuard(...permissions: string[]): CanActivateFn {
   return () => {
     const auth = inject(AuthStore);
     const router = inject(Router);
-    return auth.can(permission) ? true : router.createUrlTree(['/home'], { queryParams: { denied: permission } });
+    return permissions.some((p) => auth.can(p)) ? true : router.createUrlTree(['/home'], { queryParams: { denied: permissions[0] } });
   };
 }

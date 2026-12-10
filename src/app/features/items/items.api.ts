@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
-import { Observable } from 'rxjs';
-import { ApiClient, Page } from '../../core/http/api-client';
+import { Observable, map } from 'rxjs';
+import { ApiClient, Page, ReportPage } from '../../core/http/api-client';
+import { dec } from '../../shared/util/decimal';
 
 /**
  * Item as GET /inventory/items and GET /inventory/items/{id} return it (backend `ItemDetail`).
@@ -89,53 +90,175 @@ export interface ItemPatch {
   category_id?: string | null;
 }
 
+/**
+ * GET /reports/stock row (reports StockRow): one item in one warehouse and lot.
+ * avg_cost and value are null without inventory.cost.view.
+ */
 export interface StockRow {
   item_id: string;
   code: string;
   name: string;
+  warehouse_id: string;
+  warehouse_code: string;
   warehouse_name: string;
-  lot_no?: string | null;
+  lot_id: string | null;
+  lot_no: string | null;
+  expiry_date: string | null;
   base_uom_code: string;
+  secondary_uom_code: string | null;
   qty: string;
-  qty2?: string | null;
-  secondary_uom_code?: string | null;
+  qty2: string;
+  reserved: string;
   /** "9 Bag + 15.5 kg" style text built by the server from the item's units. */
-  qty_display?: string | null;
-  avg_cost: string;
-  value: string;
-  reorder_level?: string | null;
+  qty_display: string;
+  avg_cost: string | null;
+  value: string | null;
+  reorder_level: string | null;
+  /** Item level, all warehouses. */
+  available: string;
   below_reorder: boolean;
 }
 
-export interface StoryLine {
-  date: string;
-  doc_no: string;
-  party_name?: string | null;
-  description: string;
-  qty: string;
-  uom: string;
-  unit_price?: string | null;
-  amount: string;
+/** Grand totals of the stock report (first page only). value is null without inventory.cost.view. */
+export interface StockTotals {
+  rows: number;
+  value: string | null;
 }
 
-/** GET /inventory/items/{id}/story — bought → made → sold → profit → left. */
+/** Filters of GET /reports/stock. */
+export interface StockFilter {
+  q: string;
+  warehouse_id: string | null;
+  category_id: string | null;
+  below_reorder: boolean;
+  show_zero: boolean;
+}
+
+/** Query of the stock report: empty filters left out. */
+export function stockQuery(f: StockFilter): Record<string, string | boolean | null> {
+  return {
+    q: f.q.trim() || null,
+    warehouse_id: f.warehouse_id || null,
+    category_id: f.category_id || null,
+    below_reorder: f.below_reorder || null,
+    show_zero: f.show_zero || null,
+  };
+}
+
+/** Level badge of a stock row: Low at or below the reorder level, OK above it, nothing without a level. */
+export function reorderState(r: Pick<StockRow, 'below_reorder' | 'reorder_level'>): { label: string; tone: 'warning' | 'success' | 'neutral' } {
+  if (r.below_reorder) return { label: 'Low', tone: 'warning' };
+  return r.reorder_level !== null && r.reorder_level !== undefined && dec(r.reorder_level).gt(0) ? { label: 'OK', tone: 'success' } : { label: '', tone: 'neutral' };
+}
+
+/** One line of the item story (reports StoryLine). */
+export interface StoryLine {
+  date: string;
+  doc_type: string;
+  doc_id: string;
+  doc_no: string;
+  party_name: string | null;
+  description: string;
+  lot_no?: string | null;
+  qty: string;
+  uom: string;
+  /** null without inventory.cost.view on cost sections. */
+  unit_price: string | null;
+  amount: string;
+  /** Sold and returned lines: null (or left out) without inventory.cost.view. */
+  cost?: string | null;
+  /** Sold and returned lines: null (or left out) without sales.profit.view. */
+  profit?: string | null;
+}
+
+/** Totals of the item story. Cost figures are sent as 0 when the caller may not see them. */
+export interface StoryTotals {
+  bought_qty: string;
+  bought_value: string;
+  made_qty: string;
+  made_value: string;
+  sold_qty: string;
+  revenue: string;
+  cost_of_sales: string;
+  profit: string;
+  left_qty: string;
+  left_value: string;
+  qty_in: string;
+  qty_out: string;
+  on_hand: string;
+  value: string;
+  avg_cost: string;
+  cogs: string;
+}
+
+/** GET /reports/items/{id}/story: where the item came from, what it was made of, where it went. */
 export interface ItemStory {
   item: { id: string; code: string; name: string; base_uom_code: string };
-  bought: StoryLine[];
-  made: StoryLine[];
-  used_in: StoryLine[];
-  sold: StoryLine[];
-  returned: StoryLine[];
-  totals: {
-    bought_qty: string;
-    bought_value: string;
-    sold_qty: string;
-    revenue: string;
-    cost_of_sales: string;
-    profit: string;
-    left_qty: string;
-    left_value: string;
-  };
+  from?: string;
+  to?: string;
+  bought: StoryLine[] | null;
+  made: StoryLine[] | null;
+  used_in: StoryLine[] | null;
+  sold: StoryLine[] | null;
+  returned: StoryLine[] | null;
+  adjusted: StoryLine[] | null;
+  components_bought: StoryLine[] | null;
+  totals: StoryTotals;
+}
+
+export type StorySectionKey = 'bought' | 'made' | 'components_bought' | 'used_in' | 'sold' | 'returned' | 'adjusted';
+
+/** Story sections in reading order: where it came from, then where it went. */
+export const STORY_SECTIONS: { key: StorySectionKey; title: string; sale: boolean }[] = [
+  { key: 'bought', title: 'Bought', sale: false },
+  { key: 'made', title: 'Made here', sale: false },
+  { key: 'components_bought', title: 'Where its parts were bought', sale: false },
+  { key: 'used_in', title: 'Used to make other items', sale: false },
+  { key: 'sold', title: 'Sold', sale: true },
+  { key: 'returned', title: 'Returned by customers', sale: true },
+  { key: 'adjusted', title: 'Adjustments, counts and write-offs', sale: false },
+];
+
+/** The sections of a story that have lines. */
+export function storySections(st: ItemStory | null): { key: StorySectionKey; title: string; sale: boolean; lines: StoryLine[] }[] {
+  if (!st) return [];
+  return STORY_SECTIONS.map((s) => ({ ...s, lines: st[s.key] ?? [] })).filter((s) => s.lines.length > 0);
+}
+
+/** GET /inventory/stock/{item_id} row: stock of one item by warehouse, lot and state. */
+export interface StockDetailRow {
+  warehouse_id: string;
+  warehouse: string;
+  lot_id: string;
+  lot_no: string | null;
+  expiry_date: string | null;
+  state: string;
+  qty: string;
+  qty2: string;
+  reserved: string;
+  value: string;
+  display: string;
+  in_unit: string;
+}
+
+/** GET /inventory/stock-moves row (the stock ledger, with running balance). */
+export interface StockMove {
+  seq: number;
+  id: string;
+  move_date: string;
+  posted_at: string;
+  move_type: string;
+  source_type: string;
+  source_id: string;
+  warehouse_id: string;
+  lot_id: string;
+  state: string;
+  qty: string;
+  qty2: string;
+  unit_cost: string;
+  value: string;
+  balance: string;
+  balance_value: string;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -167,12 +290,27 @@ export class ItemsApi {
     return this.api.patch<ItemDetail>(`/inventory/items/${id}`, patch, { silent: true });
   }
 
-  story(id: string): Observable<ItemStory> {
-    return this.api.get<ItemStory>(`/inventory/items/${id}/story`, undefined, { silent: true });
+  /** Stock on hand report (needs reports.inventory.view). Totals come with the first page. */
+  stock(f: StockFilter, cursor: string | null): Observable<ReportPage<StockRow, StockTotals>> {
+    return this.api.report<StockRow, StockTotals>('/reports/stock', { ...stockQuery(f), cursor, limit: 100 }, { silent: true });
   }
 
-  stock(q: string, belowReorder: boolean, cursor: string | null): Observable<Page<StockRow>> {
-    return this.api.list<StockRow>('/inventory/stock', { q, below_reorder: belowReorder || null, cursor, limit: 100 }, { silent: true });
+  /** The whole stock report as CSV (needs reports.export too). */
+  stockCsv(f: StockFilter): Observable<string> {
+    return this.api.text('/reports/stock', { ...stockQuery(f), format: 'csv' });
+  }
+
+  /** Item story (needs reports.inventory.view). Dates are YYYY-MM-DD; empty means all time. */
+  story(itemId: string, from: string, to: string, lotId: string | null = null): Observable<ItemStory> {
+    return this.api.get<ItemStory>(`/reports/items/${itemId}/story`, { from: from || null, to: to || null, lot_id: lotId }, { silent: true });
+  }
+
+  stockDetail(itemId: string): Observable<StockDetailRow[]> {
+    return this.api.list<StockDetailRow>(`/inventory/stock/${itemId}`, undefined, { silent: true }).pipe(map((p) => p.data));
+  }
+
+  moves(itemId: string, cursor: string | null): Observable<Page<StockMove>> {
+    return this.api.list<StockMove>('/inventory/stock-moves', { item_id: itemId, cursor, limit: 100 }, { silent: true });
   }
 }
 

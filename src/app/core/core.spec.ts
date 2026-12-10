@@ -212,7 +212,7 @@ describe('navigation', () => {
   const items: NavItem[] = NAV.flatMap((g) => g.items);
 
   it('shows only the entries the user may open', () => {
-    const groups = visibleNav((p) => p === 'sales.quick_sale.create');
+    const groups = visibleNav((p) => p === 'sales.quick_sale.post');
     const routes = groups.flatMap((g) => g.items.map((i) => i.route));
     expect(routes).toContain('/home');
     expect(routes).toContain('/sales/quick');

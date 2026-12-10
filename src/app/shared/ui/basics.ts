@@ -373,7 +373,7 @@ export class PageHeaderComponent {
       @for (s of steps(); track s; let i = $index) {
         <li [class.done]="i < index()" [class.current]="i === index()" [attr.aria-current]="i === index() ? 'step' : null">
           <span class="dot" aria-hidden="true">{{ i < index() ? '✓' : i + 1 }}</span>
-          <span>{{ s }}</span>
+          <span>{{ s.split('_').join(' ') }}</span>
         </li>
       }
     </ol>

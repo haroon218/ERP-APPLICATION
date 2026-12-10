@@ -49,6 +49,16 @@ export function lineUomCode(line: ItemLine): string {
   return uomOf(line.item, line.uom_id)?.code ?? '';
 }
 
+/**
+ * Unit of a line as the API takes it: the unit id when known, else the unit code; both are optional
+ * on the server (empty = the item's base unit), so an unknown unit is left out.
+ */
+export function lineUnit(line: { item: ItemRef | null; uom_id: string }): { id?: string; code?: string } {
+  if (line.uom_id) return { id: line.uom_id };
+  const code = uomOf(line.item, line.uom_id)?.code || line.item?.base_uom_code;
+  return code ? { code } : {};
+}
+
 /** Default unit and price when an item is picked: purchase unit + last cost, or sales unit + sale price. */
 export function defaultsFor(item: ItemRef, side: 'purchase' | 'sales'): { uom_id: string; price: string } {
   const uoms = itemUoms(item);

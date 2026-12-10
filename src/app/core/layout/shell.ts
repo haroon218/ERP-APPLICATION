@@ -6,7 +6,7 @@ import { ApiClient } from '../http/api-client';
 import { ShortcutService } from '../shortcuts/shortcut.service';
 import { ThemeService } from '../theme/theme.service';
 import { CommandPaletteComponent } from './command-palette';
-import { NAV, NavItem, visibleNav } from './nav';
+import { NAV, NavItem, navAllowed, visibleNav } from './nav';
 import { NavHistoryService } from './nav-history.service';
 
 interface AppNotification {
@@ -227,6 +227,6 @@ export class ShellComponent {
   private resolve(routes: string[]): NavItem[] {
     return routes
       .map((r) => this.byRoute.get(r))
-      .filter((i): i is NavItem => !!i && (!i.permission || this.auth.can(i.permission)));
+      .filter((i): i is NavItem => !!i && navAllowed(i, (p) => this.auth.can(p)));
   }
 }

@@ -5,7 +5,7 @@ import { CanDirective } from '../../core/permissions/can.directive';
 import { ShortcutService } from '../../core/shortcuts/shortcut.service';
 import { ButtonComponent, CardComponent, InputComponent, PageHeaderComponent } from '../../shared/ui';
 import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
-import { dec } from '../../shared/util/decimal';
+import { dec, formatMoney } from '../../shared/util/decimal';
 import { listState } from '../../shared/util/load';
 import { PartiesApi, PartyKind, PartyRow } from './parties.api';
 
@@ -59,20 +59,25 @@ export class PartyListPage {
     { field: 'code', header: 'Code', width: '130px' },
     { field: 'name', header: 'Name' },
     { field: 'phone', header: 'Phone' },
-    { field: 'city', header: 'City' },
-    { field: 'balance', header: this.isCustomer() ? 'They owe you' : 'You owe them', type: 'money' },
+    { field: 'email', header: 'Email' },
     ...(this.isCustomer()
       ? ([
-          { field: 'credit_limit', header: 'Credit limit', type: 'money', format: (r) => (dec(r.credit_limit).eq(0) ? 'No limit' : r.credit_limit) },
           {
-            field: 'status',
-            header: 'Credit',
+            field: 'credit_limit',
+            header: 'Credit limit',
+            type: 'money',
+            format: (r) => (dec(r.customer?.credit_limit).eq(0) ? 'No limit' : formatMoney(r.customer?.credit_limit)),
+          },
+          { field: 'credit_days', header: 'Days to pay', format: (r) => String(r.customer?.credit_days ?? 0) },
+          {
+            field: 'credit_policy',
+            header: 'Over limit',
             type: 'badge',
-            format: (r) => (overLimit(r) ? 'Over limit' : 'OK'),
-            tone: (r) => (overLimit(r) ? 'danger' : 'success'),
+            format: (r) => (r.customer?.credit_policy === 'block' ? 'Blocks sale' : 'Warns'),
+            tone: (r) => (r.customer?.credit_policy === 'block' ? 'warning' : 'neutral'),
           },
         ] satisfies GridColumn<PartyRow>[])
-      : []),
+      : ([{ field: 'credit_days', header: 'Days to pay', format: (r) => String(r.vendor?.credit_days ?? 0) }] satisfies GridColumn<PartyRow>[])),
   ]);
 
   constructor() {
@@ -95,7 +100,3 @@ export class PartyListPage {
   }
 }
 
-function overLimit(r: PartyRow): boolean {
-  const limit = dec(r.credit_limit);
-  return limit.gt(0) && dec(r.balance).gt(limit);
-}

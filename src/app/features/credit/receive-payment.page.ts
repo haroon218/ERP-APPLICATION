@@ -4,7 +4,8 @@ import { ProblemDetails, fieldErrors, toProblem } from '../../core/errors/proble
 import { newIdempotencyKey } from '../../core/http/interceptors';
 import { ToastService } from '../../core/notify/toast.service';
 import { ShortcutService } from '../../core/shortcuts/shortcut.service';
-import { LookupApi, MoneyAccount, PartyRef, partyDetail, partyLabel } from '../../shared/data/lookup.api';
+import { LookupApi, PAYMENT_METHODS, PartyRef, PaymentMethod, partyDetail, partyLabel } from '../../shared/data/lookup.api';
+import { opt } from '../../shared/util/body';
 import { MoneyPipe } from '../../shared/pipes/format.pipes';
 import {
   AutocompleteComponent,
@@ -24,34 +25,15 @@ import {
   Allocation,
   OpenItem,
   allocateOldestFirst,
-  daysOverdue,
-  sortOldestFirst,
+  previewRows,
   validateManualAllocation,
 } from '../../shared/util/allocation';
 import { dec, formatMoney, sum, toFixed, toMoneyString } from '../../shared/util/decimal';
 import { loadState, today } from '../../shared/util/load';
 import { CreditApi, ReceiptRequest } from './credit.api';
 
-export interface PreviewRow {
-  item: OpenItem;
-  overdueDays: number;
-  pays: string;
-  left: string;
-}
-
-/** Rows of the allocation preview: each open bill with what this payment pays and what is left. */
-export function previewRows(items: OpenItem[], allocations: Allocation[], onDate: string): PreviewRow[] {
-  const byId = new Map(allocations.map((a) => [a.open_item_id, a.amount]));
-  return sortOldestFirst(items).map((item) => {
-    const pays = dec(byId.get(item.id));
-    return {
-      item,
-      overdueDays: daysOverdue(item.due_date, onDate),
-      pays: toFixed(pays, 2),
-      left: toFixed(dec(item.open_amount).minus(pays), 2),
-    };
-  });
-}
+export { previewRows } from '../../shared/util/allocation';
+export type { PreviewRow } from '../../shared/util/allocation';
 
 /** Receive Payment: money from a customer clears the oldest bills first (Scenario 6). */
 @Component({
@@ -94,14 +76,14 @@ export function previewRows(items: OpenItem[], allocations: Allocation[], onDate
         }
         <erp-card>
           <div class="doc-head">
-            <erp-form-field label="Customer" [required]="true" [error]="errors()['party_id']">
-              <erp-autocomplete #customerBox [search]="lookups.searchCustomers" [display]="partyLabel" [detail]="partyDetail" [(selected)]="customer" [invalid]="!!errors()['party_id']" placeholder="Type a customer name" ariaLabel="Customer" />
+            <erp-form-field label="Customer" [required]="true" [error]="errors()['customer_id']">
+              <erp-autocomplete #customerBox [search]="lookups.searchCustomers" [display]="partyLabel" [detail]="partyDetail" [(selected)]="customer" [invalid]="!!errors()['customer_id']" placeholder="Type a customer name" ariaLabel="Customer" />
             </erp-form-field>
             <erp-form-field label="Amount received" [required]="true" [error]="errors()['amount']">
               <erp-decimal-input #amountBox [(value)]="amount" [precision]="2" [invalid]="!!errors()['amount']" ariaLabel="Amount received" (enter)="save()" />
             </erp-form-field>
-            <erp-form-field label="Received in" [required]="true" [error]="errors()['account_id']">
-              <erp-select [options]="accountOptions()" [(value)]="accountId" [invalid]="!!errors()['account_id']" ariaLabel="Received in" />
+            <erp-form-field label="Received by" [required]="true" [error]="errors()['method']">
+              <erp-select [options]="methods" [(value)]="method" [invalid]="!!errors()['method']" ariaLabel="Received by" />
             </erp-form-field>
             <erp-form-field label="Date" [required]="true">
               <erp-input type="date" [(value)]="docDate" ariaLabel="Date" />
@@ -218,10 +200,10 @@ export class ReceivePaymentPage {
   protected readonly partyLabel = partyLabel;
   protected readonly partyDetail = partyDetail;
 
-  private readonly accounts = signal<MoneyAccount[]>([]);
+  protected readonly methods = PAYMENT_METHODS;
   protected readonly customer = signal<PartyRef | null>(null);
   protected readonly amount = signal('');
-  protected readonly accountId = signal<string | null>(null);
+  protected readonly method = signal<PaymentMethod | null>('cash');
   protected readonly docDate = signal(today());
   protected readonly reference = signal('');
   protected readonly manual = signal(false);
@@ -236,8 +218,6 @@ export class ReceivePaymentPage {
 
   private readonly customerBox = viewChild<AutocompleteComponent<PartyRef>>('customerBox');
   private readonly amountBox = viewChild<DecimalInputComponent>('amountBox');
-
-  protected readonly accountOptions = computed(() => this.accounts().map((a) => ({ value: a.id, label: a.name })));
 
   /** Allocations that will be sent: typed by the user, or the oldest-first preview. */
   protected readonly allocations = computed<Allocation[]>(() => {
@@ -261,13 +241,6 @@ export class ReceivePaymentPage {
       { combo: 'ctrl+s', description: 'Save the payment', handler: () => this.save() },
       { combo: 'alt+n', description: 'New payment', handler: () => this.reset() },
     ]);
-    this.lookups.moneyAccounts().subscribe({
-      next: (a) => {
-        this.accounts.set(a);
-        if (!this.accountId()) this.accountId.set((a.find((x) => x.kind === 'cash') ?? a[0])?.id ?? null);
-      },
-      error: () => undefined,
-    });
     effect(() => {
       const id = this.party_id();
       if (id && !this.customer()) this.api.party(id).subscribe({ next: (p) => this.customer.set(p), error: () => undefined });
@@ -310,9 +283,9 @@ export class ReceivePaymentPage {
 
   private validate(): Record<string, string> {
     const errors: Record<string, string> = {};
-    if (!this.customer()) errors['party_id'] = 'Choose the customer.';
+    if (!this.customer()) errors['customer_id'] = 'Choose the customer.';
     if (this.amount() === '' || dec(this.amount()).lte(0)) errors['amount'] = 'Enter the amount received.';
-    if (!this.accountId()) errors['account_id'] = 'Choose where the money went.';
+    if (!this.method()) errors['method'] = 'Choose how the money was paid.';
     if (this.manual()) {
       const msg = validateManualAllocation(this.items(), this.allocations(), this.amount());
       if (msg) errors['allocations'] = msg;
@@ -329,21 +302,19 @@ export class ReceivePaymentPage {
       this.toast.warning('Cannot save yet', Object.values(errors)[0]);
       return;
     }
-    const account = this.accounts().find((a) => a.id === this.accountId())!;
     const body: ReceiptRequest = {
-      party_id: this.customer()!.id,
-      doc_date: this.docDate(),
-      method: account.kind === 'cash' ? 'cash' : 'bank',
-      account_id: account.id,
+      customer_id: this.customer()!.id,
+      date: this.docDate(),
+      method: this.method()!,
       amount: toMoneyString(this.amount()),
-      reference: this.reference().trim() || undefined,
-      ...(this.manual() ? { allocations: this.allocations() } : { auto_allocate: 'oldest_first' as const }),
+      reference: opt(this.reference()),
+      // Without allocations the server clears the oldest bills first, as the preview shows.
+      allocations: this.manual() ? this.allocations() : undefined,
     };
     this.saving.set(true);
     this.api.receive(body, this.idempotencyKey).subscribe({
       next: (res) => {
-        this.toast.success(`Payment ${res.doc_no} saved`, `${this.customer()!.name} now owes ${formatMoney(res.balance_after)}.`);
-        for (const w of res.warnings ?? []) this.toast.warning(w.message);
+        this.toast.success(`Payment ${res.doc_no} saved`, `${this.customer()!.name} now owes ${formatMoney(res.party_balance)}.`);
         this.reset();
       },
       error: (e: unknown) => {

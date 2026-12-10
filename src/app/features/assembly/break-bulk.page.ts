@@ -4,7 +4,7 @@ import { ProblemDetails, fieldErrors, toProblem } from '../../core/errors/proble
 import { newIdempotencyKey } from '../../core/http/interceptors';
 import { ToastService } from '../../core/notify/toast.service';
 import { ShortcutService } from '../../core/shortcuts/shortcut.service';
-import { ItemRef, LookupApi, Warehouse, itemDetail, itemLabel } from '../../shared/data/lookup.api';
+import { ItemRef, LookupApi, Warehouse, itemDetail, itemLabel, warehouseOptionsFor } from '../../shared/data/lookup.api';
 import {
   AutocompleteComponent,
   ButtonComponent,
@@ -24,15 +24,37 @@ import {
 import { dec, mul, toFixed } from '../../shared/util/decimal';
 import { defaultsFor, itemUoms, trimZeros, uomOf, uomOptions } from '../../shared/util/doc-lines';
 import { today } from '../../shared/util/load';
-import { AssemblyApi, AssemblyRequest, breakBulkDifference } from './assembly.api';
+import { rfc3339 } from '../../shared/util/dates';
+import { AllocMethod, AssemblyApi, BreakBulkRequest, breakBulkDifference } from './assembly.api';
 
-interface OutRow extends LineRow {
+export interface OutRow extends LineRow {
   item: ItemRef | null;
   qty: string;
   waste: 'no' | 'yes';
 }
 
 const blankOut = (): OutRow => ({ _id: newRowId(), item: null, qty: '', waste: 'no' });
+
+/** POST /mfg/break-bulks body (BreakBulkInput). Units go by code; outputs are in their base unit. */
+export function breakBulkBody(
+  warehouseId: string,
+  docDate: string,
+  source: ItemRef,
+  qty: string,
+  uomId: string | null,
+  rows: OutRow[],
+  allocMethod: AllocMethod,
+): BreakBulkRequest {
+  return {
+    warehouse_id: warehouseId,
+    date: rfc3339(docDate),
+    input: { item_id: source.id, qty, uom: uomOf(source, uomId ?? '')?.code || source.base_uom_code || undefined },
+    outputs: rows
+      .filter((r) => r.item)
+      .map((r) => ({ item_id: r.item!.id, qty: r.qty, uom: r.item!.base_uom_code || undefined, is_waste: r.waste === 'yes' || undefined })),
+    alloc_method: allocMethod,
+  };
+}
 
 /** Break Bulk: open a big pack and put the contents into stock as smaller items (Scenario 3). */
 @Component({
@@ -158,7 +180,8 @@ export class BreakBulkPage {
   protected readonly newRow = blankOut;
   protected readonly allocOptions = [
     { value: 'qty' as const, label: 'By quantity' },
-    { value: 'sale_value' as const, label: 'By sale value' },
+    { value: 'sales_value' as const, label: 'By sale value' },
+    { value: 'weight' as const, label: 'By weight' },
   ];
 
   private readonly warehouses = signal<Warehouse[]>([]);
@@ -171,7 +194,7 @@ export class BreakBulkPage {
   protected readonly warehouseId = signal<string | null>(null);
   protected readonly docDate = signal(today());
   protected readonly rows = signal<OutRow[]>([blankOut()]);
-  protected readonly allocMethod = signal<'qty' | 'sale_value' | null>('qty');
+  protected readonly allocMethod = signal<AllocMethod | null>('qty');
 
   protected readonly saving = signal(false);
   protected readonly saveError = signal<ProblemDetails | null>(null);
@@ -179,12 +202,7 @@ export class BreakBulkPage {
   private idempotencyKey = newIdempotencyKey();
   private readonly srcBox = viewChild<AutocompleteComponent<ItemRef>>('srcBox');
 
-  protected readonly warehouseOptions = computed(() => {
-    const branch = this.ctx.branchId();
-    const list = this.warehouses();
-    const mine = list.filter((w) => !branch || w.branch_id === branch);
-    return (mine.length ? mine : list).map((w) => ({ value: w.id, label: w.name }));
-  });
+  protected readonly warehouseOptions = computed(() => warehouseOptionsFor(this.warehouses(), this.ctx.branchId()));
   protected readonly sourceUoms = computed(() => uomOptions(this.source()));
   protected readonly sourcePrecision = computed(() => uomOf(this.source(), this.uomId() ?? '')?.precision ?? 3);
   /** Quantity opened, in the source item's base unit. */
@@ -269,22 +287,11 @@ export class BreakBulkPage {
       this.toast.warning('Cannot save yet', Object.values(errors)[0]);
       return;
     }
-    const body: AssemblyRequest = {
-      kind: 'break_bulk',
-      doc_date: this.docDate(),
-      warehouse_id: this.warehouseId()!,
-      inputs: [{ item_id: this.source()!.id, entered_qty: this.qty(), entered_uom_id: this.uomId()! }],
-      outputs: this.rows()
-        .filter((r) => r.item)
-        .map((r) => ({ item_id: r.item!.id, qty: r.qty, is_waste: r.waste === 'yes' || undefined })),
-      charges: [],
-      alloc_method: this.allocMethod() ?? 'qty',
-    };
+    const body = breakBulkBody(this.warehouseId()!, this.docDate(), this.source()!, this.qty(), this.uomId(), this.rows(), this.allocMethod() ?? 'qty');
     this.saving.set(true);
-    this.api.create(body, this.idempotencyKey).subscribe({
+    this.api.breakBulk(body, this.idempotencyKey).subscribe({
       next: (res) => {
-        this.toast.success(`Break bulk ${res.doc_no} saved`);
-        for (const w of res.warnings ?? []) this.toast.warning(w.message);
+        this.toast.success(`Break bulk ${res.doc_no} saved`, `Yield ${trimZeros(toFixed(res.yield_pct, 2))}%.`);
         this.reset();
       },
       error: (e: unknown) => {

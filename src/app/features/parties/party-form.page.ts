@@ -11,9 +11,10 @@ import {
   FormFieldComponent,
   InputComponent,
   PageHeaderComponent,
+  SelectComponent,
   SkeletonComponent,
 } from '../../shared/ui';
-import { PartiesApi, PartyInput, PartyKind, blankParty, validateParty } from './parties.api';
+import { PartiesApi, PartyInput, PartyKind, blankParty, partyToInput, validateParty } from './parties.api';
 
 @Component({
   selector: 'erp-party-form-page',
@@ -27,6 +28,7 @@ import { PartiesApi, PartyInput, PartyKind, blankParty, validateParty } from './
     FormFieldComponent,
     InputComponent,
     PageHeaderComponent,
+    SelectComponent,
     SkeletonComponent,
   ],
   template: `
@@ -84,6 +86,9 @@ import { PartiesApi, PartyInput, PartyKind, blankParty, validateParty } from './
               <erp-form-field label="Credit limit" hint="The most this customer may owe. 0 means no limit." [error]="errors()['credit_limit']">
                 <erp-decimal-input [value]="v().credit_limit" (valueChange)="set('credit_limit', $event || '0')" [precision]="2" ariaLabel="Credit limit" />
               </erp-form-field>
+              <erp-form-field label="Over the limit" hint="Warn the seller, or stop the sale until a manager allows it.">
+                <erp-select [options]="policies" [value]="v().credit_policy" (valueChange)="set('credit_policy', $event ?? 'warn')" ariaLabel="Credit policy" />
+              </erp-form-field>
             }
             <erp-form-field label="Credit days" [hint]="isCustomer() ? 'Days the customer has to pay a bill.' : 'Days you have to pay a bill.'" [error]="errors()['credit_days']">
               <erp-decimal-input [value]="'' + v().credit_days" (valueChange)="setDays($event)" [precision]="0" [invalid]="!!errors()['credit_days']" ariaLabel="Credit days" />
@@ -135,6 +140,11 @@ export class PartyFormPage {
   protected readonly loadError = signal<ProblemDetails | null>(null);
   protected readonly saveError = signal<ProblemDetails | null>(null);
   private version = 0;
+  private before: PartyInput | null = null;
+  protected readonly policies = [
+    { value: 'warn' as const, label: 'Warn and allow' },
+    { value: 'block' as const, label: 'Block the sale' },
+  ];
 
   constructor() {
     inject(ShortcutService).registerFor(inject(DestroyRef), [
@@ -153,18 +163,8 @@ export class PartyFormPage {
     this.api.get(this.id()).subscribe({
       next: (d) => {
         this.version = d.version;
-        this.v.set({
-          name: d.name,
-          phone: d.phone ?? '',
-          email: d.email ?? '',
-          address: d.address ?? '',
-          city: d.city ?? '',
-          tax_no: d.tax_no ?? '',
-          is_customer: d.is_customer,
-          is_vendor: d.is_vendor,
-          credit_limit: d.credit_limit ?? '0',
-          credit_days: d.credit_days ?? 0,
-        });
+        this.before = partyToInput(d);
+        this.v.set(this.before);
         this.loading.set(false);
       },
       error: (e: unknown) => {
@@ -192,7 +192,7 @@ export class PartyFormPage {
     if (Object.keys(errors).length) return;
     this.saving.set(true);
     const id = this.id();
-    (id ? this.api.update(id, this.version, input) : this.api.create(input)).subscribe({
+    (id ? this.api.update(id, this.version, input, this.before) : this.api.create(input)).subscribe({
       next: () => {
         this.toast.success(id ? 'Saved' : `${input.name} added`);
         void this.router.navigateByUrl(this.listLink());

@@ -73,6 +73,14 @@ export function formatMoney(v: DecimalLike, decimals = 2, symbol = ''): string {
   return symbol ? `${symbol} ${s}` : s;
 }
 
+/** Shown for a figure the server hides (null without inventory.cost.view or sales.profit.view). Never 0. */
+export const HIDDEN = '—';
+
+/** Money, or "—" when the server sent null. */
+export function moneyOrDash(v: DecimalLike, decimals = 2): string {
+  return v === null || v === undefined ? HIDDEN : formatMoney(v, decimals);
+}
+
 /** Quantity for display: up to `precision` decimals, trailing zeros trimmed. */
 export function formatQty(v: DecimalLike, precision = 3, uom = ''): string {
   let s = formatDecimal(v, precision);

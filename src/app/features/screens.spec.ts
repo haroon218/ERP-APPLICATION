@@ -6,6 +6,7 @@ import { provideNoopAnimations } from '@angular/platform-browser/animations';
 import { provideRouter } from '@angular/router';
 import Aura from '@primeuix/themes/aura';
 import { providePrimeNG } from 'primeng/config';
+import { AuthStore } from '../core/auth/auth.store';
 import { AssemblyPage } from './assembly/assembly.page';
 import { BreakBulkPage } from './assembly/break-bulk.page';
 import { LoginPage } from './auth/login.page';
@@ -14,7 +15,9 @@ import { ReceivePaymentPage } from './credit/receive-payment.page';
 import { DashboardPage } from './dashboard/dashboard.page';
 import { ItemFormPage } from './items/item-form.page';
 import { ItemListPage } from './items/item-list.page';
+import { ItemStoryPage } from './items/item-story.page';
 import { StockPage } from './items/stock.page';
+import { ReportsPage } from './reports/reports.page';
 import { PartyListPage } from './parties/party-list.page';
 import { QuickPurchasePage } from './purchase/quick-purchase.page';
 import { QuickSalePage } from './sales/quick-sale.page';
@@ -22,10 +25,15 @@ import { QuickSalePage } from './sales/quick-sale.page';
 /** List body as the API sends it: { items, next_cursor? } with next_cursor left out on the last page. */
 const page = <T>(items: T[]): { items: T[] } => ({ items });
 const WAREHOUSES = page([{ id: 'w1', company_id: 'c1', branch_id: 'b1', code: 'MAIN', name: 'Main Store', kind: 'store', bin_depth: 0, is_active: true, version: 1 }]);
-const ACCOUNTS = page([
-  { id: 'cash', account_id: 'a1', name: 'Cash in hand', kind: 'cash' },
-  { id: 'bank', account_id: 'a2', name: 'Bank', kind: 'bank' },
-]);
+
+/** GET /sales/customers/{id}/outstanding without open items. */
+const OUTSTANDING = { party_id: 'p1', balance: '11000.0000', loan_balance: '0.0000', overdue: '0.0000', unused_credit: '0.0000', credit_limit: '20000.0000', available_credit: '9000.0000' };
+/** GET /mfg/items/{id}/costing-card of a fan made from one motor. */
+const COSTING_CARD = {
+  item_id: 'fan', name: 'Fan', bom_id: 'bom1', charges: null, material_cost: '1500.0000', charge_cost: '0.0000', unit_cost: '1500.0000',
+  net_weight_g: '0', cost_per_kg: '0', sale_price: '3500.0000', margin: '2000.0000', margin_pct: '57.14', sale_price_per_kg: '0', margin_per_kg: '0',
+  margin_pct_per_kg: '0', current_avg_cost: '0', qty_on_hand: '0', value_on_hand: '0', recipe_output_qty: '1',
+};
 
 /** Rendering smoke tests: each screen shows its loading, error, empty and ready states without throwing. */
 describe('screens render', () => {
@@ -133,15 +141,70 @@ describe('screens render', () => {
     expect(el.querySelector<HTMLInputElement>('input[aria-label="Name"]')?.value).toBe('Fan');
   });
 
-  it('Stock on hand: shows the server unit breakdown', async () => {
+  it('Stock on hand: the stock report with the unit breakdown; hidden cost shows a dash', async () => {
     const f = await render(StockPage);
-    flush(
-      '/api/v1/inventory/stock',
-      page([{ item_id: 'r', code: 'RICE', name: 'Rice', warehouse_name: 'Main', base_uom_code: 'kg', qty: '240.500000', qty_display: '9 Bag + 15.5 kg', avg_cost: '200.0000', value: '48100.0000', below_reorder: true }]),
-    );
+    const row = {
+      item_id: 'r', code: 'RICE', name: 'Rice', warehouse_id: 'w1', warehouse_code: 'MAIN', warehouse_name: 'Main Store', lot_id: null, lot_no: null, expiry_date: null,
+      base_uom_code: 'kg', secondary_uom_code: null, qty: '240.500000', qty2: '0', reserved: '0', qty_display: '9 Bag + 15.5 kg', avg_cost: null, value: null,
+      reorder_level: '250.000000', available: '240.500000', below_reorder: true,
+    };
+    const req = ctrl.expectOne((r) => r.url === '/api/v1/reports/stock');
+    expect(req.request.params.get('show_zero')).toBeNull();
+    req.flush({ items: [row], totals: { rows: 1, value: null } });
     await f.whenStable();
     expect(text(f)).toContain('9 Bag + 15.5 kg');
+    expect(text(f)).toContain('Main Store');
     expect(text(f)).toContain('Low');
+    expect(text(f)).toContain('1 line · stock value —');
+    expect(text(f)).not.toContain('0.00');
+  });
+
+  it('Item story: tiles, sections and dashes for figures the role may not see', async () => {
+    spyOn(TestBed.inject(AuthStore), 'can').and.callFake((p: string) => p !== 'sales.profit.view');
+    const f = await render(ItemStoryPage, { id: 'i1' });
+    flush('/api/v1/inventory/items/i1', { id: 'i1', code: 'FAN', name: 'Ceiling Fan', item_type: 'stock', base_uom_id: 'u1', base_uom: 'pcs', features: {}, status: 'active', version: 1 });
+    flush('/api/v1/inventory/stock/i1', page([]));
+    const line = { date: '2026-11-02', doc_type: 'purchase.bill', doc_id: 'b1', doc_no: 'PB-1', party_name: 'Vendor A', description: 'Bill', qty: '10', uom: 'pcs', unit_price: '2800.0000', amount: '28000.0000' };
+    const zero = '0.0000';
+    flush('/api/v1/reports/items/i1/story', {
+      item: { id: 'i1', code: 'FAN', name: 'Ceiling Fan', base_uom_code: 'pcs' },
+      bought: [line], made: [], used_in: null, returned: [], adjusted: [], components_bought: [],
+      sold: [{ ...line, doc_type: 'sales.invoice', doc_no: 'SI-9', party_name: 'Ali Traders', qty: '6', unit_price: '3500.0000', amount: '21000.0000', cost: '16800.0000', profit: null }],
+      totals: { bought_qty: '10', bought_value: '28000.0000', made_qty: '0', made_value: zero, sold_qty: '6', revenue: '21000.0000', cost_of_sales: '16800.0000', profit: zero, left_qty: '4', left_value: '11200.0000', qty_in: '10', qty_out: '6', on_hand: '4', value: '11200.0000', avg_cost: '2800.0000', cogs: '16800.0000' },
+    });
+    await settle(f);
+    const t = text(f);
+    expect(t).toContain('Ceiling Fan');
+    expect(t).toContain('PB-1');
+    expect(t).toContain('SI-9');
+    expect(t).toContain('Where it came from');
+    expect(t).toContain('16,800.00');
+    const profitTile = Array.from((f.nativeElement as HTMLElement).querySelectorAll('.tiles erp-card')).find((c) => c.textContent?.includes('Profit'));
+    expect(profitTile?.textContent).toContain('—');
+    expect(t).not.toContain('Used to make other items');
+  });
+
+  it('Reports: lists the catalog and runs a report with totals', async () => {
+    const f = await render(ReportsPage);
+    flush('/api/v1/reports/catalog', [
+      { id: 'stock.valuation', title: 'Stock valuation', permission: 'reports.inventory.view', columns: ['Item code'] },
+      { id: 'sales.by_item', title: 'Sales by item', permission: 'reports.sales.view', columns: ['Item'] },
+    ]);
+    await f.whenStable();
+    expect(text(f)).toContain('Choose a report');
+    expect(text(f)).toContain('Sales by item');
+    f.componentInstance['choose']({ id: 'stock.valuation', title: 'Stock valuation', permission: 'reports.inventory.view', columns: [] });
+    await settle(f);
+    await settle(f);
+    ctrl
+      .expectOne((r) => r.url === '/api/v1/reports/run/stock.valuation')
+      .flush({ items: [{ item_id: 'x', code: 'RICE', name: 'Rice', qty: '10.000000', avg_cost: null, value: null }], totals: { rows: 1, value: null } });
+    await f.whenStable();
+    const t = text(f);
+    expect(t).toContain('Rice');
+    expect(t).toContain('Avg cost');
+    expect(t).not.toContain('Item id');
+    expect(t).toContain('—');
   });
 
   it('Customers: lists a customer over the limit', async () => {
@@ -159,7 +222,6 @@ describe('screens render', () => {
     const f = await render(QuickPurchasePage);
     expect(f.nativeElement.querySelector('erp-skeleton')).not.toBeNull();
     flush('/api/v1/warehouses', WAREHOUSES);
-    flush('/api/v1/acct/bank-accounts', ACCOUNTS);
     await settle(f);
     expect(f.nativeElement.querySelector('erp-line-grid')).not.toBeNull();
     expect(text(f)).toContain('You will owe the vendor');
@@ -168,7 +230,6 @@ describe('screens render', () => {
   it('Quick Sale: asks for a customer when part of the sale is on credit', async () => {
     const f = await render(QuickSalePage);
     flush('/api/v1/warehouses', WAREHOUSES);
-    flush('/api/v1/acct/bank-accounts', ACCOUNTS);
     await settle(f);
     const fan = { id: 'fan', code: 'FAN', name: 'Fan', item_type: 'stock', base_uom_id: 'pcs', base_uom_code: 'pcs', base_uom_precision: 0, sale_price: '3500.0000', last_cost: '2800.0000', tracking: 'none' as const, track_mode: 'qty_only' as const, uoms: [] };
     const c = f.componentInstance;
@@ -187,25 +248,24 @@ describe('screens render', () => {
   it('Quick Sale: masters error state', async () => {
     const f = await render(QuickSalePage);
     fail('/api/v1/warehouses');
-    flush('/api/v1/acct/bank-accounts', ACCOUNTS);
     await f.whenStable();
     expect(f.nativeElement.querySelector('erp-error-state')).not.toBeNull();
   });
 
   it('Receive Payment: previews the oldest-first allocation', async () => {
     const f = await render(ReceivePaymentPage);
-    flush('/api/v1/acct/bank-accounts', ACCOUNTS);
     expect(text(f)).toContain('Choose a customer');
     const c = f.componentInstance;
     c['customer'].set({ id: 'p1', code: 'C-1', name: 'Ali Traders', is_customer: true, is_vendor: false });
     await f.whenStable();
-    flush(
-      '/api/v1/acct/parties/p1/open-items',
-      page([
-        { id: 'b', doc_no: 'SI-2', doc_date: '2026-02-01', due_date: '2026-03-03', amount: '8000.0000', open_amount: '8000.0000' },
-        { id: 'a', doc_no: 'SI-1', doc_date: '2026-01-01', due_date: '2026-01-31', amount: '11000.0000', open_amount: '11000.0000' },
-      ]),
-    );
+    flush('/api/v1/sales/customers/p1/outstanding', {
+      ...OUTSTANDING,
+      balance: '19000.0000',
+      open_items: [
+        { id: 'b', doc_no: 'SI-2', doc_date: '2026-02-01T00:00:00Z', due_date: '2026-03-03T00:00:00Z', amount: '8000.0000', open_amount: '8000.0000' },
+        { id: 'a', doc_no: 'SI-1', doc_date: '2026-01-01T00:00:00Z', due_date: '2026-01-31T00:00:00Z', amount: '11000.0000', open_amount: '11000.0000' },
+      ],
+    });
     c['amount'].set('15000');
     await settle(f);
     const rows = Array.from((f.nativeElement as HTMLElement).querySelectorAll('tbody tr')).map((tr) => tr.textContent ?? '');
@@ -219,30 +279,45 @@ describe('screens render', () => {
   it('Khata: tiles, open bills and the ledger', async () => {
     const f = await render(KhataPage, { id: 'p1' });
     flush('/api/v1/core/parties/p1', { id: 'p1', code: 'C-1', name: 'Ali Traders', is_customer: true, is_vendor: false });
-    flush('/api/v1/sales/customers/p1/credit', { customer_id: 'p1', balance: '11000.0000', credit_limit: '20000.0000', credit_days: 30, overdue_amount: '0.0000', on_hold: false });
-    flush('/api/v1/acct/parties/p1/open-items', page([{ id: 'a', doc_no: 'SI-1', doc_date: '2026-01-01', due_date: '2026-01-31', amount: '21000.0000', open_amount: '11000.0000' }]));
-    flush('/api/v1/acct/parties/p1/ledger', page([{ id: 'l1', date: '2026-01-01', doc_type: 'invoice', doc_no: 'SI-1', description: 'Sale', debit: '11000.0000', credit: '0.0000', balance: '11000.0000' }]));
+    flush('/api/v1/sales/customers/p1/outstanding', {
+      ...OUTSTANDING,
+      open_items: [{ id: 'a', doc_no: 'SI-1', doc_date: '2026-01-01T00:00:00Z', due_date: '2026-01-31T00:00:00Z', amount: '21000.0000', open_amount: '11000.0000' }],
+    });
+    flush('/api/v1/sales/customers/p1/khata', {
+      party_id: 'p1',
+      side: 'ar',
+      opening_balance: '0.0000',
+      rows: [{ doc_date: '2026-01-01', doc_no: 'SI-1', source_type: 'sales_invoice', source_id: 'a', description: 'Sale', debit: '11000.0000', credit: '0.0000', balance: '11000.0000' }],
+      total_debit: '11000.0000',
+      total_credit: '0.0000',
+      closing_balance: '11000.0000',
+    });
     await settle(f);
     expect(text(f)).toContain('Ali Traders');
     expect(text(f)).toContain('11,000.00');
     expect(text(f)).toContain('Unpaid bills');
+    expect(text(f)).toContain('SI-1');
+    ctrl.verify();
   });
 
   it('Assembly: fills parts from the recipe, scaled', async () => {
     const f = await render(AssemblyPage);
     flush('/api/v1/warehouses', WAREHOUSES);
     await settle(f);
-    const part = { id: 'motor', code: 'MOT', name: 'Motor', item_type: 'stock', base_uom_id: 'pcs', base_uom_code: 'pcs', base_uom_precision: 0, sale_price: '0', last_cost: '1500.0000', tracking: 'none' as const, track_mode: 'qty_only' as const, uoms: [] };
+    const fan = { id: 'fan', code: 'FAN', name: 'Fan', item_type: 'stock', base_uom_id: 'pcs', base_uom_code: 'pcs', base_uom_precision: 0, sale_price: '0', last_cost: '0', tracking: 'none' as const, track_mode: 'qty_only' as const, uoms: [] };
     const c = f.componentInstance;
     c['qty'].set('10');
-    c['output'].set({ ...part, id: 'fan', code: 'FAN', name: 'Fan' });
+    c['output'].set(fan);
     await f.whenStable();
-    flush('/api/v1/mfg/boms', page([{ id: 'bom1', code: 'B1', name: 'Fan recipe', output_item_id: 'fan', output_qty: '1', lines: [{ item: part, qty: '1', uom_id: 'pcs' }] }]));
+    flush('/api/v1/mfg/items/fan/costing-card', {
+      ...COSTING_CARD,
+      lines: [{ item_id: 'motor', name: 'Motor', qty: '1', uom: 'pcs', base_qty: '1', unit_cost: '1500.0000', cost: '1500.0000', weight_g: '0', is_packing: false, count_in_net_weight: true }],
+    });
     await settle(f);
-    expect(c['rows']()[0].qty).toBe('10');
-    expect(c['rows']()[0].amount).toBe('15000.00');
+    expect(c['recipeParts']()).toEqual([{ name: 'Motor', qty: '10', uom: 'pcs', cost: '15000.00' }]);
     expect(c['estimate']()).toEqual({ total: '15000.00', perUnit: '1500.0000' });
-    expect(text(f)).toContain('Fan recipe');
+    expect(text(f)).toContain('Motor');
+    expect(text(f)).toContain("Parts come from the item's recipe");
   });
 
   it('Break Bulk: reports what is not accounted for', async () => {

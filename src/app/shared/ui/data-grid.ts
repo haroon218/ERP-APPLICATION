@@ -139,6 +139,7 @@ export class DataGridComponent<T extends object> {
     if (v === null || v === undefined || v === '') return '';
     if (c.type === 'money') return formatMoney(String(v), this.moneyDecimals());
     if (c.type === 'qty') return formatQty(String(v));
+    if (c.type === 'date') return String(v).slice(0, 10);
     return String(v);
   }
 

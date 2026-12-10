@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, catchError, map, shareReplay, throwError } from 'rxjs';
 import { ContextStore } from '../../core/context/context.store';
 import { ApiClient, Page } from '../../core/http/api-client';
+import { dec, toFixed } from '../util/decimal';
 
 /** Item as returned by item search and lists. Money and quantity are strings. */
 export interface ItemRef {
@@ -59,10 +60,9 @@ export interface PartyRef {
   phone?: string | null;
   is_customer: boolean;
   is_vendor: boolean;
-  /** Current balance on the trade account; positive = they owe us (customer) or we owe them (vendor). */
-  balance?: string;
-  credit_limit?: string;
-  credit_days?: number;
+  /** Customer side of the party (GET /core/parties): credit terms. */
+  customer?: { credit_limit: string; credit_days: number; credit_policy?: string } | null;
+  vendor?: { credit_days: number; lead_time_days?: number } | null;
 }
 
 export interface Uom {
@@ -89,12 +89,44 @@ export interface Category {
   parent_id?: string | null;
 }
 
-/** Cash, bank and wallet accounts money can be paid from or received into. */
-export interface MoneyAccount {
-  id: string;
-  account_id: string;
-  name: string;
-  kind: 'cash' | 'bank' | 'wallet';
+/** A lot of an item with what is on hand (from GET /inventory/stock/{item_id}). */
+export interface LotRef {
+  lot_id: string;
+  lot_no: string;
+  expiry_date: string | null;
+  qty: string;
+}
+
+/** Stock detail rows grouped by lot: one entry per lot with the quantity summed over warehouses. */
+export function lotsFromStock(rows: { lot_id?: string | null; lot_no?: string | null; expiry_date?: string | null; qty: string }[]): LotRef[] {
+  const byLot = new Map<string, LotRef>();
+  for (const r of rows) {
+    if (!r.lot_id) continue;
+    const seen = byLot.get(r.lot_id);
+    if (seen) {
+      seen.qty = toFixed(dec(seen.qty).plus(dec(r.qty)), 6);
+    } else {
+      byLot.set(r.lot_id, { lot_id: r.lot_id, lot_no: r.lot_no ?? '', expiry_date: r.expiry_date ? r.expiry_date.slice(0, 10) : null, qty: toFixed(dec(r.qty), 6) });
+    }
+  }
+  return [...byLot.values()].sort((a, b) => a.lot_no.localeCompare(b.lot_no));
+}
+
+/** How money moves (purchase PaymentInput, sales Tender, receipts, vendor payments). The server picks the account. */
+export type PaymentMethod = 'cash' | 'bank' | 'card' | 'cheque' | 'wallet';
+
+export const PAYMENT_METHODS: { value: PaymentMethod; label: string }[] = [
+  { value: 'cash', label: 'Cash' },
+  { value: 'bank', label: 'Bank transfer' },
+  { value: 'card', label: 'Card' },
+  { value: 'cheque', label: 'Cheque' },
+  { value: 'wallet', label: 'Mobile wallet' },
+];
+
+/** Warehouse options of the current branch (all warehouses when the branch has none). */
+export function warehouseOptionsFor(list: Warehouse[], branchId: string | null): { value: string; label: string }[] {
+  const mine = list.filter((w) => !branchId || w.branch_id === branchId);
+  return (mine.length ? mine : list).map((w) => ({ value: w.id, label: w.name }));
 }
 
 /** Lookups shared by several features (pickers live in shared, features never import each other). */
@@ -106,12 +138,11 @@ export class LookupApi {
   private cacheCompany: string | null = null;
   private uoms$?: Observable<Uom[]>;
   private warehouses$?: Observable<Warehouse[]>;
-  private accounts$?: Observable<MoneyAccount[]>;
   private categories$?: Observable<Category[]>;
 
   searchItems = (q: string, extra: Record<string, string | boolean> = {}): Observable<ItemRef[]> =>
     this.api
-      .list<ItemRow>('/inventory/items', { q, limit: 20, status: 'active', expand: 'uoms', ...extra }, { silent: true })
+      .list<ItemRow>('/inventory/items', { q, limit: 20, status: 'active', ...extra }, { silent: true })
       .pipe(map((p) => p.data.map(toItemRef)));
 
   searchCustomers = (q: string): Observable<PartyRef[]> => this.searchParties(q, 'customer');
@@ -124,6 +155,23 @@ export class LookupApi {
       .pipe(map((p: Page<PartyRef>) => p.data));
   }
 
+  /** One party (customer or vendor) by id, e.g. to preselect it from a query parameter. */
+  party(id: string): Observable<PartyRef> {
+    return this.api.get<PartyRef>(`/core/parties/${id}`, undefined, { silent: true });
+  }
+
+  /** One item by id, as a picker option. */
+  item(id: string): Observable<ItemRef> {
+    return this.api.get<ItemRow>(`/inventory/items/${id}`, undefined, { silent: true }).pipe(map(toItemRef));
+  }
+
+  /** Lots of an item that have stock now. */
+  itemLots(itemId: string): Observable<LotRef[]> {
+    return this.api
+      .list<{ lot_id?: string | null; lot_no?: string | null; expiry_date?: string | null; qty: string }>(`/inventory/stock/${itemId}`, undefined, { silent: true })
+      .pipe(map((p) => lotsFromStock(p.data)));
+  }
+
   uoms(): Observable<Uom[]> {
     this.checkCompany();
     return (this.uoms$ ??= this.cached<Uom>('/inventory/uoms'));
@@ -134,11 +182,6 @@ export class LookupApi {
     return (this.warehouses$ ??= this.cached<Warehouse>('/warehouses').pipe(map((list) => list.filter((w) => w.is_active !== false))));
   }
 
-  moneyAccounts(): Observable<MoneyAccount[]> {
-    this.checkCompany();
-    return (this.accounts$ ??= this.cached<MoneyAccount>('/acct/bank-accounts'));
-  }
-
   categories(): Observable<Category[]> {
     this.checkCompany();
     return (this.categories$ ??= this.cached<Category>('/inventory/categories'));
@@ -146,7 +189,7 @@ export class LookupApi {
 
   /** Drops cached masters, e.g. after switching company. */
   reset(): void {
-    this.uoms$ = this.warehouses$ = this.accounts$ = this.categories$ = undefined;
+    this.uoms$ = this.warehouses$ = this.categories$ = undefined;
   }
 
   private checkCompany(): void {

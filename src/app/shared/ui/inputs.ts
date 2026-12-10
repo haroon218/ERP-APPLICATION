@@ -96,7 +96,7 @@ export class FormFieldComponent {
 })
 export class InputComponent {
   readonly value = model('');
-  readonly type = input<'text' | 'password' | 'email' | 'date' | 'search' | 'tel'>('text');
+  readonly type = input<'text' | 'password' | 'email' | 'date' | 'datetime-local' | 'month' | 'search' | 'tel'>('text');
   readonly placeholder = input('');
   readonly disabled = input(false);
   readonly invalid = input(false);
