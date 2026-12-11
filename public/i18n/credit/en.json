@@ -1,0 +1,53 @@
+{
+  "receive": {
+    "title": "Receive Payment",
+    "subtitle": "Money from a customer clears the oldest bills first",
+    "new": "New",
+    "save": "Save",
+    "customer": "Customer",
+    "customerPlaceholder": "Type a customer name",
+    "amount": "Amount received",
+    "method": "Received by",
+    "date": "Date",
+    "reference": "Reference",
+    "referenceHint": "Cheque or transfer number, if any.",
+    "openBills": "Open bills",
+    "chooseBills": "Choose bills myself",
+    "chooseCustomer": "Choose a customer",
+    "chooseCustomerText": "Their unpaid bills appear here, oldest first.",
+    "nothingOwed": "Nothing is owed",
+    "nothingOwedText": "A payment saved now is kept as an advance for this customer.",
+    "daysLate": "{{ days }} days late",
+    "payTowards": "Pay towards {{ no }}",
+    "result": "Result",
+    "owesNow": "Owes now",
+    "thisPayment": "This payment",
+    "clears": "Clears bills",
+    "advance": "Kept as advance",
+    "stillOwed": "Still owed after",
+    "openKhata": "Open khata",
+    "savePayment": "Save payment",
+    "cannotSave": "Cannot save yet",
+    "saved": "Payment {{ no }} saved",
+    "nowOwes": "{{ name }} now owes {{ amount }}.",
+    "col": {
+      "bill": "Bill",
+      "date": "Date",
+      "due": "Due",
+      "open": "Open",
+      "pays": "This payment pays",
+      "left": "Left"
+    },
+    "err": {
+      "customer": "Choose the customer.",
+      "amount": "Enter the amount received.",
+      "method": "Choose how the money was paid."
+    }
+  },
+  "allocation": {
+    "not_open": "An allocation points at a bill that is no longer open.",
+    "negative": "An allocation cannot be negative.",
+    "over_open": "{{ no }}: allocation is more than the open amount.",
+    "over_payment": "Allocations add up to more than the payment."
+  }
+}

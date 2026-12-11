@@ -1,16 +1,21 @@
 import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, model, signal, viewChild, effect } from '@angular/core';
 import { Router } from '@angular/router';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { AuthStore } from '../auth/auth.store';
-import { NavItem, visibleNav } from './nav';
+import { LanguageService } from '../i18n/language.service';
+import { NavItem, navItemKey, visibleNav } from './nav';
 
-/** Ranks nav entries for a query: label prefix first, then label contains, then keywords. */
-export function searchNav(items: NavItem[], query: string): NavItem[] {
+/**
+ * Ranks nav entries for a query: label prefix first, then label contains, then keywords. The label
+ * shown to the user (translated) and the English label both match.
+ */
+export function searchNav(items: NavItem[], query: string, shown: (item: NavItem) => string = (i) => i.label): NavItem[] {
   const q = query.trim().toLowerCase();
   if (!q) return items;
   const scored = items
     .map((item) => {
-      const label = item.label.toLowerCase();
-      const score = label.startsWith(q) ? 0 : label.includes(q) ? 1 : (item.keywords ?? '').toLowerCase().includes(q) ? 2 : -1;
+      const labels = [shown(item).toLowerCase(), item.label.toLowerCase()];
+      const score = labels.some((l) => l.startsWith(q)) ? 0 : labels.some((l) => l.includes(q)) ? 1 : (item.keywords ?? '').toLowerCase().includes(q) ? 2 : -1;
       return { item, score };
     })
     .filter((s) => s.score >= 0);
@@ -22,17 +27,18 @@ export function searchNav(items: NavItem[], query: string): NavItem[] {
 @Component({
   selector: 'erp-command-palette',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [TranslocoPipe],
   template: `
     @if (open()) {
       <div class="backdrop" (mousedown)="open.set(false)"></div>
-      <div class="panel" role="dialog" aria-modal="true" aria-label="Command palette">
+      <div class="panel" role="dialog" aria-modal="true" [attr.aria-label]="'palette.title' | transloco">
         <input
           #box
           type="text"
           role="combobox"
           aria-expanded="true"
           aria-controls="erp-palette-list"
-          placeholder="Go to… (type a screen name)"
+          [placeholder]="'palette.placeholder' | transloco"
           autocomplete="off"
           [value]="query()"
           (input)="query.set(box.value); active.set(0)"
@@ -41,13 +47,15 @@ export function searchNav(items: NavItem[], query: string): NavItem[] {
         <ul id="erp-palette-list" role="listbox">
           @for (item of results(); track item.route; let i = $index) {
             <li role="option" [class.active]="i === active()" [attr.aria-selected]="i === active()" (mousedown)="go(item)" (mouseenter)="active.set(i)">
-              <span aria-hidden="true">{{ item.icon }}</span> {{ item.label }}
+              <span aria-hidden="true">{{ item.icon }}</span> {{ shown(item) }}
             </li>
           } @empty {
-            <li class="none">No screen matches "{{ query() }}"</li>
+            <li class="none">{{ 'palette.none' | transloco: { query: query() } }}</li>
           }
         </ul>
-        <footer><kbd>↑</kbd><kbd>↓</kbd> move · <kbd>Enter</kbd> open · <kbd>Esc</kbd> close</footer>
+        <footer>
+          <kbd>↑</kbd><kbd>↓</kbd> {{ 'palette.move' | transloco }} · <kbd>Enter</kbd> {{ 'palette.open' | transloco }} · <kbd>Esc</kbd> {{ 'palette.close' | transloco }}
+        </footer>
       </div>
     }
   `,
@@ -120,6 +128,8 @@ export function searchNav(items: NavItem[], query: string): NavItem[] {
 export class CommandPaletteComponent {
   private readonly router = inject(Router);
   private readonly auth = inject(AuthStore);
+  private readonly i18n = inject(TranslocoService);
+  private readonly language = inject(LanguageService);
 
   readonly open = model(false);
   protected readonly query = signal('');
@@ -127,7 +137,15 @@ export class CommandPaletteComponent {
   private readonly box = viewChild<ElementRef<HTMLInputElement>>('box');
 
   private readonly all = computed(() => visibleNav((p) => this.auth.can(p)).flatMap((g) => g.items));
-  protected readonly results = computed(() => searchNav(this.all(), this.query()));
+  protected readonly results = computed(() => {
+    this.language.lang();
+    return searchNav(this.all(), this.query(), (i) => this.shown(i));
+  });
+
+  /** The entry's label in the user's language. */
+  protected shown(item: NavItem): string {
+    return this.i18n.translate(navItemKey(item));
+  }
 
   constructor() {
     effect(() => {

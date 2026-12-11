@@ -1,11 +1,16 @@
 import { ChangeDetectionStrategy, Component, Injectable, computed, effect, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { Observable } from 'rxjs';
+import { Observable, map } from 'rxjs';
+import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
+import { LanguageService } from '../../core/i18n/language.service';
+import { ThemeService } from '../../core/theme/theme.service';
+import { CHART_COLORS, ChartComponent } from '../../shared/ui/chart';
 import { ApiClient } from '../../core/http/api-client';
 import { MoneyPipe } from '../../shared/pipes/format.pipes';
 import { BadgeComponent, ButtonComponent, CardComponent, EmptyStateComponent, ErrorStateComponent, PageHeaderComponent, SkeletonComponent } from '../../shared/ui';
-import { dec } from '../../shared/util/decimal';
+import { dec, formatMoney } from '../../shared/util/decimal';
+import { SalesDayRow, SalesHeatmap, heatmapOption, trendOption, trendPoints, weekdayNames } from './dashboard-charts';
 import { loadState } from '../../shared/util/load';
 
 /** Response of GET /dashboards/owner?from=&to= (docs/23 Scenario 9). All amounts are strings. */
@@ -35,6 +40,16 @@ class DashboardApi {
   owner(from: string, to: string): Observable<OwnerDashboard> {
     return this.api.get<OwnerDashboard>('/dashboards/owner', { from, to }, { silent: true });
   }
+
+  /** Sales per day of the period, in date order (reports.sales.view). */
+  salesByDay(from: string, to: string): Observable<SalesDayRow[]> {
+    return this.api.report<SalesDayRow>('/reports/sales/by/day', { from, to, limit: 400 }, { silent: true }).pipe(map((p) => p.data));
+  }
+
+  /** Sales by weekday and hour (reports.sales.view). */
+  heatmap(from: string, to: string): Observable<SalesHeatmap> {
+    return this.api.get<SalesHeatmap>('/reports/sales/heatmap', { from, to }, { silent: true });
+  }
 }
 
 function monthRange(offset: number): { from: string; to: string; label: string } {
@@ -49,7 +64,7 @@ function monthRange(offset: number): { from: string; to: string; label: string }
 @Component({
   selector: 'erp-dashboard-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, MoneyPipe, BadgeComponent, ButtonComponent, CardComponent, EmptyStateComponent, ErrorStateComponent, PageHeaderComponent, SkeletonComponent],
+  imports: [RouterLink, MoneyPipe, ChartComponent, BadgeComponent, ButtonComponent, CardComponent, EmptyStateComponent, ErrorStateComponent, PageHeaderComponent, SkeletonComponent],
   template: `
     <erp-page-header title="Dashboard" [subtitle]="range().label">
       <button erp-button size="sm" type="button" (click)="offset.set(offset() - 1)" aria-label="Previous month">‹</button>
@@ -85,6 +100,59 @@ function monthRange(offset: number): { from: string; to: string; label: string }
             </erp-card>
           }
         </section>
+
+        @if (canSeeSales()) {
+          <div class="charts">
+            <erp-card title="Sales by day">
+              @if (trend.error(); as e) {
+                <p class="quiet">{{ e.title }}</p>
+              } @else if (trend.loading() && !trend.data()) {
+                <erp-skeleton [lines]="6" height="24px" />
+              } @else if (trendPts().length) {
+                <erp-chart [option]="trendOpt()" height="260px" [label]="'Sales by day, ' + range().label" />
+                <details class="table-view">
+                  <summary>Show as table</summary>
+                  <table class="erp-table">
+                    <thead>
+                      <tr>
+                        <th>Day</th>
+                        <th class="num">Sales</th>
+                        @if (hasProfit()) {
+                          <th class="num">Profit</th>
+                        }
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (p of trendPts(); track p.day) {
+                        <tr>
+                          <td>{{ p.day }}</td>
+                          <td class="num">{{ p.revenue | money }}</td>
+                          @if (hasProfit()) {
+                            <td class="num">{{ p.profit | money }}</td>
+                          }
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </details>
+              }
+            </erp-card>
+            <erp-card title="When customers buy">
+              @if (heat.error(); as e) {
+                <p class="quiet">{{ e.title }}</p>
+              } @else if (heat.loading() && !heat.data()) {
+                <erp-skeleton [lines]="6" height="24px" />
+              } @else if (heat.data()?.cells?.length) {
+                <erp-chart [option]="heatOpt()" height="260px" [label]="'Sales by weekday and hour, ' + range().label" />
+                @if (peakText(); as peak) {
+                  <p class="note">Busiest: {{ peak }}</p>
+                }
+              } @else {
+                <p class="quiet">No sales in this period.</p>
+              }
+            </erp-card>
+          </div>
+        }
 
         <div class="cols">
           <erp-card title="Overdue customers" [flush]="true">
@@ -192,6 +260,21 @@ function monthRange(offset: number): { from: string; to: string; label: string }
     .neg {
       color: var(--danger);
     }
+    .charts {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
+      gap: var(--sp-3);
+      margin-bottom: var(--sp-4);
+    }
+    .table-view summary {
+      cursor: pointer;
+      color: var(--text-muted);
+      font-size: 13px;
+      margin-top: var(--sp-2);
+    }
+    .table-view table {
+      margin-top: var(--sp-2);
+    }
     .cols {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
@@ -222,10 +305,31 @@ function monthRange(offset: number): { from: string; to: string; label: string }
 export class DashboardPage {
   private readonly api = inject(DashboardApi);
   private readonly ctx = inject(ContextStore);
+  private readonly auth = inject(AuthStore);
+  private readonly theme = inject(ThemeService);
+  private readonly language = inject(LanguageService);
 
   protected readonly offset = signal(0);
   protected readonly range = computed(() => monthRange(this.offset()));
   protected readonly state = loadState<OwnerDashboard>();
+  protected readonly trend = loadState<SalesDayRow[]>();
+  protected readonly heat = loadState<SalesHeatmap>();
+  protected readonly canSeeSales = computed(() => this.auth.can('reports.sales.view'));
+
+  private readonly colors = computed(() => CHART_COLORS[this.theme.mode()]);
+  private readonly weekdays = computed(() => weekdayNames(this.language.lang()));
+  protected readonly trendPts = computed(() => {
+    const rows = this.trend.data();
+    const r = this.range();
+    return rows ? trendPoints(rows, r.from, r.to) : [];
+  });
+  protected readonly hasProfit = computed(() => this.trendPts().some((p) => p.profit !== null));
+  protected readonly trendOpt = computed(() => trendOption(this.trendPts(), this.colors(), { rtl: this.language.rtl(), revenue: 'Sales', profit: 'Profit' }));
+  protected readonly heatOpt = computed(() => heatmapOption(this.heat.data()?.cells ?? [], this.colors(), { rtl: this.language.rtl(), weekdays: this.weekdays() }));
+  protected readonly peakText = computed(() => {
+    const p = this.heat.data()?.peak;
+    return p ? `${this.weekdays()[p.weekday - 1]} ${String(p.hour).padStart(2, '0')}:00 · ${formatMoney(p.revenue)}` : '';
+  });
 
   protected readonly isEmpty = computed(() => {
     const d = this.state.data();
@@ -262,5 +366,9 @@ export class DashboardPage {
   protected load(): void {
     const r = this.range();
     this.state.run(this.api.owner(r.from, r.to));
+    if (this.canSeeSales()) {
+      this.trend.run(this.api.salesByDay(r.from, r.to));
+      this.heat.run(this.api.heatmap(r.from, r.to));
+    }
   }
 }

@@ -1,0 +1,128 @@
+{
+  "common": {
+    "cancel": "منسوخ",
+    "save": "محفوظ کریں",
+    "close": "بند کریں",
+    "loading": "لوڈ ہو رہا ہے…",
+    "retry": "دوبارہ کوشش کریں",
+    "method": {
+      "cash": "نقد",
+      "bank": "بینک ٹرانسفر",
+      "card": "کارڈ",
+      "cheque": "چیک",
+      "wallet": "موبائل والٹ"
+    }
+  },
+  "lang": {
+    "label": "زبان"
+  },
+  "shell": {
+    "skip": "مواد پر جائیں",
+    "mainNav": "مرکزی نیویگیشن",
+    "favorites": "پسندیدہ",
+    "recent": "حالیہ",
+    "addFavorite": "پسندیدہ میں شامل کریں: {{ item }}",
+    "removeFavorite": "پسندیدہ سے ہٹائیں: {{ item }}",
+    "expand": "سائیڈبار کھولیں",
+    "collapse": "سائیڈبار سمیٹیں",
+    "collapseShort": "سمیٹیں",
+    "company": "کمپنی",
+    "branch": "برانچ",
+    "openPalette": "کمانڈ پیلیٹ کھولیں (Ctrl+K)",
+    "searchJump": "تلاش کریں یا جائیں…",
+    "lightTheme": "روشن تھیم",
+    "darkTheme": "گہری تھیم",
+    "notifications": "اطلاعات",
+    "noNotifications": "کوئی اطلاع نہیں",
+    "signOut": "سائن آؤٹ"
+  },
+  "palette": {
+    "title": "کمانڈ پیلیٹ",
+    "placeholder": "جائیں… (اسکرین کا نام لکھیں)",
+    "none": "\"{{ query }}\" سے کوئی اسکرین نہیں ملتی",
+    "move": "حرکت",
+    "open": "کھولیں",
+    "close": "بند"
+  },
+  "nav": {
+    "group": {
+      "home": "ہوم",
+      "sell": "فروخت",
+      "buy": "خریداری",
+      "make": "تیاری",
+      "stock": "اسٹاک",
+      "warehouse": "گودام",
+      "people": "عملہ",
+      "payroll": "تنخواہ",
+      "reports": "رپورٹس",
+      "settings": "ترتیبات"
+    },
+    "item": {
+      "dashboard": "ڈیش بورڈ",
+      "pointOfSale": "پوائنٹ آف سیل",
+      "quickSale": "فوری فروخت",
+      "receivePayment": "وصولی",
+      "customers": "گاہک",
+      "quickPurchase": "فوری خریداری",
+      "purchaseOrders": "خریداری آرڈر",
+      "vendorBills": "سپلائر بل",
+      "payVendor": "سپلائر کو ادائیگی",
+      "payables": "واجب الادا",
+      "vendors": "سپلائرز",
+      "assembly": "اسمبلی",
+      "breakBulk": "بلک توڑیں",
+      "workOrders": "ورک آرڈر",
+      "costingCard": "لاگت کارڈ",
+      "lotTrace": "لاٹ ٹریس",
+      "items": "آئٹمز",
+      "stockOnHand": "موجود اسٹاک",
+      "tasks": "کام",
+      "receiving": "وصولی گودام",
+      "putaway": "رکھائی",
+      "shipping": "ترسیل",
+      "stockCounts": "اسٹاک گنتی",
+      "transfers": "منتقلیاں",
+      "employees": "ملازمین",
+      "attendance": "حاضری",
+      "leave": "چھٹی",
+      "payrollRuns": "تنخواہ رن",
+      "reports": "رپورٹس",
+      "companies": "کمپنیاں",
+      "branches": "برانچیں",
+      "warehouses": "گودام"
+    }
+  },
+  "supervisor": {
+    "title": "سپروائزر کی منظوری",
+    "action": "کارروائی",
+    "amount": "رقم",
+    "email": "سپروائزر ای میل",
+    "pin": "PIN",
+    "approve": "منظور کریں",
+    "actions": {
+      "pos": {
+        "sale": {
+          "void": "رسید منسوخ کرنا"
+        },
+        "discount": {
+          "override": "حد سے زیادہ رعایت"
+        },
+        "drawer": {
+          "open": "بغیر فروخت دراز کھولنا"
+        },
+        "return": {
+          "create": "واپسی لینا"
+        },
+        "cash": {
+          "move": "نقدی منتقل کرنا"
+        }
+      },
+      "sales": {
+        "price": {
+          "override": "قیمت بدلنا",
+          "below_min": "کم از کم قیمت سے نیچے بیچنا"
+        }
+      }
+    }
+  }
+}

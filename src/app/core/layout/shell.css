@@ -278,3 +278,12 @@ main {
     padding: var(--sp-3);
   }
 }
+
+/* RTL: the sidebar sits on the right, so the collapse arrows point the other way. */
+:host-context([dir='rtl']) .chev {
+  display: inline-block;
+  transform: scaleX(-1);
+}
+.lang {
+  inline-size: auto;
+}

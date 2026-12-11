@@ -7,6 +7,9 @@ import { gzipSync } from 'node:zlib';
 const dir = 'dist/erp-web/browser';
 const INITIAL_JS_LIMIT = 300 * 1024;
 const LAZY_CHUNK_LIMIT = 150 * 1024;
+// Library chunks fetched after a route has rendered (ADR-0013): ECharts only, with its own limit.
+const LIBRARY_CHUNK_LIMIT = 200 * 1024;
+const isLibraryChunk = (f) => readFileSync(join(dir, f), 'utf8').includes('echarts');
 
 const html = readFileSync(join(dir, 'index.html'), 'utf8');
 const initial = new Set();
@@ -35,7 +38,9 @@ if (initialJs > INITIAL_JS_LIMIT) {
   failed = true;
 }
 for (const [f, s] of lazy) {
-  if (s > LAZY_CHUNK_LIMIT) {
+  const library = s > LAZY_CHUNK_LIMIT && isLibraryChunk(f);
+  if (library) console.log(`  library chunk ${f}: ${kb(s)} (limit ${kb(LIBRARY_CHUNK_LIMIT)}, ADR-0013)`);
+  if (s > (library ? LIBRARY_CHUNK_LIMIT : LAZY_CHUNK_LIMIT)) {
     console.error(`FAIL: lazy chunk ${f} is over budget (${kb(s)})`);
     failed = true;
   }

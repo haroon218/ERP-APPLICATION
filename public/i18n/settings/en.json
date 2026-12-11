@@ -1,0 +1,99 @@
+{
+  "viewOnly": "You can view this but not change it.",
+  "saved": "Saved",
+  "companies": {
+    "title": "Companies",
+    "subtitle": "Each company keeps its own books, currency and fiscal year",
+    "new": "New company",
+    "edit": "Edit company",
+    "empty": "No companies yet",
+    "current": "working in now",
+    "createsWith": "A Head Office branch, a Main warehouse and this year's fiscal periods are created with the company.",
+    "cardCompany": "Company",
+    "codeHint": "Short code, e.g. MAIN. It cannot change later.",
+    "legalNameHint": "As registered, for invoices and reports.",
+    "taxIdHint": "NTN or other tax number, if any.",
+    "countryHint": "Two letters, e.g. PK.",
+    "cardMoney": "Money and time",
+    "currencyFixed": "The currency cannot change once the company has books.",
+    "currencyHint": "Three letters, e.g. PKR. It cannot change later.",
+    "fiscalHint": "The month the financial year begins.",
+    "colorHint": "Optional, e.g. #1F6FEB. Used on printouts.",
+    "cardTemplate": "Industry template",
+    "industryHint": "Turns on the modules and item features that fit the business.",
+    "noTemplate": "None (general)",
+    "added": "{{ name }} added"
+  },
+  "branches": {
+    "title": "Branches",
+    "new": "New branch",
+    "edit": "Edit branch",
+    "empty": "No branches yet",
+    "delete": "Delete branch",
+    "codeHint": "Short code, e.g. LHR-1.",
+    "address": "Address",
+    "addressHint": "Printed on receipts and invoices.",
+    "open": "Open for business",
+    "deleteTitle": "Delete this branch?",
+    "deleteText": "{{ name }} will be removed. A branch that still has warehouses cannot be deleted: close it instead.",
+    "notFound": "This branch was not found, or you do not have access to it.",
+    "added": "{{ name }} added",
+    "deleted": "{{ name }} deleted"
+  },
+  "warehouses": {
+    "title": "Warehouses",
+    "new": "New warehouse",
+    "edit": "Edit warehouse",
+    "empty": "No warehouses yet",
+    "allBranches": "All branches",
+    "codeHint": "Short code, e.g. MAIN.",
+    "binHint": "Levels of bin codes, e.g. 2 for aisle and shelf. 0 when stock is not kept in bins.",
+    "noBins": "0 (no bins)",
+    "open": "In use",
+    "notFound": "This warehouse was not found, or you do not have access to it.",
+    "added": "{{ name }} added"
+  },
+  "field": {
+    "code": "Code",
+    "name": "Name",
+    "currency": "Currency",
+    "country": "Country",
+    "timezone": "Time zone",
+    "legalName": "Legal name",
+    "taxId": "Tax number",
+    "fiscalStart": "Financial year starts in",
+    "brandColor": "Brand colour",
+    "industry": "Industry",
+    "city": "City",
+    "phone": "Phone",
+    "status": "Status",
+    "line1": "Address line 1",
+    "line2": "Address line 2",
+    "branch": "Branch",
+    "kind": "Type",
+    "binDepth": "Bin levels"
+  },
+  "status": {
+    "active": "Open",
+    "closed": "Closed"
+  },
+  "kind": {
+    "normal": "Normal",
+    "transit": "In transit",
+    "virtual": "Virtual"
+  },
+  "kindHint": {
+    "normal": "A real place where stock is kept and sold from.",
+    "transit": "Holds stock while it moves between warehouses.",
+    "virtual": "For stock that is counted but not kept on a shelf, e.g. consignment."
+  },
+  "err": {
+    "required": "Required.",
+    "code": "1–20 letters, digits, hyphen or underscore, starting with a letter or digit.",
+    "currency": "Three letters, e.g. PKR.",
+    "country": "Two letters, e.g. PK.",
+    "month": "Choose a month.",
+    "color": "Use the form #RRGGBB.",
+    "depth": "0 to 5."
+  }
+}

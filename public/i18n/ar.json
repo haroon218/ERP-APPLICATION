@@ -1,0 +1,128 @@
+{
+  "common": {
+    "cancel": "إلغاء",
+    "save": "حفظ",
+    "close": "إغلاق",
+    "loading": "جارٍ التحميل…",
+    "retry": "حاول مرة أخرى",
+    "method": {
+      "cash": "نقدًا",
+      "bank": "تحويل بنكي",
+      "card": "بطاقة",
+      "cheque": "شيك",
+      "wallet": "محفظة جوال"
+    }
+  },
+  "lang": {
+    "label": "اللغة"
+  },
+  "shell": {
+    "skip": "انتقل إلى المحتوى",
+    "mainNav": "التنقل الرئيسي",
+    "favorites": "المفضلة",
+    "recent": "الأخيرة",
+    "addFavorite": "أضف إلى المفضلة: {{ item }}",
+    "removeFavorite": "أزل من المفضلة: {{ item }}",
+    "expand": "توسيع الشريط الجانبي",
+    "collapse": "طي الشريط الجانبي",
+    "collapseShort": "طي",
+    "company": "الشركة",
+    "branch": "الفرع",
+    "openPalette": "فتح لوحة الأوامر (Ctrl+K)",
+    "searchJump": "ابحث أو انتقل إلى…",
+    "lightTheme": "المظهر الفاتح",
+    "darkTheme": "المظهر الداكن",
+    "notifications": "الإشعارات",
+    "noNotifications": "لا توجد إشعارات",
+    "signOut": "تسجيل الخروج"
+  },
+  "palette": {
+    "title": "لوحة الأوامر",
+    "placeholder": "انتقل إلى… (اكتب اسم الشاشة)",
+    "none": "لا توجد شاشة تطابق \"{{ query }}\"",
+    "move": "تنقل",
+    "open": "فتح",
+    "close": "إغلاق"
+  },
+  "nav": {
+    "group": {
+      "home": "الرئيسية",
+      "sell": "البيع",
+      "buy": "الشراء",
+      "make": "التصنيع",
+      "stock": "المخزون",
+      "warehouse": "المستودع",
+      "people": "الموظفون",
+      "payroll": "الرواتب",
+      "reports": "التقارير",
+      "settings": "الإعدادات"
+    },
+    "item": {
+      "dashboard": "لوحة المعلومات",
+      "pointOfSale": "نقطة البيع",
+      "quickSale": "بيع سريع",
+      "receivePayment": "استلام دفعة",
+      "customers": "العملاء",
+      "quickPurchase": "شراء سريع",
+      "purchaseOrders": "أوامر الشراء",
+      "vendorBills": "فواتير الموردين",
+      "payVendor": "الدفع للمورد",
+      "payables": "الذمم الدائنة",
+      "vendors": "الموردون",
+      "assembly": "التجميع",
+      "breakBulk": "تفكيك الكميات",
+      "workOrders": "أوامر العمل",
+      "costingCard": "بطاقة التكلفة",
+      "lotTrace": "تتبع الدفعات",
+      "items": "الأصناف",
+      "stockOnHand": "المخزون المتاح",
+      "tasks": "المهام",
+      "receiving": "الاستلام",
+      "putaway": "التخزين",
+      "shipping": "الشحن",
+      "stockCounts": "جرد المخزون",
+      "transfers": "التحويلات",
+      "employees": "الموظفون",
+      "attendance": "الحضور",
+      "leave": "الإجازات",
+      "payrollRuns": "مسيرات الرواتب",
+      "reports": "التقارير",
+      "companies": "الشركات",
+      "branches": "الفروع",
+      "warehouses": "المستودعات"
+    }
+  },
+  "supervisor": {
+    "title": "موافقة المشرف",
+    "action": "الإجراء",
+    "amount": "المبلغ",
+    "email": "بريد المشرف",
+    "pin": "رمز PIN",
+    "approve": "موافقة",
+    "actions": {
+      "pos": {
+        "sale": {
+          "void": "إلغاء إيصال"
+        },
+        "discount": {
+          "override": "خصم فوق الحد"
+        },
+        "drawer": {
+          "open": "فتح الدرج بدون بيع"
+        },
+        "return": {
+          "create": "قبول مرتجع"
+        },
+        "cash": {
+          "move": "حركة نقدية"
+        }
+      },
+      "sales": {
+        "price": {
+          "override": "تغيير السعر",
+          "below_min": "البيع تحت الحد الأدنى للسعر"
+        }
+      }
+    }
+  }
+}

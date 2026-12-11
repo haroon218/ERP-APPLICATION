@@ -1,7 +1,9 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { TranslocoPipe, provideTranslocoScope } from '@jsverse/transloco';
 import { ProblemDetails, fieldErrors, toProblem } from '../../core/errors/problem';
 import { newIdempotencyKey } from '../../core/http/interceptors';
+import { translator } from '../../core/i18n/translator';
 import { ToastService } from '../../core/notify/toast.service';
 import { ShortcutService } from '../../core/shortcuts/shortcut.service';
 import { LookupApi, PAYMENT_METHODS, PartyRef, PaymentMethod, partyDetail, partyLabel } from '../../shared/data/lookup.api';
@@ -25,8 +27,8 @@ import {
   Allocation,
   OpenItem,
   allocateOldestFirst,
+  allocationProblem,
   previewRows,
-  validateManualAllocation,
 } from '../../shared/util/allocation';
 import { dec, formatMoney, sum, toFixed, toMoneyString } from '../../shared/util/decimal';
 import { loadState, today } from '../../shared/util/load';
@@ -39,7 +41,9 @@ export type { PreviewRow } from '../../shared/util/allocation';
 @Component({
   selector: 'erp-receive-payment-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  providers: [provideTranslocoScope('credit')],
   imports: [
+    TranslocoPipe,
     RouterLink,
     MoneyPipe,
     AutocompleteComponent,
@@ -56,9 +60,9 @@ export type { PreviewRow } from '../../shared/util/allocation';
     SkeletonComponent,
   ],
   template: `
-    <erp-page-header title="Receive Payment" subtitle="Money from a customer clears the oldest bills first">
-      <button erp-button type="button" (click)="reset()">New <kbd>Alt N</kbd></button>
-      <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">Save <kbd>Ctrl S</kbd></button>
+    <erp-page-header [title]="'credit.receive.title' | transloco" [subtitle]="'credit.receive.subtitle' | transloco">
+      <button erp-button type="button" (click)="reset()">{{ 'credit.receive.new' | transloco }} <kbd>Alt N</kbd></button>
+      <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">{{ 'credit.receive.save' | transloco }} <kbd>Ctrl S</kbd></button>
     </erp-page-header>
 
     <div class="doc-split">
@@ -76,42 +80,58 @@ export type { PreviewRow } from '../../shared/util/allocation';
         }
         <erp-card>
           <div class="doc-head">
-            <erp-form-field label="Customer" [required]="true" [error]="errors()['customer_id']">
-              <erp-autocomplete #customerBox [search]="lookups.searchCustomers" [display]="partyLabel" [detail]="partyDetail" [(selected)]="customer" [invalid]="!!errors()['customer_id']" placeholder="Type a customer name" ariaLabel="Customer" />
+            <erp-form-field [label]="'credit.receive.customer' | transloco" [required]="true" [error]="errors()['customer_id']">
+              <erp-autocomplete
+                #customerBox
+                [search]="lookups.searchCustomers"
+                [display]="partyLabel"
+                [detail]="partyDetail"
+                [(selected)]="customer"
+                [invalid]="!!errors()['customer_id']"
+                [placeholder]="'credit.receive.customerPlaceholder' | transloco"
+                [ariaLabel]="'credit.receive.customer' | transloco"
+              />
             </erp-form-field>
-            <erp-form-field label="Amount received" [required]="true" [error]="errors()['amount']">
-              <erp-decimal-input #amountBox [(value)]="amount" [precision]="2" [invalid]="!!errors()['amount']" ariaLabel="Amount received" (enter)="save()" />
+            <erp-form-field [label]="'credit.receive.amount' | transloco" [required]="true" [error]="errors()['amount']">
+              <erp-decimal-input #amountBox [(value)]="amount" [precision]="2" [invalid]="!!errors()['amount']" [ariaLabel]="'credit.receive.amount' | transloco" (enter)="save()" />
             </erp-form-field>
-            <erp-form-field label="Received by" [required]="true" [error]="errors()['method']">
-              <erp-select [options]="methods" [(value)]="method" [invalid]="!!errors()['method']" ariaLabel="Received by" />
+            <erp-form-field [label]="'credit.receive.method' | transloco" [required]="true" [error]="errors()['method']">
+              <erp-select [options]="methods()" [(value)]="method" [invalid]="!!errors()['method']" [ariaLabel]="'credit.receive.method' | transloco" />
             </erp-form-field>
-            <erp-form-field label="Date" [required]="true">
-              <erp-input type="date" [(value)]="docDate" ariaLabel="Date" />
+            <erp-form-field [label]="'credit.receive.date' | transloco" [required]="true">
+              <erp-input type="date" [(value)]="docDate" [ariaLabel]="'credit.receive.date' | transloco" />
             </erp-form-field>
-            <erp-form-field label="Reference" hint="Cheque or transfer number, if any.">
-              <erp-input [(value)]="reference" ariaLabel="Reference" />
+            <erp-form-field [label]="'credit.receive.reference' | transloco" [hint]="'credit.receive.referenceHint' | transloco">
+              <erp-input [(value)]="reference" [ariaLabel]="'credit.receive.reference' | transloco" />
             </erp-form-field>
           </div>
         </erp-card>
 
-        <erp-card title="Open bills" [flush]="true">
+        <erp-card [title]="'credit.receive.openBills' | transloco" [flush]="true">
           <div card-actions>
             @if (items().length) {
-              <label class="chk"><input type="checkbox" [checked]="manual()" (change)="setManual($any($event.target).checked)" /> Choose bills myself</label>
+              <label class="chk"><input type="checkbox" [checked]="manual()" (change)="setManual($any($event.target).checked)" /> {{ 'credit.receive.chooseBills' | transloco }}</label>
             }
           </div>
           @if (!customer()) {
-            <erp-empty-state icon="👤" title="Choose a customer" message="Their unpaid bills appear here, oldest first." />
+            <erp-empty-state icon="👤" [title]="'credit.receive.chooseCustomer' | transloco" [message]="'credit.receive.chooseCustomerText' | transloco" />
           } @else if (open.error(); as err) {
             <erp-error-state [problem]="err" (retry)="loadOpen()" />
           } @else if (open.loading()) {
             <div class="pad"><erp-skeleton [lines]="4" height="24px" /></div>
           } @else if (!items().length) {
-            <erp-empty-state icon="✅" title="Nothing is owed" message="A payment saved now is kept as an advance for this customer." />
+            <erp-empty-state icon="✅" [title]="'credit.receive.nothingOwed' | transloco" [message]="'credit.receive.nothingOwedText' | transloco" />
           } @else {
             <table class="erp-table">
               <thead>
-                <tr><th>Bill</th><th>Date</th><th>Due</th><th class="num">Open</th><th class="num">This payment pays</th><th class="num">Left</th></tr>
+                <tr>
+                  <th>{{ 'credit.receive.col.bill' | transloco }}</th>
+                  <th>{{ 'credit.receive.col.date' | transloco }}</th>
+                  <th>{{ 'credit.receive.col.due' | transloco }}</th>
+                  <th class="num">{{ 'credit.receive.col.open' | transloco }}</th>
+                  <th class="num">{{ 'credit.receive.col.pays' | transloco }}</th>
+                  <th class="num">{{ 'credit.receive.col.left' | transloco }}</th>
+                </tr>
               </thead>
               <tbody>
                 @for (r of rows(); track r.item.id) {
@@ -121,13 +141,13 @@ export type { PreviewRow } from '../../shared/util/allocation';
                     <td>
                       {{ r.item.due_date }}
                       @if (r.overdueDays > 0) {
-                        <erp-badge tone="danger">{{ r.overdueDays }} days late</erp-badge>
+                        <erp-badge tone="danger">{{ 'credit.receive.daysLate' | transloco: { days: r.overdueDays } }}</erp-badge>
                       }
                     </td>
                     <td class="num">{{ r.item.open_amount | money }}</td>
                     <td class="num">
                       @if (manual()) {
-                        <erp-decimal-input [compact]="true" [value]="manualAmount(r.item.id)" (valueChange)="setManualAmount(r.item.id, $event)" [precision]="2" [ariaLabel]="'Pay towards ' + r.item.doc_no" />
+                        <erp-decimal-input [compact]="true" [value]="manualAmount(r.item.id)" (valueChange)="setManualAmount(r.item.id, $event)" [precision]="2" [ariaLabel]="'credit.receive.payTowards' | transloco: { no: r.item.doc_no }" />
                       } @else {
                         {{ r.pays | money }}
                       }
@@ -144,26 +164,26 @@ export type { PreviewRow } from '../../shared/util/allocation';
         </erp-card>
       </div>
 
-      <erp-card title="Result">
+      <erp-card [title]="'credit.receive.result' | transloco">
         <div class="doc-stack">
           <dl class="totals">
-            <dt>Owes now</dt>
+            <dt>{{ 'credit.receive.owesNow' | transloco }}</dt>
             <dd>{{ owed() | money }}</dd>
-            <dt>This payment</dt>
+            <dt>{{ 'credit.receive.thisPayment' | transloco }}</dt>
             <dd>{{ amount() || '0' | money }}</dd>
-            <dt>Clears bills</dt>
+            <dt>{{ 'credit.receive.clears' | transloco }}</dt>
             <dd>{{ allocated() | money }}</dd>
             @if (hasAdvance()) {
-              <dt>Kept as advance</dt>
+              <dt>{{ 'credit.receive.advance' | transloco }}</dt>
               <dd>{{ unallocated() | money }}</dd>
             }
-            <dt class="grand">Still owed after</dt>
+            <dt class="grand">{{ 'credit.receive.stillOwed' | transloco }}</dt>
             <dd class="grand">{{ remaining() | money }}</dd>
           </dl>
           @if (customer(); as c) {
-            <a [routerLink]="['/credit/customers', c.id]">Open khata</a>
+            <a [routerLink]="['/credit/customers', c.id]">{{ 'credit.receive.openKhata' | transloco }}</a>
           }
-          <button erp-button variant="primary" size="lg" type="button" [loading]="saving()" (click)="save()">Save payment</button>
+          <button erp-button variant="primary" size="lg" type="button" [loading]="saving()" (click)="save()">{{ 'credit.receive.savePayment' | transloco }}</button>
         </div>
       </erp-card>
     </div>
@@ -193,6 +213,7 @@ export class ReceivePaymentPage {
   private readonly api = inject(CreditApi);
   protected readonly lookups = inject(LookupApi);
   private readonly toast = inject(ToastService);
+  private readonly t = translator('credit');
 
   /** Optional `?party_id=` to start with a customer chosen (from the khata screen). */
   readonly party_id = input<string>('');
@@ -200,7 +221,10 @@ export class ReceivePaymentPage {
   protected readonly partyLabel = partyLabel;
   protected readonly partyDetail = partyDetail;
 
-  protected readonly methods = PAYMENT_METHODS;
+  protected readonly methods = computed(() => {
+    const t = this.t();
+    return PAYMENT_METHODS.map((m) => ({ value: m.value, label: t(`common.method.${m.value}`) }));
+  });
   protected readonly customer = signal<PartyRef | null>(null);
   protected readonly amount = signal('');
   protected readonly method = signal<PaymentMethod | null>('cash');
@@ -282,13 +306,14 @@ export class ReceivePaymentPage {
   }
 
   private validate(): Record<string, string> {
+    const t = this.t();
     const errors: Record<string, string> = {};
-    if (!this.customer()) errors['customer_id'] = 'Choose the customer.';
-    if (this.amount() === '' || dec(this.amount()).lte(0)) errors['amount'] = 'Enter the amount received.';
-    if (!this.method()) errors['method'] = 'Choose how the money was paid.';
+    if (!this.customer()) errors['customer_id'] = t('credit.receive.err.customer');
+    if (this.amount() === '' || dec(this.amount()).lte(0)) errors['amount'] = t('credit.receive.err.amount');
+    if (!this.method()) errors['method'] = t('credit.receive.err.method');
     if (this.manual()) {
-      const msg = validateManualAllocation(this.items(), this.allocations(), this.amount());
-      if (msg) errors['allocations'] = msg;
+      const p = allocationProblem(this.items(), this.allocations(), this.amount());
+      if (p) errors['allocations'] = t(`credit.allocation.${p.code}`, { no: p.doc_no ?? '' });
     }
     return errors;
   }
@@ -299,7 +324,7 @@ export class ReceivePaymentPage {
     this.errors.set(errors);
     this.saveError.set(null);
     if (Object.keys(errors).length) {
-      this.toast.warning('Cannot save yet', Object.values(errors)[0]);
+      this.toast.warning(this.t()('credit.receive.cannotSave'), Object.values(errors)[0]);
       return;
     }
     const body: ReceiptRequest = {
@@ -314,7 +339,8 @@ export class ReceivePaymentPage {
     this.saving.set(true);
     this.api.receive(body, this.idempotencyKey).subscribe({
       next: (res) => {
-        this.toast.success(`Payment ${res.doc_no} saved`, `${this.customer()!.name} now owes ${formatMoney(res.party_balance)}.`);
+        const t = this.t();
+        this.toast.success(t('credit.receive.saved', { no: res.doc_no }), t('credit.receive.nowOwes', { name: this.customer()!.name, amount: formatMoney(res.party_balance) }));
         this.reset();
       },
       error: (e: unknown) => {

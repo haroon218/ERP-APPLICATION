@@ -1,4 +1,5 @@
 import { Routes } from '@angular/router';
+import { provideTranslocoScope } from '@jsverse/transloco';
 import { authGuard, permissionGuard } from './core/auth/auth.guard';
 import { REPORT_PERMISSIONS } from './core/auth/report-permissions';
 
@@ -7,6 +8,14 @@ export const routes: Routes = [
     path: 'login',
     title: 'Sign in',
     loadComponent: () => import('./features/auth/login.page').then((m) => m.LoginPage),
+  },
+  {
+    // The register runs full screen, outside the back-office shell, in its own lazy bundle (docs/10).
+    path: 'pos',
+    title: 'Point of sale',
+    canActivate: [authGuard, permissionGuard('pos.sale.create', 'pos.shift.open')],
+    providers: [provideTranslocoScope('pos')],
+    loadComponent: () => import('./pos/pos.page').then((m) => m.PosPage),
   },
   {
     path: '',
@@ -78,6 +87,10 @@ export const routes: Routes = [
         title: 'Reports',
         canActivate: [permissionGuard(...REPORT_PERMISSIONS)],
         loadComponent: () => import('./features/reports/reports.page').then((m) => m.ReportsPage),
+      },
+      {
+        path: 'settings',
+        loadChildren: () => import('./features/settings/settings.routes').then((m) => m.SETTINGS_ROUTES),
       },
     ],
   },

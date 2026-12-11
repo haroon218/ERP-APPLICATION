@@ -81,6 +81,11 @@ export class ApiClient {
     });
   }
 
+  /** A POST whose answer is a file sent as text (rendered print HTML). Errors are left to the caller. */
+  postText(path: string, body: unknown): Observable<string> {
+    return this.http.post(this.base + path, body, { context: ctx({ silent: true }), responseType: 'text' });
+  }
+
   put<T>(path: string, body: unknown, opts?: RequestOptions): Observable<T> {
     return this.http.put<T>(this.base + path, body, { context: ctx(opts) });
   }

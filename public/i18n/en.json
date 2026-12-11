@@ -1,0 +1,128 @@
+{
+  "common": {
+    "cancel": "Cancel",
+    "save": "Save",
+    "close": "Close",
+    "loading": "Loading…",
+    "retry": "Try again",
+    "method": {
+      "cash": "Cash",
+      "bank": "Bank transfer",
+      "card": "Card",
+      "cheque": "Cheque",
+      "wallet": "Mobile wallet"
+    }
+  },
+  "lang": {
+    "label": "Language"
+  },
+  "shell": {
+    "skip": "Skip to content",
+    "mainNav": "Main navigation",
+    "favorites": "Favorites",
+    "recent": "Recent",
+    "addFavorite": "Add to favorites: {{ item }}",
+    "removeFavorite": "Remove from favorites: {{ item }}",
+    "expand": "Expand sidebar",
+    "collapse": "Collapse sidebar",
+    "collapseShort": "Collapse",
+    "company": "Company",
+    "branch": "Branch",
+    "openPalette": "Open command palette (Ctrl+K)",
+    "searchJump": "Search or jump to…",
+    "lightTheme": "Switch to light theme",
+    "darkTheme": "Switch to dark theme",
+    "notifications": "Notifications",
+    "noNotifications": "No notifications",
+    "signOut": "Sign out"
+  },
+  "palette": {
+    "title": "Command palette",
+    "placeholder": "Go to… (type a screen name)",
+    "none": "No screen matches \"{{ query }}\"",
+    "move": "move",
+    "open": "open",
+    "close": "close"
+  },
+  "nav": {
+    "group": {
+      "home": "Home",
+      "sell": "Sell",
+      "buy": "Buy",
+      "make": "Make",
+      "stock": "Stock",
+      "warehouse": "Warehouse",
+      "people": "People",
+      "payroll": "Payroll",
+      "reports": "Reports",
+      "settings": "Settings"
+    },
+    "item": {
+      "dashboard": "Dashboard",
+      "pointOfSale": "Point of Sale",
+      "quickSale": "Quick Sale",
+      "receivePayment": "Receive Payment",
+      "customers": "Customers",
+      "quickPurchase": "Quick Purchase",
+      "purchaseOrders": "Purchase Orders",
+      "vendorBills": "Vendor Bills",
+      "payVendor": "Pay Vendor",
+      "payables": "Payables",
+      "vendors": "Vendors",
+      "assembly": "Assembly",
+      "breakBulk": "Break Bulk",
+      "workOrders": "Work Orders",
+      "costingCard": "Costing Card",
+      "lotTrace": "Lot Trace",
+      "items": "Items",
+      "stockOnHand": "Stock on Hand",
+      "tasks": "Tasks",
+      "receiving": "Receiving",
+      "putaway": "Putaway",
+      "shipping": "Shipping",
+      "stockCounts": "Stock Counts",
+      "transfers": "Transfers",
+      "employees": "Employees",
+      "attendance": "Attendance",
+      "leave": "Leave",
+      "payrollRuns": "Payroll Runs",
+      "reports": "Reports",
+      "companies": "Companies",
+      "branches": "Branches",
+      "warehouses": "Warehouses"
+    }
+  },
+  "supervisor": {
+    "title": "Supervisor approval",
+    "action": "Action",
+    "amount": "Amount",
+    "email": "Supervisor email",
+    "pin": "PIN",
+    "approve": "Approve",
+    "actions": {
+      "pos": {
+        "sale": {
+          "void": "Void a receipt"
+        },
+        "discount": {
+          "override": "Discount over the limit"
+        },
+        "drawer": {
+          "open": "Open the drawer without a sale"
+        },
+        "return": {
+          "create": "Take a return"
+        },
+        "cash": {
+          "move": "Move cash"
+        }
+      },
+      "sales": {
+        "price": {
+          "override": "Change a price",
+          "below_min": "Sell below the minimum price"
+        }
+      }
+    }
+  }
+}

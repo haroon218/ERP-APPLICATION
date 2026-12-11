@@ -1,9 +1,11 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { TranslocoPipe, provideTranslocoScope } from '@jsverse/transloco';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
 import { ProblemDetails, fieldErrors, toProblem } from '../../core/errors/problem';
 import { newIdempotencyKey } from '../../core/http/interceptors';
+import { translator } from '../../core/i18n/translator';
 import { ToastService } from '../../core/notify/toast.service';
 import { ShortcutService } from '../../core/shortcuts/shortcut.service';
 import {
@@ -77,10 +79,8 @@ export function addDays(date: string, days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-const CREDIT_WARNINGS: Record<string, string> = {
-  credit_limit_exceeded: 'The customer is now over the credit limit.',
-  credit_overdue: 'The customer has overdue bills.',
-};
+/** Sale warnings the screen explains (keys under sales.quick.warning). */
+const CREDIT_WARNINGS = ['credit_limit_exceeded', 'credit_overdue'];
 
 export interface QuickSaleForm {
   customerId: string;
@@ -132,7 +132,9 @@ export function quickSaleBody(f: QuickSaleForm): SaleRequest {
 @Component({
   selector: 'erp-quick-sale-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  providers: [provideTranslocoScope('sales')],
   imports: [
+    TranslocoPipe,
     RouterLink,
     MoneyPipe,
     AutocompleteComponent,
@@ -150,9 +152,9 @@ export function quickSaleBody(f: QuickSaleForm): SaleRequest {
     SkeletonComponent,
   ],
   template: `
-    <erp-page-header title="Quick Sale" subtitle="Sell for cash, on credit, or part of each">
-      <button erp-button type="button" (click)="reset()">New <kbd>Alt N</kbd></button>
-      <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">Save <kbd>Ctrl S</kbd></button>
+    <erp-page-header [title]="'sales.quick.title' | transloco" [subtitle]="'sales.quick.subtitle' | transloco">
+      <button erp-button type="button" (click)="reset()">{{ 'sales.quick.new' | transloco }} <kbd>Alt N</kbd></button>
+      <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">{{ 'sales.quick.save' | transloco }} <kbd>Ctrl S</kbd></button>
     </erp-page-header>
 
     @if (mastersError(); as err) {
@@ -175,14 +177,23 @@ export function quickSaleBody(f: QuickSaleForm): SaleRequest {
           }
           <erp-card>
             <div class="doc-head">
-              <erp-form-field label="Customer" hint="Leave empty for a walk-in cash sale." [error]="errors()['customer_id']">
-                <erp-autocomplete #customerBox [search]="lookups.searchCustomers" [display]="partyLabel" [detail]="partyDetail" [(selected)]="customer" [invalid]="!!errors()['customer_id']" placeholder="Walk-in customer" ariaLabel="Customer" />
+              <erp-form-field [label]="'sales.quick.customer' | transloco" [hint]="'sales.quick.customerHint' | transloco" [error]="errors()['customer_id']">
+                <erp-autocomplete
+                  #customerBox
+                  [search]="lookups.searchCustomers"
+                  [display]="partyLabel"
+                  [detail]="partyDetail"
+                  [(selected)]="customer"
+                  [invalid]="!!errors()['customer_id']"
+                  [placeholder]="'sales.quick.walkIn' | transloco"
+                  [ariaLabel]="'sales.quick.customer' | transloco"
+                />
               </erp-form-field>
-              <erp-form-field label="Date" [required]="true">
-                <erp-input type="date" [(value)]="docDate" ariaLabel="Date" />
+              <erp-form-field [label]="'sales.quick.date' | transloco" [required]="true">
+                <erp-input type="date" [(value)]="docDate" [ariaLabel]="'sales.quick.date' | transloco" />
               </erp-form-field>
-              <erp-form-field label="Sell from" [required]="true" [error]="errors()['warehouse_id']">
-                <erp-select [options]="warehouseOptions()" [(value)]="warehouseId" ariaLabel="Warehouse" />
+              <erp-form-field [label]="'sales.quick.sellFrom' | transloco" [required]="true" [error]="errors()['warehouse_id']">
+                <erp-select [options]="warehouseOptions()" [(value)]="warehouseId" [ariaLabel]="'sales.quick.warehouse' | transloco" />
               </erp-form-field>
             </div>
             @if (customer(); as c) {
@@ -190,104 +201,104 @@ export function quickSaleBody(f: QuickSaleForm): SaleRequest {
                 @if (creditLoading()) {
                   <erp-skeleton [lines]="1" height="18px" />
                 } @else if (credit(); as cr) {
-                  <span>Owes now <strong>{{ cr.balance | money }}</strong></span>
-                  <span>Limit <strong>{{ hasLimit() ? (cr.credit_limit | money) : 'none' }}</strong></span>
+                  <span>{{ 'sales.quick.owesNow' | transloco }} <strong>{{ cr.balance | money }}</strong></span>
+                  <span>{{ 'sales.quick.limit' | transloco }} <strong>{{ hasLimit() ? (cr.credit_limit | money) : ('sales.quick.noLimit' | transloco) }}</strong></span>
                   @if (overdue()) {
-                    <erp-badge tone="danger">Overdue {{ cr.overdue | money }}</erp-badge>
+                    <erp-badge tone="danger">{{ 'sales.quick.overdue' | transloco }} {{ cr.overdue | money }}</erp-badge>
                   }
                   @if (hasAdvance()) {
-                    <erp-badge tone="info">Advance {{ cr.unused_credit | money }}</erp-badge>
+                    <erp-badge tone="info">{{ 'sales.quick.advance' | transloco }} {{ cr.unused_credit | money }}</erp-badge>
                   }
-                  <a [routerLink]="['/credit/customers', c.id]">Open khata</a>
+                  <a [routerLink]="['/credit/customers', c.id]">{{ 'sales.quick.openKhata' | transloco }}</a>
                 } @else {
-                  <span class="muted">Credit details are not available right now.</span>
+                  <span class="muted">{{ 'sales.quick.creditUnavailable' | transloco }}</span>
                 }
               </div>
             }
           </erp-card>
 
-          <erp-card title="Items" [flush]="true">
-            <erp-line-grid [columns]="columns" [rows]="rows()" (rowsChange)="setRows($event)" [newRow]="newRow" (lookupPicked)="onItemPicked($event)" />
-            <p class="tip muted">Type a quantity, or type the amount the customer wants to spend and the quantity is worked out.</p>
+          <erp-card [title]="'sales.quick.items' | transloco" [flush]="true">
+            <erp-line-grid [columns]="columns()" [rows]="rows()" (rowsChange)="setRows($event)" [newRow]="newRow" (lookupPicked)="onItemPicked($event)" />
+            <p class="tip muted">{{ 'sales.quick.tip' | transloco }}</p>
             @if (errors()['lines']; as msg) {
               <p class="line-error" role="alert">{{ msg }}</p>
             }
           </erp-card>
         </div>
 
-        <erp-card title="Payment">
+        <erp-card [title]="'sales.quick.payment' | transloco">
           <div class="doc-stack">
             <dl class="totals">
-              <dt>Items</dt>
+              <dt>{{ 'sales.quick.items' | transloco }}</dt>
               <dd>{{ totals().subtotal | money }}</dd>
               @if (hasRounding()) {
-                <dt>Rounding</dt>
+                <dt>{{ 'sales.quick.rounding' | transloco }}</dt>
                 <dd>{{ totals().rounding | money }}</dd>
               }
-              <dt class="grand">Total</dt>
+              <dt class="grand">{{ 'sales.quick.total' | transloco }}</dt>
               <dd class="grand">{{ totals().total | money: 2 : currency() }}</dd>
             </dl>
 
             @for (p of payments(); track p._id; let i = $index) {
               <div class="pay">
-                <erp-select [options]="methods" [value]="p.method" (valueChange)="setPayment(i, { method: $event })" [compact]="true" [ariaLabel]="'Payment ' + (i + 1) + ' method'" />
-                <erp-decimal-input [value]="p.amount" (valueChange)="setPayment(i, { amount: $event })" [precision]="2" [compact]="true" [ariaLabel]="'Payment ' + (i + 1) + ' amount'" (enter)="save()" />
+                <erp-select [options]="methods()" [value]="p.method" (valueChange)="setPayment(i, { method: $event })" [compact]="true" [ariaLabel]="'sales.quick.paymentMethod' | transloco: { n: i + 1 }" />
+                <erp-decimal-input [value]="p.amount" (valueChange)="setPayment(i, { amount: $event })" [precision]="2" [compact]="true" [ariaLabel]="'sales.quick.paymentAmount' | transloco: { n: i + 1 }" (enter)="save()" />
                 @if (payments().length > 1) {
-                  <button type="button" class="x" (click)="removePayment(i)" [attr.aria-label]="'Remove payment ' + (i + 1)">×</button>
+                  <button type="button" class="x" (click)="removePayment(i)" [attr.aria-label]="'sales.quick.removePayment' | transloco: { n: i + 1 }">×</button>
                 }
               </div>
             }
             <div class="pay-actions">
-              <button erp-button size="sm" variant="ghost" type="button" (click)="payFull()">Paid in full <kbd>F8</kbd></button>
-              <button erp-button size="sm" variant="ghost" type="button" (click)="addPayment()">+ Another payment</button>
+              <button erp-button size="sm" variant="ghost" type="button" (click)="payFull()">{{ 'sales.quick.paidInFull' | transloco }} <kbd>F8</kbd></button>
+              <button erp-button size="sm" variant="ghost" type="button" (click)="addPayment()">+ {{ 'sales.quick.anotherPayment' | transloco }}</button>
             </div>
             @if (errors()['payments']; as msg) {
               <p class="line-error" role="alert">{{ msg }}</p>
             }
 
             <dl class="totals">
-              <dt>Paid now</dt>
+              <dt>{{ 'sales.quick.paidNow' | transloco }}</dt>
               <dd>{{ totals().paid | money }}</dd>
               @if (hasChange()) {
-                <dt>Change to give back</dt>
+                <dt>{{ 'sales.quick.change' | transloco }}</dt>
                 <dd>{{ totals().change | money }}</dd>
               }
-              <dt>Goes on credit</dt>
+              <dt>{{ 'sales.quick.onCredit' | transloco }}</dt>
               <dd class="grand" [class.warn]="onCredit()">{{ totals().onCredit | money }}</dd>
             </dl>
 
             @if (onCredit()) {
               @if (!customer()) {
-                <div class="note note-warning" role="alert">Choose a customer to sell on credit, or take the full amount now.</div>
+                <div class="note note-warning" role="alert">{{ 'sales.quick.creditNeedsCustomer' | transloco }}</div>
               } @else {
-                <erp-form-field label="Customer will pay by">
-                  <erp-input type="date" [(value)]="dueDate" ariaLabel="Due date" />
+                <erp-form-field [label]="'sales.quick.payBy' | transloco">
+                  <erp-input type="date" [(value)]="dueDate" [ariaLabel]="'sales.quick.dueDate' | transloco" />
                 </erp-form-field>
                 @if (check(); as ck) {
                   <div class="note" [class.note-danger]="ck.over" [class.note-info]="!ck.over">
-                    <span>After this sale the customer owes <strong>{{ ck.newBalance | money }}</strong>.</span>
+                    <span>{{ 'sales.quick.afterSale' | transloco: { amount: (ck.newBalance | money) } }}</span>
                     @if (ck.over) {
-                      <span>That is {{ ck.overBy | money }} over the credit limit.</span>
+                      <span>{{ 'sales.quick.overBy' | transloco: { amount: (ck.overBy | money) } }}</span>
                     }
                   </div>
                 }
               }
             }
-            <button erp-button variant="primary" size="lg" type="button" [loading]="saving()" (click)="save()">Save sale</button>
+            <button erp-button variant="primary" size="lg" type="button" [loading]="saving()" (click)="save()">{{ 'sales.quick.saveSale' | transloco }}</button>
           </div>
         </erp-card>
       </div>
     }
 
-    <erp-dialog title="Over the credit limit" [(visible)]="confirmOpen">
+    <erp-dialog [title]="'sales.quick.overLimitTitle' | transloco" [(visible)]="confirmOpen">
       <p>{{ confirmText() }}</p>
       @if (!canOverride) {
-        <p class="muted">You are not allowed to sell over the limit. Take more money now, or ask a manager.</p>
+        <p class="muted">{{ 'sales.quick.cannotOverride' | transloco }}</p>
       }
       <div dialog-footer>
-        <button erp-button type="button" (click)="confirmOpen.set(false)">Go back</button>
+        <button erp-button type="button" (click)="confirmOpen.set(false)">{{ 'sales.quick.goBack' | transloco }}</button>
         @if (canOverride) {
-          <button erp-button variant="danger" type="button" (click)="save(true)">Sell anyway</button>
+          <button erp-button variant="danger" type="button" (click)="save(true)">{{ 'sales.quick.sellAnyway' | transloco }}</button>
         }
       </div>
     </erp-dialog>
@@ -342,6 +353,7 @@ export class QuickSalePage {
   protected readonly lookups = inject(LookupApi);
   private readonly ctx = inject(ContextStore);
   private readonly toast = inject(ToastService);
+  private readonly t = translator('sales');
 
   protected readonly partyLabel = partyLabel;
   protected readonly partyDetail = partyDetail;
@@ -350,7 +362,10 @@ export class QuickSalePage {
   protected readonly canOverride = inject(AuthStore).can('sales.credit.override_limit');
 
   private readonly warehouses = signal<Warehouse[]>([]);
-  protected readonly methods = PAYMENT_METHODS;
+  protected readonly methods = computed(() => {
+    const t = this.t();
+    return PAYMENT_METHODS.map((m) => ({ value: m.value, label: t(`common.method.${m.value}`) }));
+  });
   protected readonly ready = signal(false);
   protected readonly mastersError = signal<ProblemDetails | null>(null);
 
@@ -391,13 +406,16 @@ export class QuickSalePage {
     return cr ? creditCheck(cr.balance, this.totals().onCredit, cr.credit_limit) : null;
   });
 
-  protected readonly columns: LineColumn<ItemLine>[] = [
-    { key: 'item', header: 'Item', type: 'lookup', search: this.lookups.searchItems, display: itemLabel, detail: itemDetail, placeholder: 'Type name, code or scan', error: (_, i) => this.errors()[`lines[${i}].item_id`] },
-    { key: 'uom_id', header: 'Unit', type: 'select', width: '110px', options: (r) => uomOptions(r.item) },
-    { key: 'qty', header: 'Qty', type: 'decimal', width: '120px', precision: linePrecision, error: (_, i) => this.errors()[`lines[${i}].entered_qty`] },
-    { key: 'price', header: 'Price', type: 'decimal', width: '130px', precision: 2, error: (_, i) => this.errors()[`lines[${i}].unit_price`] },
-    { key: 'amount', header: 'Amount', type: 'decimal', width: '140px', precision: 2, error: (_, i) => this.errors()[`lines[${i}].amount`] },
-  ];
+  protected readonly columns = computed<LineColumn<ItemLine>[]>(() => {
+    const t = this.t();
+    return [
+      { key: 'item', header: t('sales.quick.col.item'), type: 'lookup', search: this.lookups.searchItems, display: itemLabel, detail: itemDetail, placeholder: t('sales.quick.col.itemPlaceholder'), error: (_, i) => this.errors()[`lines[${i}].item_id`] },
+      { key: 'uom_id', header: t('sales.quick.col.unit'), type: 'select', width: '110px', options: (r) => uomOptions(r.item) },
+      { key: 'qty', header: t('sales.quick.col.qty'), type: 'decimal', width: '120px', precision: linePrecision, error: (_, i) => this.errors()[`lines[${i}].entered_qty`] },
+      { key: 'price', header: t('sales.quick.col.price'), type: 'decimal', width: '130px', precision: 2, error: (_, i) => this.errors()[`lines[${i}].unit_price`] },
+      { key: 'amount', header: t('sales.quick.col.amount'), type: 'decimal', width: '140px', precision: 2, error: (_, i) => this.errors()[`lines[${i}].amount`] },
+    ];
+  });
 
   constructor() {
     inject(ShortcutService).registerFor(inject(DestroyRef), [
@@ -478,16 +496,17 @@ export class QuickSalePage {
   }
 
   private validate(): Record<string, string> {
+    const t = this.t();
     const errors: Record<string, string> = {};
-    if (!this.warehouseId()) errors['warehouse_id'] = 'Choose where the stock comes from.';
-    if (!this.rows().some((l) => l.item)) errors['lines'] = 'Add at least one item.';
+    if (!this.warehouseId()) errors['warehouse_id'] = t('sales.quick.err.warehouse');
+    if (!this.rows().some((l) => l.item)) errors['lines'] = t('sales.quick.err.noItems');
     this.rows().forEach((l, i) => {
       if (!l.item) return;
-      if (l.price === '' || dec(l.price).lte(0)) errors[`lines[${i}].unit_price`] = 'Enter the price.';
-      if (l.qty === '' || dec(l.qty).lte(0)) errors[`lines[${i}].entered_qty`] = 'Enter a quantity or an amount.';
+      if (l.price === '' || dec(l.price).lte(0)) errors[`lines[${i}].unit_price`] = t('sales.quick.err.price');
+      if (l.qty === '' || dec(l.qty).lte(0)) errors[`lines[${i}].entered_qty`] = t('sales.quick.err.qty');
     });
-    if (this.payments().some((p) => dec(p.amount).gt(0) && !p.method)) errors['payments'] = 'Choose how each payment was made.';
-    if (this.onCredit() && !this.customer()) errors['customer_id'] = 'Choose a customer to sell on credit.';
+    if (this.payments().some((p) => dec(p.amount).gt(0) && !p.method)) errors['payments'] = t('sales.quick.err.method');
+    if (this.onCredit() && !this.customer()) errors['customer_id'] = t('sales.quick.err.creditCustomer');
     return errors;
   }
 
@@ -497,7 +516,7 @@ export class QuickSalePage {
     this.errors.set(errors);
     this.saveError.set(null);
     if (Object.keys(errors).length) {
-      this.toast.warning('Cannot save yet', Object.values(errors)[0]);
+      this.toast.warning(this.t()('sales.quick.cannotSave'), Object.values(errors)[0]);
       return;
     }
     const t = this.totals();
@@ -515,10 +534,13 @@ export class QuickSalePage {
     this.saving.set(true);
     this.api.quickSale(body, this.idempotencyKey).subscribe({
       next: (res) => {
-        const detail = dec(res.credit_amount).gt(0) ? `${formatMoney(res.paid_amount)} received, ${formatMoney(res.credit_amount)} on credit.` : 'Paid in full.';
-        this.toast.success(`Sale ${res.doc_no} saved`, detail);
-        if (this.hasChange()) this.toast.info(`Give back ${formatMoney(t.change)} change`);
-        for (const w of res.warnings ?? []) this.toast.warning(CREDIT_WARNINGS[w] ?? w);
+        const tr = this.t();
+        const detail = dec(res.credit_amount).gt(0)
+          ? tr('sales.quick.savedSplit', { paid: formatMoney(res.paid_amount), credit: formatMoney(res.credit_amount) })
+          : tr('sales.quick.savedPaid');
+        this.toast.success(tr('sales.quick.saved', { no: res.doc_no }), detail);
+        if (this.hasChange()) this.toast.info(tr('sales.quick.giveChange', { amount: formatMoney(t.change) }));
+        for (const w of res.warnings ?? []) this.toast.warning(CREDIT_WARNINGS.includes(w) ? tr(`sales.quick.warning.${w}`) : w);
         this.reset();
       },
       error: (e: unknown) => {
@@ -526,7 +548,7 @@ export class QuickSalePage {
         if (p.status >= 400 && p.status < 500) this.idempotencyKey = newIdempotencyKey();
         this.saving.set(false);
         if ((p.status === 409 || p.status === 422) && CREDIT_BLOCK_CODES.includes(p.code)) {
-          this.confirmText.set(p.detail ?? 'This sale breaks the customer\'s credit terms.');
+          this.confirmText.set(p.detail ?? this.t()('sales.quick.breaksTerms'));
           this.confirmOpen.set(true);
           return;
         }

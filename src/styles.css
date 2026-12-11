@@ -195,3 +195,66 @@ kbd {
   font-size: 11px;
   opacity: 0.8;
 }
+
+/* POS register controls: 48 px touch targets (docs/18 §5). Used by the lazy POS bundle. */
+.pos-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  min-block-size: 48px;
+  padding-inline: var(--sp-4);
+  border-radius: var(--r-md);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pos-btn:hover {
+  background: var(--surface-2);
+}
+.pos-btn.primary {
+  background: var(--brand-500);
+  border-color: var(--brand-500);
+  color: var(--on-brand);
+}
+.pos-btn.danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--surface);
+}
+.pos-btn[disabled] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.pos-btn kbd {
+  font-weight: 400;
+}
+.pos-input {
+  block-size: 48px;
+  inline-size: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--text);
+  padding-inline: var(--sp-3);
+  font: inherit;
+  font-size: 16px;
+}
+.pos-field {
+  display: grid;
+  gap: var(--sp-1);
+}
+.pos-field > span {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+.pos-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: end;
+}

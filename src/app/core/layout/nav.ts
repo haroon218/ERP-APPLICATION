@@ -24,6 +24,7 @@ export const NAV: NavGroup[] = [
   {
     label: 'Sell',
     items: [
+      { label: 'Point of Sale', route: '/pos', icon: '🏪', permission: ['pos.sale.create', 'pos.shift.open'], keywords: 'register till cashier shift barcode' },
       { label: 'Quick Sale', route: '/sales/quick', icon: '🧾', permission: 'sales.quick_sale.post', keywords: 'invoice sell bill' },
       { label: 'Receive Payment', route: '/credit/receive', icon: '💵', permission: 'acct.receipt.post', keywords: 'khata collect' },
       { label: 'Customers', route: '/parties/customers', icon: '👥', permission: 'core.party.view', keywords: 'khata udhaar credit' },
@@ -84,7 +85,35 @@ export const NAV: NavGroup[] = [
     label: 'Reports',
     items: [{ label: 'Reports', route: '/reports', icon: '📈', permission: [...REPORT_PERMISSIONS], keywords: 'csv export sales purchases stock valuation expiry' }],
   },
+  {
+    label: 'Settings',
+    items: [
+      { label: 'Companies', route: '/settings/companies', icon: '🏢', permission: ['core.company.view', 'core.company.create'], keywords: 'business legal tax currency fiscal year' },
+      { label: 'Branches', route: '/settings/branches', icon: '🏬', permission: 'core.branch.view', keywords: 'shop outlet location store' },
+      { label: 'Warehouses', route: '/settings/warehouses', icon: '🏚️', permission: 'core.warehouse.view', keywords: 'godown store location bins' },
+    ],
+  },
 ];
+
+/** Camel-case id of a label: "Stock on Hand" → "stockOnHand". */
+function camel(label: string): string {
+  return label
+    .replace(/[^A-Za-z0-9 ]/g, '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((w, i) => (i === 0 ? w.toLowerCase() : w[0].toUpperCase() + w.slice(1).toLowerCase()))
+    .join('');
+}
+
+/** Translation key of an entry (public/i18n/<lang>.json `nav.item`). */
+export function navItemKey(i: Pick<NavItem, 'label'>): string {
+  return `nav.item.${camel(i.label)}`;
+}
+
+/** Translation key of a group (`nav.group`). */
+export function navGroupKey(g: Pick<NavGroup, 'label'>): string {
+  return `nav.group.${camel(g.label)}`;
+}
 
 /** True when the entry is open to the user. */
 export function navAllowed(i: Pick<NavItem, 'permission'>, can: (permission: string) => boolean): boolean {

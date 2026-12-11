@@ -1,12 +1,15 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { TranslocoPipe } from '@jsverse/transloco';
 import { AuthStore } from '../auth/auth.store';
 import { ContextStore } from '../context/context.store';
+import { LANGUAGES, LangId } from '../i18n/languages';
+import { LanguageService } from '../i18n/language.service';
 import { ApiClient } from '../http/api-client';
 import { ShortcutService } from '../shortcuts/shortcut.service';
 import { ThemeService } from '../theme/theme.service';
 import { CommandPaletteComponent } from './command-palette';
-import { NAV, NavItem, navAllowed, visibleNav } from './nav';
+import { NAV, NavItem, navAllowed, navGroupKey, navItemKey, visibleNav } from './nav';
 import { NavHistoryService } from './nav-history.service';
 
 interface AppNotification {
@@ -24,11 +27,11 @@ const COLLAPSE_KEY = 'erp.sidebar.collapsed';
 @Component({
   selector: 'erp-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, CommandPaletteComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, TranslocoPipe, CommandPaletteComponent],
   template: `
-    <a class="skip" href="#main">Skip to content</a>
+    <a class="skip" href="#main">{{ 'shell.skip' | transloco }}</a>
     <div class="shell" [class.collapsed]="collapsed()">
-      <aside aria-label="Main navigation">
+      <aside [attr.aria-label]="'shell.mainNav' | transloco">
         <div class="brand">
           <span class="logo" aria-hidden="true">◆</span>
           @if (!collapsed()) {
@@ -37,31 +40,32 @@ const COLLAPSE_KEY = 'erp.sidebar.collapsed';
         </div>
         <nav>
           @if (!collapsed() && pinned().length) {
-            <p class="group">Favorites</p>
+            <p class="group">{{ 'shell.favorites' | transloco }}</p>
             @for (item of pinned(); track item.route) {
               <a [routerLink]="item.route" routerLinkActive="active" class="link">
-                <span aria-hidden="true">{{ item.icon }}</span><span class="lbl">{{ item.label }}</span>
+                <span aria-hidden="true">{{ item.icon }}</span><span class="lbl">{{ itemKey(item) | transloco }}</span>
               </a>
             }
           }
           @if (!collapsed() && recents().length) {
-            <p class="group">Recent</p>
+            <p class="group">{{ 'shell.recent' | transloco }}</p>
             @for (item of recents(); track item.route) {
               <a [routerLink]="item.route" class="link">
-                <span aria-hidden="true">{{ item.icon }}</span><span class="lbl">{{ item.label }}</span>
+                <span aria-hidden="true">{{ item.icon }}</span><span class="lbl">{{ itemKey(item) | transloco }}</span>
               </a>
             }
           }
           @for (g of groups(); track g.label) {
             @if (!collapsed()) {
-              <p class="group">{{ g.label }}</p>
+              <p class="group">{{ groupKey(g) | transloco }}</p>
             }
             @for (item of g.items; track item.route) {
+              @let name = itemKey(item) | transloco;
               <div class="row">
-                <a [routerLink]="item.route" routerLinkActive="active" class="link" [attr.title]="collapsed() ? item.label : null" [attr.aria-label]="item.label">
+                <a [routerLink]="item.route" routerLinkActive="active" class="link" [attr.title]="collapsed() ? name : null" [attr.aria-label]="name">
                   <span aria-hidden="true">{{ item.icon }}</span>
                   @if (!collapsed()) {
-                    <span class="lbl">{{ item.label }}</span>
+                    <span class="lbl">{{ name }}</span>
                   }
                 </a>
                 @if (!collapsed()) {
@@ -70,7 +74,7 @@ const COLLAPSE_KEY = 'erp.sidebar.collapsed';
                     class="star"
                     [class.on]="history.isFavorite(item.route)"
                     [attr.aria-pressed]="history.isFavorite(item.route)"
-                    [attr.aria-label]="(history.isFavorite(item.route) ? 'Remove from favorites: ' : 'Add to favorites: ') + item.label"
+                    [attr.aria-label]="(history.isFavorite(item.route) ? 'shell.removeFavorite' : 'shell.addFavorite') | transloco: { item: name }"
                     (click)="history.toggleFavorite(item.route)"
                   >
                     {{ history.isFavorite(item.route) ? '★' : '☆' }}
@@ -80,22 +84,26 @@ const COLLAPSE_KEY = 'erp.sidebar.collapsed';
             }
           }
         </nav>
-        <button type="button" class="collapse" (click)="toggleSidebar()" [attr.aria-label]="collapsed() ? 'Expand sidebar' : 'Collapse sidebar'">
-          {{ collapsed() ? '»' : '« Collapse' }}
+        <button type="button" class="collapse" (click)="toggleSidebar()" [attr.aria-label]="(collapsed() ? 'shell.expand' : 'shell.collapse') | transloco">
+          @if (collapsed()) {
+            <span class="chev" aria-hidden="true">»</span>
+          } @else {
+            <span class="chev" aria-hidden="true">«</span> {{ 'shell.collapseShort' | transloco }}
+          }
         </button>
       </aside>
 
       <div class="main">
         <header class="topbar">
           <div class="ctx">
-            <label class="sr-only" for="erp-company">Company</label>
+            <label class="sr-only" for="erp-company">{{ 'shell.company' | transloco }}</label>
             <select id="erp-company" class="erp-control compact" [value]="ctx.companyId() ?? ''" (change)="switchCompany($any($event.target).value)">
               @for (c of ctx.companies(); track c.id) {
                 <option [value]="c.id" [selected]="c.id === ctx.companyId()">{{ c.name }}</option>
               }
             </select>
             @if (ctx.branches().length > 1) {
-              <label class="sr-only" for="erp-branch">Branch</label>
+              <label class="sr-only" for="erp-branch">{{ 'shell.branch' | transloco }}</label>
               <select id="erp-branch" class="erp-control compact" [value]="ctx.branchId()" (change)="ctx.setBranch($any($event.target).value)">
                 @for (b of ctx.branches(); track b.id) {
                   <option [value]="b.id" [selected]="b.id === ctx.branchId()">{{ b.name }}</option>
@@ -103,19 +111,25 @@ const COLLAPSE_KEY = 'erp.sidebar.collapsed';
               </select>
             }
           </div>
-          <button type="button" class="search" (click)="palette.set(true)" aria-label="Open command palette (Ctrl+K)">
-            <span aria-hidden="true">🔍</span> Search or jump to… <kbd>Ctrl K</kbd>
+          <button type="button" class="search" (click)="palette.set(true)" [attr.aria-label]="'shell.openPalette' | transloco">
+            <span aria-hidden="true">🔍</span> {{ 'shell.searchJump' | transloco }} <kbd>Ctrl K</kbd>
           </button>
           <div class="right">
-            <button type="button" class="icon-btn" (click)="theme.toggle()" [attr.aria-label]="theme.mode() === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'">
+            <label class="sr-only" for="erp-lang">{{ 'lang.label' | transloco }}</label>
+            <select id="erp-lang" class="erp-control compact lang" [value]="language.lang()" (change)="setLang($any($event.target).value)">
+              @for (l of languages; track l.id) {
+                <option [value]="l.id" [selected]="l.id === language.lang()">{{ l.label }}</option>
+              }
+            </select>
+            <button type="button" class="icon-btn" (click)="theme.toggle()" [attr.aria-label]="(theme.mode() === 'dark' ? 'shell.lightTheme' : 'shell.darkTheme') | transloco">
               {{ theme.mode() === 'dark' ? '☀' : '☾' }}
             </button>
             <div class="menu">
-              <button type="button" class="icon-btn" (click)="toggleNotifications()" [attr.aria-expanded]="notifOpen()" aria-label="Notifications">
+              <button type="button" class="icon-btn" (click)="toggleNotifications()" [attr.aria-expanded]="notifOpen()" [attr.aria-label]="'shell.notifications' | transloco">
                 🔔@if (unread() > 0) {<span class="dot">{{ unread() }}</span>}
               </button>
               @if (notifOpen()) {
-                <div class="dropdown wide" role="region" aria-label="Notifications">
+                <div class="dropdown wide" role="region" [attr.aria-label]="'shell.notifications' | transloco">
                   @for (n of notifications(); track n.id) {
                     <button type="button" class="notif" [class.unread]="!n.read_at" (click)="markRead(n)">
                       <strong>{{ n.title }}</strong>
@@ -124,7 +138,7 @@ const COLLAPSE_KEY = 'erp.sidebar.collapsed';
                       }
                     </button>
                   } @empty {
-                    <p class="none">No notifications</p>
+                    <p class="none">{{ 'shell.noNotifications' | transloco }}</p>
                   }
                 </div>
               }
@@ -137,7 +151,7 @@ const COLLAPSE_KEY = 'erp.sidebar.collapsed';
               @if (userOpen()) {
                 <div class="dropdown" role="menu">
                   <p class="none">{{ auth.me()?.user?.email }}</p>
-                  <button type="button" role="menuitem" (click)="auth.logout()">Sign out</button>
+                  <button type="button" role="menuitem" (click)="auth.logout()">{{ 'shell.signOut' | transloco }}</button>
                 </div>
               }
             </div>
@@ -157,6 +171,10 @@ export class ShellComponent {
   protected readonly ctx = inject(ContextStore);
   protected readonly theme = inject(ThemeService);
   protected readonly history = inject(NavHistoryService);
+  protected readonly language = inject(LanguageService);
+  protected readonly languages = LANGUAGES;
+  protected readonly itemKey = navItemKey;
+  protected readonly groupKey = navGroupKey;
   private readonly api = inject(ApiClient);
   private readonly router = inject(Router);
   private readonly shortcuts = inject(ShortcutService);
@@ -193,6 +211,10 @@ export class ShellComponent {
       if (this.ctx.companyId()) this.ctx.loadBranches();
     });
     this.loadNotifications();
+  }
+
+  protected setLang(id: string): void {
+    this.language.use(id as LangId);
   }
 
   protected toggleSidebar(): void {

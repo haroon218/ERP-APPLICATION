@@ -1,0 +1,818 @@
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  ElementRef,
+  computed,
+  effect,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
+import { Router } from '@angular/router';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
+import { Observable, firstValueFrom, from, map, of, tap } from 'rxjs';
+import { AuthStore } from '../core/auth/auth.store';
+import { SupervisorService, overrideAsked } from '../core/auth/supervisor.service';
+import { ProblemDetails, toProblem } from '../core/errors/problem';
+import { LANGUAGES, LangId } from '../core/i18n/languages';
+import { LanguageService } from '../core/i18n/language.service';
+import { ShortcutService } from '../core/shortcuts/shortcut.service';
+import { ItemRef, LookupApi, PartyRef, itemDetail, itemLabel } from '../shared/data/lookup.api';
+import { AutocompleteComponent } from '../shared/ui/autocomplete';
+import { DecimalInputComponent } from '../shared/ui/inputs';
+import { ProblemNoteComponent } from '../shared/ui/problem-note';
+import { SupervisorPinComponent } from '../shared/ui/supervisor-pin';
+import { dec, formatMoney, formatQty, toFixed } from '../shared/util/decimal';
+import {
+  CartCustomer,
+  CartLine,
+  TenderLine,
+  addToCart,
+  bumpQty,
+  cartTotals,
+  discountPct,
+  discountWithinLimit,
+  lineGross,
+  lineQty,
+  lineTotal,
+  parseScan,
+  payState,
+  rekey,
+  setLine,
+  uuidv7,
+} from './pos-cart';
+import { PosModalComponent } from './pos-modal';
+import { PosCashComponent, PosHeldComponent, PosReceiptsComponent, PosReturnComponent, PosSyncPanelComponent } from './pos-panels';
+import { PosPayComponent } from './pos-pay';
+import { Paper, PosPrinter, ReceiptLabels, offlineReceiptHtml, paperOf, savePaper } from './pos-printer';
+import { HeldEntry, PosRegister } from './pos-register.service';
+import { PosCloseShiftComponent, PosShiftReportComponent } from './pos-shift';
+import { PosOpenShiftComponent, PosTerminalPickComponent } from './pos-setup';
+import { LocalReceipt, OutboxEntry, PosSync } from './pos-sync.service';
+import { CashKind, Denomination, POS_PERMS, PosApi, ReturnRequest, ShiftReport, Terminal } from './pos.api';
+
+type Modal = 'pay' | 'held' | 'hold' | 'customer' | 'search' | 'discount' | 'qty' | 'receipts' | 'return' | 'cash' | 'report' | 'close' | 'sync';
+
+interface Message {
+  tone: 'info' | 'success' | 'warning' | 'danger';
+  key: string;
+  params?: Record<string, unknown>;
+}
+
+const AUTOPRINT_KEY = 'erp.pos.autoprint';
+
+/**
+ * The register (docs/10, docs/18 §8.6). Keyboard first, the cursor always back in the scan box.
+ *
+ * Keys follow docs/18 §4 (docs/10 §1 lists an older set): F1 new sale, F3 search item, F4 customer,
+ * F6 hold, F7 recall, F8 discount, F9 quantity, F10 pay, F12 exact cash and finish; in the pay
+ * dialog F1–F4 fill cash/card/bank/wallet and Enter completes. Alt+R return, Alt+V receipts and
+ * voids, Alt+M cash in/out/drop, Alt+X X report, Alt+S sync. In an empty scan box: + and − change
+ * the selected line's quantity, Delete removes it, arrows move the selection. "3*code" sells 3.
+ */
+@Component({
+  selector: 'erp-pos-page',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  providers: [PosRegister, PosSync],
+  imports: [
+    TranslocoPipe,
+    AutocompleteComponent,
+    DecimalInputComponent,
+    ProblemNoteComponent,
+    SupervisorPinComponent,
+    PosModalComponent,
+    PosTerminalPickComponent,
+    PosOpenShiftComponent,
+    PosPayComponent,
+    PosHeldComponent,
+    PosCashComponent,
+    PosReceiptsComponent,
+    PosReturnComponent,
+    PosSyncPanelComponent,
+    PosCloseShiftComponent,
+    PosShiftReportComponent,
+  ],
+  templateUrl: './pos.page.html',
+  styleUrl: './pos.page.css',
+})
+export class PosPage {
+  protected readonly reg = inject(PosRegister);
+  protected readonly sync = inject(PosSync);
+  private readonly api = inject(PosApi);
+  private readonly auth = inject(AuthStore);
+  protected readonly supervisor = inject(SupervisorService);
+  private readonly printer = inject(PosPrinter);
+  private readonly i18n = inject(TranslocoService);
+  private readonly lookups = inject(LookupApi);
+  protected readonly language = inject(LanguageService);
+  private readonly router = inject(Router);
+
+  protected readonly languages = LANGUAGES;
+  private readonly scanEl = viewChild<ElementRef<HTMLInputElement>>('scan');
+
+  // Cart
+  protected readonly lines = signal<CartLine[]>([]);
+  protected readonly selectedKey = signal<number | null>(null);
+  protected readonly customer = signal<CartCustomer | null>(null);
+  protected readonly clientUuid = signal(uuidv7());
+  protected readonly totals = computed(() => cartTotals(this.lines()));
+  protected readonly selected = computed(() => this.lines().find((l) => l.key === this.selectedKey()) ?? this.lines().at(-1) ?? null);
+  protected readonly scanText = signal('');
+
+  // Screen state
+  protected readonly modal = signal<Modal | null>(null);
+  protected readonly busy = signal(false);
+  protected readonly problem = signal<ProblemDetails | null>(null);
+  protected readonly message = signal<Message | null>(null);
+  protected readonly last = signal<{ receipt: LocalReceipt; queued: boolean } | null>(null);
+  protected readonly confirmClear = signal(false);
+  protected readonly held = signal<HeldEntry[]>([]);
+  protected readonly receipts = signal<LocalReceipt[]>([]);
+  protected readonly outbox = signal<OutboxEntry[]>([]);
+  protected readonly report = signal<{ kind: 'x' | 'z'; data: ShiftReport } | null>(null);
+  protected readonly returnReceipt = signal<LocalReceipt | null>(null);
+  protected readonly paper = signal<Paper>('thermal80');
+  protected readonly autoPrint = signal(readAutoPrint());
+
+  // Dialog inputs
+  protected readonly holdLabel = signal('');
+  protected readonly discountValue = signal('');
+  protected readonly discountMode = signal<'amount' | 'pct'>('amount');
+  protected readonly qtyValue = signal('');
+  protected readonly byAmount = signal(false);
+
+  // Permissions (the server checks them again)
+  protected readonly canOpenShift = computed(() => this.auth.can(POS_PERMS.openShift));
+  protected readonly canClose = computed(() => this.auth.can(POS_PERMS.closeShift));
+  protected readonly canX = computed(() => this.auth.can(POS_PERMS.viewShift) || this.auth.can(POS_PERMS.closeShift));
+  protected readonly canCash = computed(() => this.auth.can(POS_PERMS.cash));
+  protected readonly canReturn = computed(() => this.auth.can(POS_PERMS.return));
+  protected readonly canVoid = computed(() => this.auth.can(POS_PERMS.void));
+  private readonly canDiscountOver = computed(() => this.auth.can('pos.discount.override'));
+
+  protected readonly userName = computed(() => this.auth.me()?.user.full_name ?? '');
+  protected readonly status = computed(() => {
+    const n = this.sync.waiting();
+    if (!this.sync.online()) return { key: 'pos.status.offline', params: { count: n }, tone: 'offline' };
+    return n > 0 ? { key: 'pos.status.onlineWaiting', params: { count: n }, tone: 'waiting' } : { key: 'pos.status.online', params: {}, tone: 'online' };
+  });
+  protected readonly maxDiscount = computed(() => this.reg.terminal()?.max_line_discount_pct ?? null);
+
+  protected readonly itemLabel = itemLabel;
+  protected readonly itemDetail = itemDetail;
+  protected readonly customerLabel = (c: unknown): string => (c as CartCustomer)?.name ?? '';
+  protected readonly customerDetail = (c: unknown): string => {
+    const x = c as CartCustomer;
+    return x ? [x.code, x.phone].filter(Boolean).join(' · ') : '';
+  };
+
+  constructor() {
+    void this.reg.start();
+    effect(() => this.paper.set(paperOf(this.reg.terminal()?.printer)));
+    // The cursor goes back to the scan box whenever no dialog is open.
+    effect(() => {
+      if (!this.modal() && !this.supervisor.pending() && this.reg.shift()) queueMicrotask(() => this.focusScan());
+    });
+    const ignoreWhilePin = (fn: () => void) => () => {
+      if (!this.supervisor.pending()) fn();
+    };
+    inject(ShortcutService).registerFor(inject(DestroyRef), [
+      { combo: 'f1', description: 'New sale', handler: ignoreWhilePin(() => this.newSale()) },
+      { combo: 'f3', description: 'Search item', handler: ignoreWhilePin(() => this.openIfSelling('search')) },
+      { combo: 'f4', description: 'Customer', handler: ignoreWhilePin(() => this.openIfSelling('customer')) },
+      { combo: 'f6', description: 'Hold cart', handler: ignoreWhilePin(() => this.askHold()) },
+      { combo: 'f7', description: 'Recall cart', handler: ignoreWhilePin(() => void this.openHeld()) },
+      { combo: 'f8', description: 'Discount', handler: ignoreWhilePin(() => this.openDiscount()) },
+      { combo: 'f9', description: 'Quantity', handler: ignoreWhilePin(() => this.openQty()) },
+      { combo: 'f10', description: 'Pay', handler: ignoreWhilePin(() => this.openPay()) },
+      { combo: 'f12', description: 'Exact cash and finish', handler: ignoreWhilePin(() => void this.exactCash()) },
+      { combo: 'alt+r', description: 'Return', handler: ignoreWhilePin(() => this.openReturn()) },
+      { combo: 'alt+v', description: 'Receipts and voids', handler: ignoreWhilePin(() => void this.openReceipts()) },
+      { combo: 'alt+m', description: 'Cash in / out / drop', handler: ignoreWhilePin(() => this.openIfShift('cash')) },
+      { combo: 'alt+x', description: 'X report', handler: ignoreWhilePin(() => void this.xReport()) },
+      { combo: 'alt+s', description: 'Sync', handler: ignoreWhilePin(() => void this.openSync()) },
+      { combo: 'escape', description: 'Close dialog', handler: ignoreWhilePin(() => this.escape()) },
+    ]);
+  }
+
+  // ---------- formatting ----------
+
+  protected money(v: string | null | undefined): string {
+    return formatMoney(v ?? '0');
+  }
+
+  protected qty(l: CartLine): string {
+    return formatQty(lineQty(l));
+  }
+
+  protected lineTotal(l: CartLine): string {
+    return lineTotal(l);
+  }
+
+  protected gross(l: CartLine): string {
+    return lineGross(l);
+  }
+
+  protected overLimit(l: CartLine): boolean {
+    return dec(l.discount).gt(0) && !l.amount && !this.canDiscountOver() && !discountWithinLimit(l, l.discount, this.maxDiscount());
+  }
+
+  // ---------- register and shift ----------
+
+  protected async chooseTerminal(t: Terminal): Promise<void> {
+    await this.guard(() => this.reg.choose(t));
+  }
+
+  protected async openShift(v: { float: string; date: string; notes: string }): Promise<void> {
+    await this.guard(async () => {
+      await this.reg.openShift(v.float, v.date, v.notes);
+      this.report.set(null);
+      this.modal.set(null);
+    });
+  }
+
+  protected leaveRegister(): void {
+    this.reg.leave();
+    this.resetCart();
+    if (this.reg.terminals().length === 0) void this.reg.start();
+  }
+
+  protected exit(): void {
+    void this.router.navigate(['/home']);
+  }
+
+  protected setLang(id: string): void {
+    this.language.use(id as LangId);
+  }
+
+  protected setPaper(p: string): void {
+    const paper: Paper = p === 'thermal58' ? 'thermal58' : 'thermal80';
+    this.paper.set(paper);
+    savePaper(paper);
+  }
+
+  protected toggleAutoPrint(): void {
+    this.autoPrint.update((v) => !v);
+    try {
+      localStorage.setItem(AUTOPRINT_KEY, this.autoPrint() ? '1' : '0');
+    } catch {
+      // Storage blocked.
+    }
+  }
+
+  // ---------- scanning ----------
+
+  protected focusScan(): void {
+    this.scanEl()?.nativeElement.focus();
+  }
+
+  /** Keeps the cursor in the scan box: after a click on a button or the page, it comes back. */
+  protected onScanBlur(): void {
+    setTimeout(() => {
+      if (this.modal() || this.supervisor.pending()) return;
+      const a = document.activeElement;
+      if (!a || a === document.body || a.tagName === 'BUTTON' || a.tagName === 'TR' || a.tagName === 'TD') this.focusScan();
+    });
+  }
+
+  protected onScanKey(e: KeyboardEvent): void {
+    const empty = this.scanText().trim() === '';
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      void this.scan(this.scanText());
+      return;
+    }
+    if (!empty) return;
+    const sel = this.selected();
+    if (e.key === '+' && sel) {
+      e.preventDefault();
+      this.lines.set(bumpQty(this.lines(), sel.key, 1));
+    } else if (e.key === '-' && sel) {
+      e.preventDefault();
+      this.lines.set(bumpQty(this.lines(), sel.key, -1));
+    } else if (e.key === 'Delete' && sel) {
+      e.preventDefault();
+      this.removeLine(sel.key);
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      this.moveSelection(e.key === 'ArrowUp' ? -1 : 1);
+    }
+  }
+
+  async scan(raw: string): Promise<void> {
+    const text = raw.trim();
+    this.scanText.set('');
+    if (!text || !this.reg.shift()) return;
+    const { qty, code } = parseScan(text);
+    this.problem.set(null);
+    try {
+      const item = await this.reg.find(code);
+      if (!item) {
+        beep();
+        this.message.set({ tone: 'danger', key: this.sync.online() ? 'pos.unknownCode' : 'pos.unknownCodeOffline', params: { code } });
+        return;
+      }
+      this.add(item, qty);
+    } catch (e: unknown) {
+      this.problem.set(toProblem(e));
+    }
+  }
+
+  private add(item: Parameters<typeof addToCart>[1], qty = '1'): void {
+    if (this.last()) this.last.set(null);
+    const { lines, key } = addToCart(this.lines(), item, qty);
+    this.lines.set(lines);
+    this.selectedKey.set(key);
+    this.message.set(null);
+    this.confirmClear.set(false);
+  }
+
+  protected select(key: number): void {
+    this.selectedKey.set(key);
+  }
+
+  private moveSelection(step: number): void {
+    const list = this.lines();
+    if (list.length === 0) return;
+    const i = Math.max(0, list.findIndex((l) => l.key === this.selected()?.key));
+    this.selectedKey.set(list[Math.min(list.length - 1, Math.max(0, i + step))].key);
+  }
+
+  protected bump(key: number, step: 1 | -1): void {
+    this.lines.set(bumpQty(this.lines(), key, step));
+    this.selectedKey.set(key);
+  }
+
+  protected removeLine(key: number): void {
+    this.lines.update((list) => list.filter((l) => l.key !== key));
+    if (this.selectedKey() === key) this.selectedKey.set(null);
+  }
+
+  // ---------- item search and customer ----------
+
+  protected readonly searchItems = (q: string): Observable<ItemRef[]> => (this.sync.online() ? this.lookups.searchItems(q) : of([]));
+
+  protected async pickItem(item: ItemRef): Promise<void> {
+    this.modal.set(null);
+    await this.scan(item.code);
+  }
+
+  protected readonly searchCustomers = (q: string): Observable<CartCustomer[]> => {
+    if (!this.sync.online()) return from(this.reg.localCustomers(q));
+    return this.lookups.searchCustomers(q).pipe(
+      map((list: PartyRef[]) => list.map(toCustomer)),
+      tap({ error: () => this.sync.markOffline() }),
+    );
+  };
+
+  protected async pickCustomer(c: CartCustomer): Promise<void> {
+    this.customer.set(c);
+    await this.reg.rememberCustomer(c);
+    this.modal.set(null);
+  }
+
+  protected walkIn(): void {
+    this.customer.set(null);
+    this.modal.set(null);
+  }
+
+  // ---------- line dialogs ----------
+
+  protected openDiscount(): void {
+    const l = this.selected();
+    if (!l || this.modal() || l.amount) return;
+    this.discountMode.set('amount');
+    this.discountValue.set(dec(l.discount).gt(0) ? l.discount : '');
+    this.modal.set('discount');
+  }
+
+  protected readonly discountAmount = computed(() => {
+    const l = this.selected();
+    if (!l) return '0.00';
+    const v = dec(this.discountValue());
+    return this.discountMode() === 'pct' ? toFixed(dec(lineGross(l)).times(v).div(100), 2) : toFixed(v, 2);
+  });
+
+  protected readonly discountTooBig = computed(() => {
+    const l = this.selected();
+    return !!l && dec(this.discountAmount()).gt(dec(lineGross(l)));
+  });
+
+  protected readonly discountNeedsSupervisor = computed(() => {
+    const l = this.selected();
+    return !!l && !this.canDiscountOver() && !discountWithinLimit(l, this.discountAmount(), this.maxDiscount());
+  });
+
+  protected discountPctOf(l: CartLine): string {
+    return discountPct(l, this.discountAmount());
+  }
+
+  protected applyDiscount(): void {
+    const l = this.selected();
+    if (!l || this.discountTooBig()) return;
+    this.lines.set(setLine(this.lines(), l.key, { discount: this.discountAmount() }));
+    this.modal.set(null);
+  }
+
+  protected openQty(): void {
+    const l = this.selected();
+    if (!l || this.modal()) return;
+    this.byAmount.set(!!l.amount);
+    this.qtyValue.set(l.amount ?? l.qty);
+    this.modal.set('qty');
+  }
+
+  protected applyQty(): void {
+    const l = this.selected();
+    const v = this.qtyValue();
+    if (!l || !dec(v).gt(0)) return;
+    this.lines.set(setLine(this.lines(), l.key, this.byAmount() ? { amount: v, discount: '0' } : { qty: v, amount: undefined }));
+    this.modal.set(null);
+  }
+
+  // ---------- new sale, hold and recall ----------
+
+  protected newSale(): void {
+    if (this.modal()) return;
+    if (this.lines().length && !this.confirmClear()) {
+      this.confirmClear.set(true);
+      this.message.set({ tone: 'warning', key: 'pos.confirmClear' });
+      return;
+    }
+    this.resetCart();
+  }
+
+  private resetCart(): void {
+    this.lines.set([]);
+    this.customer.set(null);
+    this.selectedKey.set(null);
+    this.clientUuid.set(uuidv7());
+    this.confirmClear.set(false);
+    this.message.set(null);
+    this.problem.set(null);
+  }
+
+  protected askHold(): void {
+    if (this.modal() || this.lines().length === 0) return;
+    this.holdLabel.set(this.customer()?.name ?? `${this.i18n.translate('pos.hold.cart')} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+    this.modal.set('hold');
+  }
+
+  protected async hold(): Promise<void> {
+    const label = this.holdLabel().trim();
+    if (!label || this.lines().length === 0) return;
+    await this.guard(async () => {
+      const h = await this.reg.hold(label, { lines: this.lines(), customer: this.customer() });
+      this.resetCart();
+      this.modal.set(null);
+      this.message.set({ tone: 'success', key: h.local ? 'pos.hold.doneLocal' : 'pos.hold.done', params: { label } });
+    });
+  }
+
+  protected async openHeld(): Promise<void> {
+    if (this.modal() || !this.reg.shift()) return;
+    this.modal.set('held');
+    await this.guard(async () => this.held.set(await this.reg.heldCarts()));
+  }
+
+  protected async recall(h: HeldEntry): Promise<void> {
+    if (this.lines().length) {
+      this.message.set({ tone: 'warning', key: 'pos.held.finishFirst' });
+      return;
+    }
+    await this.guard(async () => {
+      const cart = await this.reg.resume(h);
+      if (cart) {
+        const lines = rekey(cart.lines);
+        this.lines.set(lines);
+        this.customer.set(cart.customer);
+        this.clientUuid.set(uuidv7());
+        this.selectedKey.set(lines.at(-1)?.key ?? null);
+      }
+      this.modal.set(null);
+    });
+  }
+
+  protected async discardHeld(h: HeldEntry): Promise<void> {
+    await this.guard(async () => {
+      await this.reg.discardHeld(h);
+      this.held.set(await this.reg.heldCarts());
+    });
+  }
+
+  // ---------- payment ----------
+
+  protected openPay(): void {
+    if (this.modal() || this.lines().length === 0) return;
+    this.problem.set(null);
+    this.modal.set('pay');
+  }
+
+  /** F12 on the cart: the whole bill in cash, exactly, and finish. */
+  protected async exactCash(): Promise<void> {
+    if (this.modal() || this.lines().length === 0) return;
+    await this.finish([{ method: 'cash', amount: this.totals().total }]);
+  }
+
+  /**
+   * Posts the sale (or keeps it offline). When the server asks for a supervisor's approval
+   * (a discount over the limit, an entered price), the PIN dialog opens and the sale is sent
+   * again with the approval.
+   */
+  async finish(tenders: TenderLine[]): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.problem.set(null);
+    const overrides: Record<string, string> = {};
+    try {
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          const out = await this.reg.sell({
+            lines: this.lines(),
+            tenders,
+            customer: this.customer(),
+            clientUuid: this.clientUuid(),
+            totals: this.totals(),
+            pay: payState(this.totals().total, tenders),
+            overrides,
+          });
+          this.last.set({ receipt: out.receipt, queued: out.queued });
+          const warnings = out.result?.warnings ?? [];
+          this.resetCart();
+          this.modal.set(null);
+          if (warnings.length) this.message.set({ tone: 'warning', key: 'pos.saleWarnings', params: { list: warnings.join(', ') } });
+          if (this.autoPrint()) void this.print(out.receipt);
+          return;
+        } catch (e: unknown) {
+          const p = toProblem(e);
+          const ask = overrideAsked(p);
+          if (!ask) {
+            this.problem.set(p);
+            if (this.modal() !== 'pay') this.message.set({ tone: 'danger', key: 'pos.saleRefused', params: { reason: p.detail || p.title } });
+            return;
+          }
+          const token = await this.supervisor.requestOverride(ask.action, ask.documentId ?? this.clientUuid(), ask.amount, {
+            branchId: this.reg.terminal()?.branch_id,
+          });
+          if (!token) {
+            this.problem.set(p);
+            return;
+          }
+          overrides[ask.action] = token;
+        }
+      }
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  // ---------- printing ----------
+
+  /** Prints through the templates module (pos_receipt_80 / _58); a receipt not posted yet prints locally. */
+  async print(r: LocalReceipt, reprint = false): Promise<void> {
+    if (r.invoice_id && this.sync.online()) {
+      try {
+        const html = await firstValueFrom(
+          this.api.printHtml({ doc_type: 'pos.receipt', id: r.invoice_id, paper: this.paper(), output: 'html', reprint: reprint || undefined, locale: this.language.lang() }),
+        );
+        this.printer.print(html);
+        return;
+      } catch {
+        // Fall back to the register's own layout below.
+      }
+    }
+    this.printer.print(offlineReceiptHtml(r, this.receiptLabels(), this.paper(), this.language.dir()));
+  }
+
+  private receiptLabels(): ReceiptLabels {
+    const t = (k: string): string => this.i18n.translate(`pos.receipt.${k}`);
+    return {
+      title: this.reg.terminal()?.name ?? '',
+      offline: t('offline'),
+      receipt: t('receipt'),
+      date: t('date'),
+      customer: t('customer'),
+      subtotal: t('subtotal'),
+      discount: t('discount'),
+      total: t('total'),
+      change: t('change'),
+      thanks: t('thanks'),
+      tenders: Object.fromEntries(['cash', 'card', 'bank', 'wallet', 'cheque'].map((m) => [m, this.i18n.translate(`pos.tender.${m}`)])),
+    };
+  }
+
+  // ---------- receipts, voids, returns ----------
+
+  protected async openReceipts(): Promise<void> {
+    if (this.modal() || !this.reg.shift()) return;
+    this.problem.set(null);
+    this.modal.set('receipts');
+    this.receipts.set(await this.reg.receipts());
+  }
+
+  /** Voids a receipt of this shift; without pos.sale.void a supervisor approves it with a PIN. */
+  async voidReceipt(v: { receipt: LocalReceipt; reason: string }): Promise<void> {
+    const id = v.receipt.invoice_id;
+    if (!id || this.busy()) return;
+    this.busy.set(true);
+    this.problem.set(null);
+    let token: string | undefined;
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          await firstValueFrom(this.api.void(id, v.reason, uuidv7(), token));
+          await this.reg.markVoid(v.receipt);
+          this.receipts.set(await this.reg.receipts());
+          this.message.set({ tone: 'success', key: 'pos.receipts.voided', params: { no: v.receipt.doc_no ?? v.receipt.local_no } });
+          return;
+        } catch (e: unknown) {
+          const p = toProblem(e);
+          const ask = overrideAsked(p);
+          const got = ask && !token ? await this.supervisor.requestOverride(ask.action, ask.documentId ?? id, ask.amount, { branchId: this.reg.terminal()?.branch_id, reason: v.reason }) : null;
+          if (!got) {
+            this.problem.set(p);
+            return;
+          }
+          token = got;
+        }
+      }
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected openReturn(): void {
+    if (this.modal() || !this.reg.shift()) return;
+    this.problem.set(null);
+    this.returnReceipt.set(null);
+    this.modal.set('return');
+  }
+
+  protected async findReceipt(no: string): Promise<void> {
+    const r = await this.reg.receiptByNo(no);
+    this.returnReceipt.set(r && r.doc_no ? r : null);
+    if (r && !r.doc_no) this.message.set({ tone: 'warning', key: 'pos.return.notSynced' });
+  }
+
+  protected async sendReturn(body: ReturnRequest): Promise<void> {
+    await this.guard(async () => {
+      const res = await firstValueFrom(this.api.returnGoods(body, uuidv7()));
+      this.modal.set(null);
+      this.message.set({ tone: 'success', key: 'pos.return.done', params: { no: res.doc_no, refunded: this.money(res.refunded), credit: this.money(res.credit_kept) } });
+    }, true);
+  }
+
+  // ---------- cash, reports, close ----------
+
+  protected async moveCash(v: { kind: CashKind; amount: string; reason: string }): Promise<void> {
+    const shift = this.reg.shift();
+    if (!shift) return;
+    await this.guard(async () => {
+      const res = await firstValueFrom(this.api.moveCash(shift.id, { kind: v.kind, amount: v.amount, reason: v.reason || undefined }, uuidv7()));
+      this.modal.set(null);
+      this.message.set({ tone: 'success', key: `pos.cash.done.${v.kind}`, params: { amount: this.money(v.amount), drawer: this.money(res.drawer_cash) } });
+    }, true);
+  }
+
+  /** No-sale drawer opening; a cashier without pos.drawer.open gets a supervisor's approval. */
+  async openDrawer(reason: string): Promise<void> {
+    const shift = this.reg.shift();
+    if (!shift || this.busy()) return;
+    const why = reason.trim() || this.i18n.translate('pos.cash.noSale');
+    this.busy.set(true);
+    this.problem.set(null);
+    let token: string | undefined;
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          await firstValueFrom(this.api.openDrawer(shift.id, why, uuidv7(), token));
+          this.modal.set(null);
+          this.message.set({ tone: 'success', key: 'pos.cash.drawerOpened' });
+          return;
+        } catch (e: unknown) {
+          const p = toProblem(e);
+          const ask = overrideAsked(p);
+          const got = ask && !token ? await this.supervisor.requestOverride(ask.action, null, ask.amount, { branchId: this.reg.terminal()?.branch_id, reason: why }) : null;
+          if (!got) {
+            this.problem.set(p);
+            return;
+          }
+          token = got;
+        }
+      }
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected async xReport(): Promise<void> {
+    const shift = this.reg.shift();
+    if (this.modal() || !shift || !this.canX()) return;
+    await this.guard(async () => {
+      const data = await firstValueFrom(this.api.xReport(shift.id));
+      this.report.set({ kind: 'x', data });
+      this.modal.set('report');
+    });
+  }
+
+  protected openClose(): void {
+    if (this.modal() || !this.reg.shift()) return;
+    this.problem.set(null);
+    this.modal.set('close');
+  }
+
+  protected async closeShift(v: { denominations: Denomination[]; notes: string }): Promise<void> {
+    await this.guard(async () => {
+      const res = await this.reg.closeShift(v.denominations, v.notes);
+      this.resetCart();
+      this.report.set({ kind: 'z', data: res.z_report });
+      this.modal.set('report');
+    }, true);
+  }
+
+  // ---------- sync ----------
+
+  protected async openSync(): Promise<void> {
+    if (this.modal() === 'sync' || !this.reg.terminal()) return;
+    this.modal.set('sync');
+    this.outbox.set(await this.sync.outbox());
+  }
+
+  protected async syncNow(retry: boolean): Promise<void> {
+    await this.sync.syncNow(retry);
+    this.outbox.set(await this.sync.outbox());
+  }
+
+  // ---------- dialogs ----------
+
+  protected openIfSelling(m: Modal): void {
+    if (!this.modal() && this.reg.shift()) this.modal.set(m);
+  }
+
+  protected openIfShift(m: Modal): void {
+    if (!this.modal() && this.reg.shift()) {
+      this.problem.set(null);
+      this.modal.set(m);
+    }
+  }
+
+  protected closeModal(): void {
+    this.modal.set(null);
+    this.problem.set(null);
+  }
+
+  private escape(): void {
+    if (this.modal()) this.closeModal();
+    else if (this.scanText()) this.scanText.set('');
+    else if (this.confirmClear()) {
+      this.confirmClear.set(false);
+      this.message.set(null);
+    }
+  }
+
+  /** Runs an action with the busy flag; a failure shows as a problem (inline when `inline`). */
+  private async guard(fn: () => Promise<void>, inline = false): Promise<void> {
+    if (this.busy()) return;
+    this.busy.set(true);
+    this.problem.set(null);
+    try {
+      await fn();
+    } catch (e: unknown) {
+      const p = toProblem(e);
+      this.problem.set(p);
+      if (!inline && !this.modal()) this.message.set({ tone: 'danger', key: 'pos.failed', params: { reason: p.detail || p.title } });
+    } finally {
+      this.busy.set(false);
+    }
+  }
+}
+
+function toCustomer(p: PartyRef): CartCustomer {
+  return { id: p.id, code: p.code, name: p.name, phone: p.phone ?? null, credit_limit: p.customer?.credit_limit ?? null };
+}
+
+function readAutoPrint(): boolean {
+  try {
+    return localStorage.getItem(AUTOPRINT_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+/** A short tone for an unknown barcode. Silent where audio is not allowed. */
+function beep(): void {
+  try {
+    const Ctx = window.AudioContext;
+    if (!Ctx) return;
+    const ctx = new Ctx();
+    const osc = ctx.createOscillator();
+    osc.frequency.value = 880;
+    osc.connect(ctx.destination);
+    osc.start();
+    osc.stop(ctx.currentTime + 0.15);
+    osc.onended = () => void ctx.close();
+  } catch {
+    // No audio.
+  }
+}

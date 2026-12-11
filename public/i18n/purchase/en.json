@@ -1,0 +1,53 @@
+{
+  "quick": {
+    "title": "Quick Purchase",
+    "subtitle": "Stock comes in and the vendor bill is recorded in one step",
+    "new": "New",
+    "save": "Save",
+    "vendor": "Vendor",
+    "vendorPlaceholder": "Type a vendor name",
+    "date": "Date",
+    "receiveInto": "Receive into",
+    "warehouse": "Warehouse",
+    "vendorRef": "Vendor bill no.",
+    "vendorRefHint": "The number printed on the vendor's bill.",
+    "vendorRefAria": "Vendor bill number",
+    "items": "Items",
+    "total": "Total",
+    "charges": "Freight and other charges",
+    "chargesHint": "Added to the cost of the items, by value.",
+    "chargesShort": "Charges",
+    "billTotal": "Bill total",
+    "paidNow": "Paid now",
+    "paidNowHint": "Leave 0 to buy on credit.",
+    "paidBy": "Paid by",
+    "payRef": "Payment reference",
+    "payRefHint": "Cheque or transfer number.",
+    "youOwe": "You will owe the vendor",
+    "payBy": "Pay by",
+    "dueDate": "Due date",
+    "savePurchase": "Save purchase",
+    "cannotSave": "Cannot save yet",
+    "saved": "Purchase {{ no }} saved",
+    "savedCredit": "{{ open }} on credit. Vendor balance {{ balance }}.",
+    "savedPaid": "Paid in full.",
+    "col": {
+      "item": "Item",
+      "itemPlaceholder": "Type name, code or scan",
+      "unit": "Unit",
+      "qty": "Qty",
+      "cost": "Cost",
+      "amount": "Amount"
+    },
+    "err": {
+      "vendor": "Choose the vendor.",
+      "date": "Enter the date.",
+      "warehouse": "Choose where the stock goes.",
+      "noItems": "Add at least one item.",
+      "qty": "Enter a quantity.",
+      "cost": "Enter the cost.",
+      "overpaid": "Paid now is more than the bill total.",
+      "method": "Choose how the vendor was paid."
+    }
+  }
+}

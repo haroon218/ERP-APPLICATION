@@ -56,26 +56,43 @@ export function allocateOldestFirst(items: OpenItem[], amount: DecimalLike): All
   };
 }
 
-/** Validates a manual allocation: no line above its open amount, total not above the payment. */
-export function validateManualAllocation(
-  items: OpenItem[],
-  allocations: Allocation[],
-  amount: DecimalLike,
-): string | null {
+/** What is wrong with a manual allocation, as a code a screen can translate. */
+export interface AllocationProblem {
+  code: 'not_open' | 'negative' | 'over_open' | 'over_payment';
+  /** The bill concerned, for `over_open`. */
+  doc_no?: string;
+}
+
+/** Checks a manual allocation: no line above its open amount, total not above the payment. */
+export function allocationProblem(items: OpenItem[], allocations: Allocation[], amount: DecimalLike): AllocationProblem | null {
   const byId = new Map(items.map((i) => [i.id, i]));
   let total = new Big(0);
   for (const a of allocations) {
     const item = byId.get(a.open_item_id);
     const value = dec(a.amount);
-    if (!item) return 'An allocation points at a bill that is no longer open.';
-    if (value.lt(0)) return 'An allocation cannot be negative.';
-    if (value.gt(dec(item.open_amount))) {
-      return `${item.doc_no}: allocation is more than the open amount.`;
-    }
+    if (!item) return { code: 'not_open' };
+    if (value.lt(0)) return { code: 'negative' };
+    if (value.gt(dec(item.open_amount))) return { code: 'over_open', doc_no: item.doc_no };
     total = total.plus(value);
   }
-  if (total.gt(dec(amount))) return 'Allocations add up to more than the payment.';
+  if (total.gt(dec(amount))) return { code: 'over_payment' };
   return null;
+}
+
+/** English text of allocationProblem, for screens not yet translated. */
+export function validateManualAllocation(items: OpenItem[], allocations: Allocation[], amount: DecimalLike): string | null {
+  const p = allocationProblem(items, allocations, amount);
+  if (!p) return null;
+  switch (p.code) {
+    case 'not_open':
+      return 'An allocation points at a bill that is no longer open.';
+    case 'negative':
+      return 'An allocation cannot be negative.';
+    case 'over_open':
+      return `${p.doc_no}: allocation is more than the open amount.`;
+    case 'over_payment':
+      return 'Allocations add up to more than the payment.';
+  }
 }
 
 /** Days overdue on `today` (YYYY-MM-DD). Zero or negative means not overdue. */

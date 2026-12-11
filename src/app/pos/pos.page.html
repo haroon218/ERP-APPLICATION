@@ -1,0 +1,343 @@
+<div class="pos">
+  <header class="bar">
+    <div class="who">
+      @if (reg.terminal(); as t) {
+        <strong>{{ t.name }}</strong>
+        @if (reg.shift(); as s) {
+          <span>· {{ 'pos.shiftNo' | transloco: { no: s.shift_no } }}</span>
+        }
+      } @else {
+        <strong>{{ 'pos.title' | transloco }}</strong>
+      }
+      <span class="muted">· {{ userName() }}</span>
+    </div>
+    <div class="tools">
+      @if (reg.terminal()) {
+        <button type="button" class="pill" [class]="status().tone" (click)="openSync()" [title]="'pos.status.openSync' | transloco">
+          <span class="dot" aria-hidden="true"></span>
+          {{ status().key | transloco: status().params }}
+        </button>
+      }
+      <select class="pos-input compact" [value]="language.lang()" (change)="setLang($any($event.target).value)" [attr.aria-label]="'pos.language' | transloco">
+        @for (l of languages; track l.id) {
+          <option [value]="l.id">{{ l.label }}</option>
+        }
+      </select>
+      <button type="button" class="pos-btn" (click)="exit()">{{ 'pos.exit' | transloco }}</button>
+    </div>
+  </header>
+
+  @if (reg.starting()) {
+    <p class="center muted">{{ 'pos.loading' | transloco }}</p>
+  } @else if (!reg.terminal()) {
+    <erp-problem-note [problem]="reg.problem()" />
+    <pos-terminal-pick [terminals]="reg.terminals()" [busy]="busy()" (pick)="chooseTerminal($event)" />
+  } @else if (!reg.shift()) {
+    <pos-open-shift
+      [terminal]="reg.terminal()!"
+      [busy]="busy()"
+      [canOpen]="canOpenShift()"
+      [problem]="modal() ? null : problem()"
+      (open)="openShift($event)"
+      (leave)="leaveRegister()"
+    />
+  } @else {
+    <main class="register">
+      <section class="cart">
+        <label class="scan-row">
+          <span class="sr-only">{{ 'pos.scanLabel' | transloco }}</span>
+          <input
+            #scan
+            class="scan"
+            type="text"
+            autocomplete="off"
+            inputmode="text"
+            [placeholder]="'pos.scanPlaceholder' | transloco"
+            [value]="scanText()"
+            (input)="scanText.set($any($event.target).value)"
+            (keydown)="onScanKey($event)"
+            (blur)="onScanBlur()"
+          />
+          <button type="button" class="pos-btn" (click)="openIfSelling('search')">{{ 'pos.search' | transloco }} <kbd>F3</kbd></button>
+        </label>
+
+        @if (message(); as m) {
+          <p class="note" [class]="'note-' + (m.tone === 'success' ? 'info' : m.tone)" role="status">{{ m.key | transloco: m.params }}</p>
+        }
+        @if (!modal()) {
+          <erp-problem-note [problem]="problem()" />
+        }
+
+        <div class="lines" role="region" [attr.aria-label]="'pos.cartLabel' | transloco">
+          @if (lines().length === 0) {
+            @if (last(); as l) {
+              <div class="done">
+                <p>{{ (l.queued ? 'pos.done.queued' : 'pos.done.posted') | transloco: { no: l.receipt.doc_no || l.receipt.local_no } }}</p>
+                <p class="change">
+                  {{ 'pos.pay.change' | transloco }} <strong class="num">{{ money(l.receipt.change) }}</strong>
+                </p>
+                <button type="button" class="pos-btn" (click)="print(l.receipt, true)">{{ 'pos.receipts.reprint' | transloco }}</button>
+              </div>
+            } @else {
+              <p class="center muted">{{ 'pos.emptyCart' | transloco }}</p>
+            }
+          } @else {
+            <table class="erp-table">
+              <thead>
+                <tr>
+                  <th>#</th>
+                  <th>{{ 'pos.item' | transloco }}</th>
+                  <th class="num">{{ 'pos.qty' | transloco }}</th>
+                  <th class="num">{{ 'pos.price' | transloco }}</th>
+                  <th class="num">{{ 'pos.discount' | transloco }}</th>
+                  <th class="num">{{ 'pos.total' | transloco }}</th>
+                  <th><span class="sr-only">{{ 'pos.actions' | transloco }}</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (l of lines(); track l.key; let i = $index) {
+                  <tr [class.sel]="selected()?.key === l.key" (click)="select(l.key)">
+                    <td>{{ i + 1 }}</td>
+                    <td>
+                      <strong>{{ l.name }}</strong>
+                      <div class="muted small">
+                        {{ l.code }}
+                        @if (l.amount) {
+                          · {{ 'pos.byAmount' | transloco }}
+                        }
+                        @if (overLimit(l)) {
+                          · <span class="warn">{{ 'pos.discountNeedsSupervisor' | transloco }}</span>
+                        }
+                      </div>
+                    </td>
+                    <td class="num">{{ qty(l) }} {{ l.uom }}</td>
+                    <td class="num">{{ money(l.price) }}</td>
+                    <td class="num">{{ l.amount ? '' : money(l.discount) }}</td>
+                    <td class="num strong">{{ money(lineTotal(l)) }}</td>
+                    <td class="row-actions">
+                      <button type="button" class="pos-btn sq" [attr.aria-label]="'pos.less' | transloco" [disabled]="!!l.amount" (click)="bump(l.key, -1); $event.stopPropagation()">−</button>
+                      <button type="button" class="pos-btn sq" [attr.aria-label]="'pos.more' | transloco" [disabled]="!!l.amount" (click)="bump(l.key, 1); $event.stopPropagation()">+</button>
+                      <button type="button" class="pos-btn sq" [attr.aria-label]="'pos.remove' | transloco" (click)="removeLine(l.key); $event.stopPropagation()">×</button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+        </div>
+      </section>
+
+      <aside class="side">
+        <button type="button" class="customer pos-btn" (click)="openIfSelling('customer')">
+          <span>{{ customer()?.name || ('pos.walkIn' | transloco) }}</span>
+          <kbd>F4</kbd>
+        </button>
+
+        <dl class="totals">
+          <dt>{{ 'pos.items' | transloco: { count: totals().items } }}</dt>
+          <dd></dd>
+          <dt>{{ 'pos.subtotal' | transloco }}</dt>
+          <dd>{{ money(totals().subtotal) }}</dd>
+          <dt>{{ 'pos.discount' | transloco }}</dt>
+          <dd>{{ money(totals().discount) }}</dd>
+        </dl>
+        <p class="grand">
+          <span>{{ 'pos.total' | transloco }}</span>
+          <strong class="num">{{ money(totals().total) }}</strong>
+        </p>
+
+        <button type="button" class="pos-btn primary pay" [disabled]="lines().length === 0" (click)="openPay()">
+          {{ 'pos.payButton' | transloco }} <kbd>F10</kbd>
+        </button>
+        <div class="keys">
+          <button type="button" class="pos-btn" [disabled]="lines().length === 0" (click)="askHold()">{{ 'pos.hold.button' | transloco }} <kbd>F6</kbd></button>
+          <button type="button" class="pos-btn" (click)="openHeld()">{{ 'pos.held.button' | transloco }} <kbd>F7</kbd></button>
+          <button type="button" class="pos-btn" [disabled]="!selected() || !!selected()?.amount" (click)="openDiscount()">{{ 'pos.discount' | transloco }} <kbd>F8</kbd></button>
+          <button type="button" class="pos-btn" [disabled]="!selected()" (click)="openQty()">{{ 'pos.qty' | transloco }} <kbd>F9</kbd></button>
+          <button type="button" class="pos-btn" [disabled]="lines().length === 0" (click)="exactCash()">{{ 'pos.exactCash' | transloco }} <kbd>F12</kbd></button>
+          <button type="button" class="pos-btn" (click)="newSale()">{{ 'pos.newSale' | transloco }} <kbd>F1</kbd></button>
+          <button type="button" class="pos-btn" (click)="openReceipts()">{{ 'pos.receipts.button' | transloco }} <kbd>Alt+V</kbd></button>
+          <button type="button" class="pos-btn" (click)="openReturn()">{{ 'pos.return.button' | transloco }} <kbd>Alt+R</kbd></button>
+          <button type="button" class="pos-btn" (click)="openIfShift('cash')">{{ 'pos.cash.button' | transloco }} <kbd>Alt+M</kbd></button>
+          @if (canX()) {
+            <button type="button" class="pos-btn" (click)="xReport()">{{ 'pos.report.x' | transloco }} <kbd>Alt+X</kbd></button>
+          }
+          @if (canClose()) {
+            <button type="button" class="pos-btn danger" (click)="openClose()">{{ 'pos.closeShift.button' | transloco }}</button>
+          }
+        </div>
+        <div class="print-opts">
+          <label>
+            <input type="checkbox" [checked]="autoPrint()" (change)="toggleAutoPrint()" />
+            {{ 'pos.autoPrint' | transloco }}
+          </label>
+          <select class="pos-input compact" [value]="paper()" (change)="setPaper($any($event.target).value)" [attr.aria-label]="'pos.paper' | transloco">
+            <option value="thermal80">80 mm</option>
+            <option value="thermal58">58 mm</option>
+          </select>
+        </div>
+      </aside>
+    </main>
+  }
+</div>
+
+@switch (modal()) {
+  @case ('pay') {
+    <pos-modal [heading]="'pos.pay.title' | transloco" width="620px" (closed)="closeModal()">
+      <pos-pay [total]="totals().total" [customer]="customer()?.name ?? null" [busy]="busy()" [problem]="problem()" (complete)="finish($event)" (cancel)="closeModal()" />
+    </pos-modal>
+  }
+  @case ('customer') {
+    <pos-modal [heading]="'pos.customer.title' | transloco" (closed)="closeModal()">
+      <div class="stack">
+        <erp-autocomplete
+          [search]="searchCustomers"
+          [display]="customerLabel"
+          [detail]="customerDetail"
+          [placeholder]="'pos.customer.search' | transloco"
+          [emptyText]="'pos.customer.none' | transloco"
+          (picked)="pickCustomer($any($event))"
+        />
+        @if (!sync.online()) {
+          <p class="note note-info">{{ 'pos.customer.offline' | transloco }}</p>
+        }
+        <button type="button" class="pos-btn" (click)="walkIn()">{{ 'pos.walkIn' | transloco }}</button>
+      </div>
+    </pos-modal>
+  }
+  @case ('search') {
+    <pos-modal [heading]="'pos.searchTitle' | transloco" (closed)="closeModal()">
+      <div class="stack">
+        @if (sync.online()) {
+          <erp-autocomplete
+            [search]="searchItems"
+            [display]="itemLabel"
+            [detail]="itemDetail"
+            [placeholder]="'pos.searchPlaceholder' | transloco"
+            [emptyText]="'pos.searchNone' | transloco"
+            (picked)="pickItem($any($event))"
+          />
+        } @else {
+          <p class="note note-info">{{ 'pos.searchOffline' | transloco }}</p>
+        }
+      </div>
+    </pos-modal>
+  }
+  @case ('discount') {
+    @if (selected(); as l) {
+      <pos-modal [heading]="'pos.discountTitle' | transloco: { item: l.name }" (closed)="closeModal()">
+        <div class="stack">
+          <p class="muted">{{ 'pos.lineValue' | transloco }}: {{ money(l.price) }} × {{ qty(l) }} = {{ money(gross(l)) }}</p>
+          <div class="pos-row">
+            <button type="button" class="pos-btn" [class.primary]="discountMode() === 'amount'" (click)="discountMode.set('amount')">{{ 'pos.discountAmount' | transloco }}</button>
+            <button type="button" class="pos-btn" [class.primary]="discountMode() === 'pct'" (click)="discountMode.set('pct')">%</button>
+          </div>
+          <erp-decimal-input [(value)]="discountValue" [precision]="2" inputId="pos-discount" [suffix]="discountMode() === 'pct' ? '%' : ''" (enter)="applyDiscount()" />
+          <p>{{ 'pos.discount' | transloco }}: <strong>{{ money(discountAmount()) }}</strong> ({{ discountPctOf(l) }}%)</p>
+          @if (maxDiscount(); as max) {
+            <p class="muted">{{ 'pos.discountLimit' | transloco: { pct: max } }}</p>
+          }
+          @if (discountTooBig()) {
+            <p class="note note-danger">{{ 'pos.discountTooBig' | transloco }}</p>
+          } @else if (discountNeedsSupervisor()) {
+            <p class="note note-info">{{ 'pos.discountSupervisorAtPay' | transloco }}</p>
+          }
+          <button type="button" class="pos-btn primary" [disabled]="discountTooBig()" (click)="applyDiscount()">{{ 'pos.apply' | transloco }}</button>
+        </div>
+      </pos-modal>
+    }
+  }
+  @case ('qty') {
+    @if (selected(); as l) {
+      <pos-modal [heading]="'pos.qtyTitle' | transloco: { item: l.name }" (closed)="closeModal()">
+        <div class="stack">
+          <div class="pos-row">
+            <button type="button" class="pos-btn" [class.primary]="!byAmount()" (click)="byAmount.set(false)">{{ 'pos.qtyIn' | transloco: { uom: l.uom } }}</button>
+            <button type="button" class="pos-btn" [class.primary]="byAmount()" (click)="byAmount.set(true)">{{ 'pos.byAmount' | transloco }}</button>
+          </div>
+          <erp-decimal-input [(value)]="qtyValue" [precision]="byAmount() ? 2 : 3" inputId="pos-qty" (enter)="applyQty()" />
+          @if (byAmount()) {
+            <p class="muted">{{ 'pos.byAmountHint' | transloco: { price: money(l.price), uom: l.uom } }}</p>
+          }
+          <p class="muted small">{{ 'pos.unitFixed' | transloco: { uom: l.uom } }}</p>
+          <button type="button" class="pos-btn primary" (click)="applyQty()">{{ 'pos.apply' | transloco }}</button>
+        </div>
+      </pos-modal>
+    }
+  }
+  @case ('hold') {
+    <pos-modal [heading]="'pos.hold.title' | transloco" (closed)="closeModal()">
+      <div class="stack">
+        <label class="pos-field">
+          <span>{{ 'pos.hold.label' | transloco }}</span>
+          <input class="pos-input" type="text" [value]="holdLabel()" (input)="holdLabel.set($any($event.target).value)" (keydown.enter)="hold()" />
+        </label>
+        <erp-problem-note [problem]="problem()" />
+        <button type="button" class="pos-btn primary" [disabled]="busy() || !holdLabel().trim()" (click)="hold()">{{ 'pos.hold.button' | transloco }}</button>
+      </div>
+    </pos-modal>
+  }
+  @case ('held') {
+    <pos-modal [heading]="'pos.held.title' | transloco" (closed)="closeModal()">
+      <erp-problem-note [problem]="problem()" />
+      <pos-held [carts]="held()" [busy]="busy()" (recall)="recall($event)" (discard)="discardHeld($event)" />
+    </pos-modal>
+  }
+  @case ('receipts') {
+    <pos-modal [heading]="'pos.receipts.title' | transloco" width="720px" (closed)="closeModal()">
+      <pos-receipts [receipts]="receipts()" [busy]="busy()" [canVoid]="canVoid()" [problem]="problem()" (reprint)="print($event, true)" (voidReceipt)="voidReceipt($event)" />
+    </pos-modal>
+  }
+  @case ('return') {
+    <pos-modal [heading]="'pos.return.title' | transloco" width="720px" (closed)="closeModal()">
+      @if (sync.online()) {
+        <pos-return
+          [receipt]="returnReceipt()"
+          [shiftId]="reg.shift()!.id"
+          [busy]="busy()"
+          [canReturn]="canReturn()"
+          [problem]="problem()"
+          (find)="findReceipt($event)"
+          (send)="sendReturn($event)"
+        />
+      } @else {
+        <p class="note note-info">{{ 'pos.return.offline' | transloco }}</p>
+      }
+    </pos-modal>
+  }
+  @case ('cash') {
+    <pos-modal [heading]="'pos.cash.title' | transloco" (closed)="closeModal()">
+      @if (sync.online()) {
+        <pos-cash [busy]="busy()" [canMove]="canCash()" [problem]="problem()" (move)="moveCash($event)" (drawer)="openDrawer($event)" />
+      } @else {
+        <p class="note note-info">{{ 'pos.cash.offline' | transloco }}</p>
+      }
+    </pos-modal>
+  }
+  @case ('report') {
+    @if (report(); as r) {
+      <pos-modal [heading]="(r.kind === 'x' ? 'pos.report.xTitle' : 'pos.report.zTitle') | transloco" (closed)="closeModal()">
+        <pos-shift-report [report]="r.data" />
+      </pos-modal>
+    }
+  }
+  @case ('close') {
+    <pos-modal [heading]="'pos.closeShift.title' | transloco" (closed)="closeModal()">
+      <pos-close-shift [busy]="busy()" [waiting]="sync.waiting()" [problem]="problem()" (close)="closeShift($event)" />
+    </pos-modal>
+  }
+  @case ('sync') {
+    <pos-modal [heading]="'pos.sync.title' | transloco" width="720px" (closed)="closeModal()">
+      <pos-sync-panel
+        [online]="sync.online()"
+        [outbox]="outbox()"
+        [results]="sync.results()"
+        [syncing]="sync.syncing()"
+        [problem]="sync.problem()"
+        (syncNow)="syncNow($event)"
+      />
+    </pos-modal>
+  }
+}
+
+<erp-supervisor-pin />

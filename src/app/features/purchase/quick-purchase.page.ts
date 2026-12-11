@@ -1,7 +1,9 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal, viewChild } from '@angular/core';
+import { TranslocoPipe, provideTranslocoScope } from '@jsverse/transloco';
 import { ContextStore } from '../../core/context/context.store';
 import { ProblemDetails, fieldErrors, toProblem } from '../../core/errors/problem';
 import { newIdempotencyKey } from '../../core/http/interceptors';
+import { translator } from '../../core/i18n/translator';
 import { ToastService } from '../../core/notify/toast.service';
 import { ShortcutService } from '../../core/shortcuts/shortcut.service';
 import {
@@ -106,7 +108,9 @@ export function quickPurchaseBody(f: QuickPurchaseForm): QuickPurchaseRequest {
 @Component({
   selector: 'erp-quick-purchase-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  providers: [provideTranslocoScope('purchase')],
   imports: [
+    TranslocoPipe,
     MoneyPipe,
     AutocompleteComponent,
     ButtonComponent,
@@ -121,9 +125,9 @@ export function quickPurchaseBody(f: QuickPurchaseForm): QuickPurchaseRequest {
     SkeletonComponent,
   ],
   template: `
-    <erp-page-header title="Quick Purchase" subtitle="Stock comes in and the vendor bill is recorded in one step">
-      <button erp-button type="button" (click)="reset()">New <kbd>Alt N</kbd></button>
-      <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">Save <kbd>Ctrl S</kbd></button>
+    <erp-page-header [title]="'purchase.quick.title' | transloco" [subtitle]="'purchase.quick.subtitle' | transloco">
+      <button erp-button type="button" (click)="reset()">{{ 'purchase.quick.new' | transloco }} <kbd>Alt N</kbd></button>
+      <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">{{ 'purchase.quick.save' | transloco }} <kbd>Ctrl S</kbd></button>
     </erp-page-header>
 
     @if (mastersError(); as err) {
@@ -146,65 +150,74 @@ export function quickPurchaseBody(f: QuickPurchaseForm): QuickPurchaseRequest {
           }
           <erp-card>
             <div class="doc-head">
-              <erp-form-field label="Vendor" [required]="true" [error]="errors()['vendor_id']">
-                <erp-autocomplete #vendorBox [search]="lookups.searchVendors" [display]="partyLabel" [detail]="partyDetail" [(selected)]="vendor" [invalid]="!!errors()['vendor_id']" placeholder="Type a vendor name" ariaLabel="Vendor" />
+              <erp-form-field [label]="'purchase.quick.vendor' | transloco" [required]="true" [error]="errors()['vendor_id']">
+                <erp-autocomplete
+                  #vendorBox
+                  [search]="lookups.searchVendors"
+                  [display]="partyLabel"
+                  [detail]="partyDetail"
+                  [(selected)]="vendor"
+                  [invalid]="!!errors()['vendor_id']"
+                  [placeholder]="'purchase.quick.vendorPlaceholder' | transloco"
+                  [ariaLabel]="'purchase.quick.vendor' | transloco"
+                />
               </erp-form-field>
-              <erp-form-field label="Date" [required]="true" [error]="errors()['doc_date']">
-                <erp-input type="date" [(value)]="docDate" ariaLabel="Date" />
+              <erp-form-field [label]="'purchase.quick.date' | transloco" [required]="true" [error]="errors()['doc_date']">
+                <erp-input type="date" [(value)]="docDate" [ariaLabel]="'purchase.quick.date' | transloco" />
               </erp-form-field>
-              <erp-form-field label="Receive into" [required]="true" [error]="errors()['warehouse_id']">
-                <erp-select [options]="warehouseOptions()" [(value)]="warehouseId" ariaLabel="Warehouse" />
+              <erp-form-field [label]="'purchase.quick.receiveInto' | transloco" [required]="true" [error]="errors()['warehouse_id']">
+                <erp-select [options]="warehouseOptions()" [(value)]="warehouseId" [ariaLabel]="'purchase.quick.warehouse' | transloco" />
               </erp-form-field>
-              <erp-form-field label="Vendor bill no." hint="The number printed on the vendor's bill.">
-                <erp-input [(value)]="vendorRef" ariaLabel="Vendor bill number" />
+              <erp-form-field [label]="'purchase.quick.vendorRef' | transloco" [hint]="'purchase.quick.vendorRefHint' | transloco">
+                <erp-input [(value)]="vendorRef" [ariaLabel]="'purchase.quick.vendorRefAria' | transloco" />
               </erp-form-field>
             </div>
           </erp-card>
 
-          <erp-card title="Items" [flush]="true">
-            <erp-line-grid #grid [columns]="columns" [rows]="rows()" (rowsChange)="setRows($event)" [newRow]="newRow" (lookupPicked)="onItemPicked($event)" />
+          <erp-card [title]="'purchase.quick.items' | transloco" [flush]="true">
+            <erp-line-grid #grid [columns]="columns()" [rows]="rows()" (rowsChange)="setRows($event)" [newRow]="newRow" (lookupPicked)="onItemPicked($event)" />
             @if (errors()['lines']; as msg) {
               <p class="line-error" role="alert">{{ msg }}</p>
             }
           </erp-card>
         </div>
 
-        <erp-card title="Total">
+        <erp-card [title]="'purchase.quick.total' | transloco">
           <div class="doc-stack">
-            <erp-form-field label="Freight and other charges" hint="Added to the cost of the items, by value.">
-              <erp-decimal-input [(value)]="charges" [precision]="2" ariaLabel="Freight and other charges" />
+            <erp-form-field [label]="'purchase.quick.charges' | transloco" [hint]="'purchase.quick.chargesHint' | transloco">
+              <erp-decimal-input [(value)]="charges" [precision]="2" [ariaLabel]="'purchase.quick.charges' | transloco" />
             </erp-form-field>
             <dl class="totals">
-              <dt>Items</dt>
+              <dt>{{ 'purchase.quick.items' | transloco }}</dt>
               <dd>{{ totals().subtotal | money }}</dd>
-              <dt>Charges</dt>
+              <dt>{{ 'purchase.quick.chargesShort' | transloco }}</dt>
               <dd>{{ totals().charges | money }}</dd>
-              <dt class="grand">Bill total</dt>
+              <dt class="grand">{{ 'purchase.quick.billTotal' | transloco }}</dt>
               <dd class="grand">{{ totals().total | money: 2 : currency() }}</dd>
             </dl>
-            <erp-form-field label="Paid now" hint="Leave 0 to buy on credit." [error]="errors()['payment.amount']">
-              <erp-decimal-input [(value)]="paidNow" [precision]="2" [invalid]="!!errors()['payment.amount']" ariaLabel="Paid now" />
+            <erp-form-field [label]="'purchase.quick.paidNow' | transloco" [hint]="'purchase.quick.paidNowHint' | transloco" [error]="errors()['payment.amount']">
+              <erp-decimal-input [(value)]="paidNow" [precision]="2" [invalid]="!!errors()['payment.amount']" [ariaLabel]="'purchase.quick.paidNow' | transloco" />
             </erp-form-field>
             @if (hasPayment()) {
-              <erp-form-field label="Paid by" [required]="true" [error]="errors()['payment.method']">
-                <erp-select [options]="methods" [(value)]="method" [invalid]="!!errors()['payment.method']" ariaLabel="Paid by" />
+              <erp-form-field [label]="'purchase.quick.paidBy' | transloco" [required]="true" [error]="errors()['payment.method']">
+                <erp-select [options]="methods()" [(value)]="method" [invalid]="!!errors()['payment.method']" [ariaLabel]="'purchase.quick.paidBy' | transloco" />
               </erp-form-field>
               @if (method() !== 'cash') {
-                <erp-form-field label="Payment reference" hint="Cheque or transfer number.">
-                  <erp-input [(value)]="payRef" ariaLabel="Payment reference" />
+                <erp-form-field [label]="'purchase.quick.payRef' | transloco" [hint]="'purchase.quick.payRefHint' | transloco">
+                  <erp-input [(value)]="payRef" [ariaLabel]="'purchase.quick.payRef' | transloco" />
                 </erp-form-field>
               }
             }
             <dl class="totals">
-              <dt>You will owe the vendor</dt>
+              <dt>{{ 'purchase.quick.youOwe' | transloco }}</dt>
               <dd class="grand">{{ totals().payable | money }}</dd>
             </dl>
             @if (owes()) {
-              <erp-form-field label="Pay by" [error]="errors()['due_date']">
-                <erp-input type="date" [(value)]="dueDate" ariaLabel="Due date" />
+              <erp-form-field [label]="'purchase.quick.payBy' | transloco" [error]="errors()['due_date']">
+                <erp-input type="date" [(value)]="dueDate" [ariaLabel]="'purchase.quick.dueDate' | transloco" />
               </erp-form-field>
             }
-            <button erp-button variant="primary" size="lg" type="button" [loading]="saving()" (click)="save()">Save purchase</button>
+            <button erp-button variant="primary" size="lg" type="button" [loading]="saving()" (click)="save()">{{ 'purchase.quick.savePurchase' | transloco }}</button>
           </div>
         </erp-card>
       </div>
@@ -224,6 +237,7 @@ export class QuickPurchasePage {
   protected readonly lookups = inject(LookupApi);
   private readonly ctx = inject(ContextStore);
   private readonly toast = inject(ToastService);
+  private readonly t = translator('purchase');
 
   protected readonly partyLabel = partyLabel;
   protected readonly partyDetail = partyDetail;
@@ -243,7 +257,10 @@ export class QuickPurchasePage {
   protected readonly paidNow = signal('');
   protected readonly method = signal<PaymentMethod | null>('cash');
   protected readonly payRef = signal('');
-  protected readonly methods = PAYMENT_METHODS;
+  protected readonly methods = computed(() => {
+    const t = this.t();
+    return PAYMENT_METHODS.map((m) => ({ value: m.value, label: t(`common.method.${m.value}`) }));
+  });
   protected readonly dueDate = signal('');
 
   protected readonly saving = signal(false);
@@ -268,13 +285,16 @@ export class QuickPurchasePage {
   protected readonly hasPayment = computed(() => dec(this.paidNow()).gt(0));
   protected readonly owes = computed(() => dec(this.totals().payable).gt(0));
 
-  protected readonly columns: LineColumn<ItemLine>[] = [
-    { key: 'item', header: 'Item', type: 'lookup', search: this.lookups.searchItems, display: itemLabel, detail: itemDetail, placeholder: 'Type name, code or scan', error: (_, i) => this.errors()[`lines[${i}].item_id`] },
-    { key: 'uom_id', header: 'Unit', type: 'select', width: '110px', options: (r) => uomOptions(r.item) },
-    { key: 'qty', header: 'Qty', type: 'decimal', width: '120px', precision: linePrecision, error: (_, i) => this.errors()[`lines[${i}].entered_qty`] },
-    { key: 'price', header: 'Cost', type: 'decimal', width: '130px', precision: 4, error: (_, i) => this.errors()[`lines[${i}].unit_price`] },
-    { key: 'amount', header: 'Amount', type: 'readonly', width: '130px', numeric: true, format: (r) => (r.amount ? formatMoney(r.amount) : '') },
-  ];
+  protected readonly columns = computed<LineColumn<ItemLine>[]>(() => {
+    const t = this.t();
+    return [
+      { key: 'item', header: t('purchase.quick.col.item'), type: 'lookup', search: this.lookups.searchItems, display: itemLabel, detail: itemDetail, placeholder: t('purchase.quick.col.itemPlaceholder'), error: (_, i) => this.errors()[`lines[${i}].item_id`] },
+      { key: 'uom_id', header: t('purchase.quick.col.unit'), type: 'select', width: '110px', options: (r) => uomOptions(r.item) },
+      { key: 'qty', header: t('purchase.quick.col.qty'), type: 'decimal', width: '120px', precision: linePrecision, error: (_, i) => this.errors()[`lines[${i}].entered_qty`] },
+      { key: 'price', header: t('purchase.quick.col.cost'), type: 'decimal', width: '130px', precision: 4, error: (_, i) => this.errors()[`lines[${i}].unit_price`] },
+      { key: 'amount', header: t('purchase.quick.col.amount'), type: 'readonly', width: '130px', numeric: true, format: (r) => (r.amount ? formatMoney(r.amount) : '') },
+    ];
+  });
 
   constructor() {
     inject(ShortcutService).registerFor(inject(DestroyRef), [
@@ -316,20 +336,21 @@ export class QuickPurchasePage {
   }
 
   private validate(): Record<string, string> {
+    const tr = this.t();
     const errors: Record<string, string> = {};
-    if (!this.vendor()) errors['vendor_id'] = 'Choose the vendor.';
-    if (!this.docDate()) errors['doc_date'] = 'Enter the date.';
-    if (!this.warehouseId()) errors['warehouse_id'] = 'Choose where the stock goes.';
+    if (!this.vendor()) errors['vendor_id'] = tr('purchase.quick.err.vendor');
+    if (!this.docDate()) errors['doc_date'] = tr('purchase.quick.err.date');
+    if (!this.warehouseId()) errors['warehouse_id'] = tr('purchase.quick.err.warehouse');
     const lines = this.rows().filter((l) => l.item);
-    if (!lines.length) errors['lines'] = 'Add at least one item.';
+    if (!lines.length) errors['lines'] = tr('purchase.quick.err.noItems');
     this.rows().forEach((l, i) => {
       if (!l.item) return;
-      if (l.qty === '' || dec(l.qty).lte(0)) errors[`lines[${i}].entered_qty`] = 'Enter a quantity.';
-      if (l.price === '') errors[`lines[${i}].unit_price`] = 'Enter the cost.';
+      if (l.qty === '' || dec(l.qty).lte(0)) errors[`lines[${i}].entered_qty`] = tr('purchase.quick.err.qty');
+      if (l.price === '') errors[`lines[${i}].unit_price`] = tr('purchase.quick.err.cost');
     });
     const t = this.totals();
-    if (dec(t.paid).gt(dec(t.total))) errors['payment.amount'] = 'Paid now is more than the bill total.';
-    if (this.hasPayment() && !this.method()) errors['payment.method'] = 'Choose how the vendor was paid.';
+    if (dec(t.paid).gt(dec(t.total))) errors['payment.amount'] = tr('purchase.quick.err.overpaid');
+    if (this.hasPayment() && !this.method()) errors['payment.method'] = tr('purchase.quick.err.method');
     return errors;
   }
 
@@ -339,7 +360,7 @@ export class QuickPurchasePage {
     this.errors.set(errors);
     this.saveError.set(null);
     if (Object.keys(errors).length) {
-      this.toast.warning('Cannot save yet', Object.values(errors)[0]);
+      this.toast.warning(this.t()('purchase.quick.cannotSave'), Object.values(errors)[0]);
       return;
     }
     const body = quickPurchaseBody({
@@ -357,7 +378,13 @@ export class QuickPurchasePage {
     this.saving.set(true);
     this.api.quickPurchase(body, this.idempotencyKey).subscribe({
       next: (res) => {
-        this.toast.success(`Purchase ${res.doc_no} saved`, dec(res.open_amount).gt(0) ? `${formatMoney(res.open_amount)} on credit. Vendor balance ${formatMoney(res.vendor_balance)}.` : 'Paid in full.');
+        const tr = this.t();
+        this.toast.success(
+          tr('purchase.quick.saved', { no: res.doc_no }),
+          dec(res.open_amount).gt(0)
+            ? tr('purchase.quick.savedCredit', { open: formatMoney(res.open_amount), balance: formatMoney(res.vendor_balance) })
+            : tr('purchase.quick.savedPaid'),
+        );
         this.reset();
       },
       error: (e: unknown) => {

@@ -12,6 +12,7 @@ import { providePrimeNG } from 'primeng/config';
 
 import { routes } from './app.routes';
 import { GlobalErrorHandler } from './core/errors/global-error-handler';
+import { provideI18n } from './core/i18n/i18n';
 import {
   authInterceptor,
   contextInterceptor,
@@ -39,5 +40,6 @@ export const appConfig: ApplicationConfig = {
       },
     }),
     { provide: ErrorHandler, useClass: GlobalErrorHandler },
+    ...provideI18n(),
   ],
 };

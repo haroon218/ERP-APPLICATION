@@ -1,0 +1,291 @@
+import { DecimalLike, dec, mul, sum, toFixed, toMoneyString, toQtyString } from '../shared/util/decimal';
+import { LookupResult, SaleInput, SaleLineInput, TenderInput, TenderMethod } from './pos.api';
+
+/**
+ * Register logic with no Angular in it: cart lines, totals, tenders, change and the sale body.
+ * Money and quantities stay decimal strings; all maths goes through big.js.
+ */
+
+export interface CartLine {
+  key: number;
+  item_id: string;
+  code: string;
+  name: string;
+  barcode: string;
+  uom_id: string;
+  uom: string;
+  factor: string;
+  base_uom: string;
+  /** Price of one `uom`. */
+  price: string;
+  min_price: string;
+  /** Available in the register's warehouse when scanned (base unit, advisory). */
+  stock: string;
+  /** Quantity in `uom`. */
+  qty: string;
+  /** Money off this line. */
+  discount: string;
+  /** Sell by amount: the money asked for. The server works out the quantity. */
+  amount?: string;
+}
+
+export interface CartCustomer {
+  id: string;
+  code: string;
+  name: string;
+  phone?: string | null;
+  credit_limit?: string | null;
+}
+
+/** What a held cart saves (server `cart` json, or IndexedDB when offline). */
+export interface HeldCartBody {
+  lines: CartLine[];
+  customer: CartCustomer | null;
+}
+
+export interface TenderLine {
+  method: TenderMethod;
+  amount: string;
+  reference?: string;
+}
+
+/** Tenders the pay screen offers, with the F-key that fills each with what is left. */
+export const TENDERS: { method: TenderMethod; key: string }[] = [
+  { method: 'cash', key: 'F1' },
+  { method: 'card', key: 'F2' },
+  { method: 'bank', key: 'F3' },
+  { method: 'wallet', key: 'F4' },
+];
+
+/** Notes and coins counted at close (Pakistani rupee). */
+export const DENOMINATIONS = ['5000', '1000', '500', '100', '50', '20', '10', '5', '2', '1'];
+
+let nextKey = 1;
+
+/** "3.500000" → "3.5". */
+export function trimZeros(v: string): string {
+  return v.includes('.') ? v.replace(/0+$/, '').replace(/\.$/, '') : v;
+}
+
+export function lineFromLookup(r: LookupResult, qty: string = '1'): CartLine {
+  return {
+    key: nextKey++,
+    item_id: r.item_id,
+    code: r.code,
+    name: r.name,
+    barcode: r.barcode,
+    uom_id: r.uom_id,
+    uom: r.uom,
+    factor: r.factor,
+    base_uom: r.base_uom,
+    price: r.price,
+    min_price: r.min_price,
+    stock: r.stock,
+    qty,
+    discount: '0',
+  };
+}
+
+/** Gives lines brought back from a held cart fresh keys for this screen. */
+export function rekey(lines: CartLine[]): CartLine[] {
+  return lines.map((l) => ({ ...l, key: nextKey++ }));
+}
+
+/** Adds a scanned item: the same item in the same unit gets more quantity, otherwise a new line. */
+export function addToCart(lines: CartLine[], r: LookupResult, qty: string = '1'): { lines: CartLine[]; key: number } {
+  const same = lines.find((l) => l.item_id === r.item_id && l.uom_id === r.uom_id && !l.amount);
+  if (same) {
+    const next = lines.map((l) => (l === same ? { ...l, qty: trimZeros(toFixed(dec(l.qty).plus(dec(qty)), 6)) } : l));
+    return { lines: next, key: same.key };
+  }
+  const line = lineFromLookup(r, qty);
+  return { lines: [...lines, line], key: line.key };
+}
+
+/** Line value before its discount. */
+export function lineGross(l: CartLine): string {
+  return l.amount ? toFixed(l.amount, 2) : toFixed(mul(l.qty, l.price), 2);
+}
+
+/** What the customer pays for the line. */
+export function lineTotal(l: CartLine): string {
+  return l.amount ? toFixed(l.amount, 2) : toFixed(dec(lineGross(l)).minus(dec(l.discount)), 2);
+}
+
+/** Quantity a sell-by-amount line works out to (shown only; the server is the authority). */
+export function amountQty(amount: DecimalLike, price: DecimalLike): string {
+  const p = dec(price);
+  return p.gt(0) ? trimZeros(toFixed(dec(amount).div(p), 3)) : '0';
+}
+
+/** Quantity shown on the line. */
+export function lineQty(l: CartLine): string {
+  return l.amount ? amountQty(l.amount, l.price) : trimZeros(toFixed(l.qty, 6));
+}
+
+export interface CartTotals {
+  items: number;
+  subtotal: string;
+  discount: string;
+  total: string;
+}
+
+export function cartTotals(lines: CartLine[]): CartTotals {
+  const subtotal = sum(lines.map(lineGross));
+  const discount = sum(lines.map((l) => (l.amount ? '0' : l.discount)));
+  return { items: lines.length, subtotal: toFixed(subtotal, 2), discount: toFixed(discount, 2), total: toFixed(subtotal.minus(discount), 2) };
+}
+
+export function setLine(lines: CartLine[], key: number, patch: Partial<CartLine>): CartLine[] {
+  return lines.map((l) => (l.key === key ? { ...l, ...patch } : l));
+}
+
+/** + and − on a line: never below one unit (Delete removes the line). */
+export function bumpQty(lines: CartLine[], key: number, delta: 1 | -1): CartLine[] {
+  return lines.map((l) => {
+    if (l.key !== key || l.amount) return l;
+    const next = dec(l.qty).plus(delta);
+    return { ...l, qty: trimZeros(toFixed(next.lt(1) ? dec(1) : next, 6)) };
+  });
+}
+
+/** Discount as a percentage of the line value. */
+export function discountPct(l: CartLine, discount: DecimalLike = l.discount): string {
+  const gross = dec(lineGross(l));
+  return gross.gt(0) ? toFixed(dec(discount).times(100).div(gross), 2) : '0.00';
+}
+
+/**
+ * Whether the cashier may give this discount without a supervisor: within the register's line
+ * limit (no limit set = allowed) and never more than the line is worth.
+ */
+export function discountWithinLimit(l: CartLine, discount: DecimalLike, maxPct: string | null): boolean {
+  if (dec(discount).gt(dec(lineGross(l)))) return false;
+  if (maxPct === null || maxPct === undefined || maxPct === '') return true;
+  return dec(discountPct(l, discount)).lte(dec(maxPct));
+}
+
+export interface PayState {
+  total: string;
+  /** Card, bank and wallet. */
+  nonCash: string;
+  cash: string;
+  /** What the sale takes: non-cash plus the cash that is kept. */
+  paid: string;
+  /** Left on the customer's account. */
+  onCredit: string;
+  change: string;
+  /** Non-cash tenders may not be more than the bill. */
+  overpaid: boolean;
+}
+
+export function payState(total: DecimalLike, tenders: TenderLine[]): PayState {
+  const t = dec(total);
+  const nonCash = sum(tenders.filter((x) => x.method !== 'cash').map((x) => x.amount || '0'));
+  const cash = sum(tenders.filter((x) => x.method === 'cash').map((x) => x.amount || '0'));
+  const dueInCash = t.minus(nonCash).gt(0) ? t.minus(nonCash) : dec(0);
+  const change = cash.minus(dueInCash).gt(0) ? cash.minus(dueInCash) : dec(0);
+  const kept = cash.minus(change);
+  const paid = nonCash.plus(kept);
+  const left = t.minus(paid);
+  return {
+    total: toFixed(t, 2),
+    nonCash: toFixed(nonCash, 2),
+    cash: toFixed(cash, 2),
+    paid: toFixed(paid, 2),
+    onCredit: toFixed(left.gt(0) ? left : 0, 2),
+    change: toFixed(change, 2),
+    overpaid: nonCash.gt(t),
+  };
+}
+
+/** Fills one tender with what is still due (F-keys on the pay screen). */
+export function fillTender(tenders: TenderLine[], method: TenderMethod, total: DecimalLike): TenderLine[] {
+  const others = tenders.filter((x) => x.method !== method);
+  const left = dec(total).minus(sum(others.map((x) => x.amount || '0')));
+  const amount = left.gt(0) ? toFixed(left, 2) : '0.00';
+  return [...others, { method, amount }];
+}
+
+/** Round-up amounts a customer is likely to hand over. */
+export function quickCash(total: DecimalLike): string[] {
+  const t = dec(total);
+  if (t.lte(0)) return [];
+  const out = new Set<string>();
+  for (const step of [100, 500, 1000, 5000]) {
+    const up = t.div(step).round(0, 3).times(step); // round up
+    if (up.gte(t)) out.add(toFixed(up, 0));
+  }
+  return [...out].slice(0, 4);
+}
+
+/** The receipt as the API takes it: lines, tenders with an amount, and the device's receipt id. */
+export function saleBody(o: {
+  shiftId: string;
+  lines: CartLine[];
+  tenders: TenderLine[];
+  customer: CartCustomer | null;
+  clientUuid: string;
+  offlineAt?: string;
+  date?: string;
+}): SaleInput {
+  const lines: SaleLineInput[] = o.lines.map((l) =>
+    l.amount
+      ? { item_id: l.item_id, uom_id: l.uom_id, unit_price: toMoneyString(l.price), amount: toMoneyString(l.amount) }
+      : {
+          item_id: l.item_id,
+          uom_id: l.uom_id,
+          qty: toQtyString(l.qty),
+          unit_price: toMoneyString(l.price),
+          discount: dec(l.discount).gt(0) ? toMoneyString(l.discount) : undefined,
+        },
+  );
+  const tenders: TenderInput[] = o.tenders
+    .filter((t) => t.amount !== '' && dec(t.amount).gt(0))
+    .map((t) => ({ method: t.method, amount: toMoneyString(t.amount), reference: t.reference?.trim() || undefined }));
+  return {
+    shift_id: o.shiftId,
+    customer_id: o.customer?.id || undefined,
+    date: o.date || undefined,
+    lines,
+    tenders,
+    client_uuid: o.clientUuid,
+    offline_at: o.offlineAt,
+  };
+}
+
+/** "3*8964000123" sells 3; a plain code sells 1. */
+export function parseScan(raw: string): { qty: string; code: string } {
+  const text = raw.trim();
+  const m = /^(\d+(?:\.\d+)?)\s*\*\s*(.+)$/.exec(text);
+  if (m && dec(m[1]).gt(0)) return { qty: trimZeros(m[1]), code: m[2].trim() };
+  return { qty: '1', code: text };
+}
+
+/** Cash counted at close. */
+export function countedTotal(rows: { value: string; count: number | string }[]): string {
+  return toFixed(sum(rows.map((r) => mul(r.value, Number(r.count) || 0))), 2);
+}
+
+/**
+ * Number the register gives a receipt rung up offline, unique without a round trip
+ * (docs/10 §8.1): POS-<register>-<shift>-<sequence>. The server gives the final number on sync.
+ */
+export function offlineReceiptNo(terminalCode: string, shiftNo: number, seq: number): string {
+  return `POS-${terminalCode}-${shiftNo}-${String(seq).padStart(4, '0')}`;
+}
+
+/** Time-ordered UUID (version 7): the receipt id the register generates. */
+export function uuidv7(now: number = Date.now()): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  let ts = now;
+  for (let i = 5; i >= 0; i--) {
+    bytes[i] = ts % 256;
+    ts = Math.floor(ts / 256);
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x70;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}

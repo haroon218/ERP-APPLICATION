@@ -86,4 +86,11 @@ export class ContextStore {
       complete: () => (this.loadingFor = null),
     });
   }
+
+  /** Loads the branches again, e.g. after one was added, renamed or closed in Settings. */
+  reloadBranches(): void {
+    this.loaded.set(null);
+    this.loadingFor = null;
+    this.loadBranches();
+  }
 }

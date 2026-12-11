@@ -7,6 +7,7 @@ import { provideRouter } from '@angular/router';
 import Aura from '@primeuix/themes/aura';
 import { providePrimeNG } from 'primeng/config';
 import { AuthStore } from '../core/auth/auth.store';
+import { provideI18nTesting } from '../core/i18n/i18n.testing';
 import { AssemblyPage } from './assembly/assembly.page';
 import { BreakBulkPage } from './assembly/break-bulk.page';
 import { LoginPage } from './auth/login.page';
@@ -49,6 +50,7 @@ describe('screens render', () => {
         provideHttpClientTesting(),
         provideNoopAnimations(),
         providePrimeNG({ theme: { preset: Aura } }),
+        provideI18nTesting(),
       ],
     });
     ctrl = TestBed.inject(HttpTestingController);

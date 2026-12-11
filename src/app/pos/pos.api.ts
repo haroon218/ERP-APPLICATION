@@ -1,0 +1,443 @@
+import { Injectable, inject } from '@angular/core';
+import { Observable, map } from 'rxjs';
+import { ApiClient } from '../core/http/api-client';
+
+/**
+ * POS API (backend/internal/modules/pos/http.go, mounted at /api/v1/pos). Money and quantities are
+ * decimal strings. Business dates in bodies are YYYY-MM-DD.
+ */
+
+/** pos.Terminal */
+export interface Terminal {
+  id: string;
+  company_id: string;
+  branch_id: string | null;
+  warehouse_id: string;
+  code: string;
+  name: string;
+  /** Register printer settings as saved; `paper` ("thermal58" | "thermal80") is read when present. */
+  printer: { paper?: string } | null;
+  max_line_discount_pct: string | null;
+  variance_threshold: string;
+  is_active: boolean;
+  open_shift_id: string | null;
+  version: number;
+}
+
+/** GET /pos/lookup: one item by barcode or item code, priced for one unit of `uom`. */
+export interface LookupResult {
+  item_id: string;
+  code: string;
+  name: string;
+  item_type: string;
+  status: string;
+  barcode: string;
+  uom_id: string;
+  uom: string;
+  /** Base units in one `uom`. */
+  factor: string;
+  base_uom: string;
+  /** Price of one `uom`. */
+  price: string;
+  /** 0 when the caller may not see it. */
+  min_price: string;
+  /** Available in the terminal's warehouse, base unit. */
+  stock: string;
+}
+
+/** pos.Shift */
+export interface Shift {
+  id: string;
+  company_id: string;
+  terminal_id: string;
+  shift_no: number;
+  status: 'open' | 'closed' | string;
+  business_date: string;
+  opening_float: string;
+  opened_at: string;
+  opened_by: string | null;
+  closed_at: string | null;
+  closed_by: string | null;
+  expected_cash: string | null;
+  counted_cash: string | null;
+  variance: string | null;
+  version: number;
+}
+
+export interface OpenShiftRequest {
+  terminal_id: string;
+  opening_float: string;
+  business_date?: string;
+  notes?: string;
+}
+
+export interface Denomination {
+  value: string;
+  count: number;
+}
+
+export interface TenderTotal {
+  method: string;
+  count: number;
+  amount: string;
+}
+
+export interface CategoryTotal {
+  category_id: string;
+  name: string;
+  receipts: number;
+  qty: string;
+  sales: string;
+}
+
+/** X (open shift snapshot) or Z (at close) report: pos.Report. */
+export interface ShiftReport {
+  kind: 'x' | 'z';
+  shift_id: string;
+  shift_no: number;
+  terminal_id: string;
+  terminal_code: string;
+  status: string;
+  business_date: string;
+  opened_at: string;
+  closed_at?: string;
+  generated_at: string;
+  receipts: number;
+  first_receipt: string;
+  last_receipt: string;
+  gross_sales: string;
+  discounts: string;
+  rounding: string;
+  tax: string;
+  net_sales: string;
+  credit_sales: string;
+  voids: number;
+  void_total: string;
+  returns: number;
+  returns_total: string;
+  cash_refunds: string;
+  other_refunds: string;
+  tenders: TenderTotal[] | null;
+  categories: CategoryTotal[] | null;
+  opening_float: string;
+  cash_sales: string;
+  cash_in: string;
+  cash_out: string;
+  drops: string;
+  expected_cash: string;
+  counted_cash?: string;
+  variance?: string;
+  held_carts: number;
+}
+
+export interface CloseResult {
+  shift: Shift;
+  z_report: ShiftReport;
+}
+
+export type CashKind = 'in' | 'out' | 'drop';
+
+export interface CashMovementRequest {
+  kind: CashKind;
+  amount: string;
+  reason?: string;
+  account_code?: string;
+}
+
+export interface CashMovement {
+  id: string;
+  shift_id: string;
+  kind: CashKind;
+  amount: string;
+  reason: string;
+  drawer_cash: string;
+}
+
+export type TenderMethod = 'cash' | 'card' | 'bank' | 'wallet' | 'cheque';
+
+export interface SaleLineInput {
+  item_id: string;
+  qty?: string;
+  uom_id?: string;
+  unit_price?: string;
+  /** Sell by amount: the money asked for; the server works out the quantity. */
+  amount?: string;
+  discount?: string;
+}
+
+export interface TenderInput {
+  method: TenderMethod;
+  amount: string;
+  reference?: string;
+}
+
+/** POST /pos/sales body, and one receipt of POST /pos/sync. */
+export interface SaleInput {
+  shift_id: string;
+  customer_id?: string;
+  date?: string;
+  due_date?: string;
+  lines: SaleLineInput[];
+  tenders: TenderInput[];
+  override_credit?: boolean;
+  notes?: string;
+  /** Device id of the receipt: the invoice's idempotency key. */
+  client_uuid: string;
+  /** When the receipt was rung up offline (RFC 3339). */
+  offline_at?: string;
+  /**
+   * Supervisor approvals by action (pos.discount.override, sales.price.override,
+   * sales.price.below_min), each a token from POST /auth/overrides bound to client_uuid.
+   */
+  overrides?: Record<string, string>;
+}
+
+/** pos.SaleResult: the posted receipt. Cost and profit are 0 without sales.profit.view. */
+export interface SaleResult {
+  id: string;
+  doc_no: string;
+  kind: string;
+  doc_date: string;
+  customer_id: string;
+  subtotal: string;
+  discount_total: string;
+  rounding: string;
+  total: string;
+  paid_amount: string;
+  credit_amount: string;
+  party_balance: string;
+  warnings: string[] | null;
+  lines: { id: string; item_id: string; qty: string; unit_price: string; line_total: string }[] | null;
+  shift_id: string;
+  terminal_id: string;
+  cash_received: string;
+  change_due: string;
+  status: string;
+  replayed?: boolean;
+}
+
+export interface SyncError {
+  code: string;
+  detail: string;
+}
+
+/** A rule an offline receipt broke at the counter; it posted anyway and waits for a supervisor's review. */
+export interface SyncConflict {
+  id: string;
+  /** PRICE_CHANGED, ITEM_BLOCKED, NEGATIVE_STOCK, CREDIT_LIMIT, DISCOUNT_LIMIT, PERIOD_CLOSED, SHIFT_CLOSED */
+  code: string;
+  line_no?: number;
+  item_id?: string;
+  details: Record<string, unknown> | null;
+}
+
+/**
+ * One receipt of a sync batch (docs/10 §8.2): accepted, accepted_with_conflict (posted, conflicts
+ * queued for review), duplicate (already posted), held (kept on the server until stock is there or a
+ * supervisor posts it) or failed (kept on the server with the error).
+ */
+export type SyncStatus = 'accepted' | 'accepted_with_conflict' | 'duplicate' | 'held' | 'failed';
+
+export interface SyncItemResult {
+  seq: number;
+  client_uuid: string;
+  status: SyncStatus | string;
+  invoice_id?: string;
+  doc_no?: string;
+  total: string;
+  change_due: string;
+  warnings?: string[];
+  conflicts?: SyncConflict[];
+  error?: SyncError;
+}
+
+export interface SyncResult {
+  batch_id: string;
+  /** Includes the receipts accepted with conflicts. */
+  accepted: number;
+  with_conflicts: number;
+  duplicates: number;
+  held: number;
+  failed: number;
+  results: SyncItemResult[];
+}
+
+export interface SyncRequest {
+  terminal_id: string;
+  /** Left out when the batch mixes shifts: each receipt carries its own. */
+  shift_id?: string;
+  device_id: string;
+  sales: SaleInput[];
+}
+
+export interface ReturnRequest {
+  shift_id: string;
+  receipt_no?: string;
+  invoice_id?: string;
+  lines: { invoice_line_id?: string; line_no?: number; qty: string }[];
+  /** Empty: walk-in receipts get cash back; a customer's credit stays on the account. */
+  refund_method?: '' | 'cash' | 'bank';
+  reason: string;
+}
+
+export interface ReturnResult {
+  id: string;
+  doc_no: string;
+  total: string;
+  refunded: string;
+  credit_kept: string;
+  invoice_reduced: string;
+  party_balance: string;
+  shift_id: string;
+  invoice_id: string;
+  refund_method: string;
+}
+
+/** pos.HeldCart. `cart` is whatever the register saved (see HeldCartBody). */
+export interface HeldCart {
+  id: string;
+  terminal_id: string;
+  shift_id: string | null;
+  customer_id: string | null;
+  label: string;
+  cart: unknown;
+  status: string;
+  created_at: string;
+}
+
+export interface HoldRequest {
+  terminal_id: string;
+  shift_id?: string;
+  customer_id?: string;
+  label: string;
+  cart: unknown;
+}
+
+/** pos.DrawerOpen: a recorded no-sale opening. */
+export interface DrawerOpen {
+  id: string;
+  shift_id: string;
+  terminal_id: string;
+  reason: string;
+  opened_by?: string;
+  approved_by?: string;
+  opened_at: string;
+}
+
+/**
+ * Register permissions. Voids, discounts over the limit, entered prices and the no-sale drawer
+ * take a supervisor's PIN when the cashier lacks them (the server says which approval it needs);
+ * returns and cash movements have no approval path yet and need a user who holds the permission.
+ */
+export const POS_PERMS = {
+  sell: 'pos.sale.create',
+  void: 'pos.sale.void',
+  return: 'pos.return.create',
+  cash: 'pos.cash.move',
+  drawer: 'pos.drawer.open',
+  openShift: 'pos.shift.open',
+  closeShift: 'pos.shift.close',
+  viewShift: 'pos.shift.view',
+} as const;
+
+/** POST /print body for a receipt (templates module). The response is the rendered HTML. */
+export interface PrintRequest {
+  doc_type: 'pos.receipt';
+  id: string;
+  paper: 'thermal80' | 'thermal58';
+  output: 'html';
+  reprint?: boolean;
+  locale?: string;
+}
+
+const silent = { silent: true } as const;
+
+@Injectable({ providedIn: 'root' })
+export class PosApi {
+  private readonly api = inject(ApiClient);
+
+  terminals(): Observable<Terminal[]> {
+    return this.api.list<Terminal>('/pos/terminals', undefined, silent).pipe(map((p) => p.data));
+  }
+
+  terminal(id: string): Observable<Terminal> {
+    return this.api.get<Terminal>(`/pos/terminals/${id}`, undefined, silent);
+  }
+
+  lookup(terminalId: string, code: string): Observable<LookupResult> {
+    return this.api.get<LookupResult>('/pos/lookup', { terminal_id: terminalId, code }, silent);
+  }
+
+  openShift(body: OpenShiftRequest, key: string): Observable<Shift> {
+    return this.api.post<Shift>('/pos/shifts', body, { ...silent, idempotencyKey: key });
+  }
+
+  shift(id: string): Observable<Shift> {
+    return this.api.get<Shift>(`/pos/shifts/${id}`, undefined, silent);
+  }
+
+  xReport(shiftId: string): Observable<ShiftReport> {
+    return this.api.get<ShiftReport>(`/pos/shifts/${shiftId}/x-report`, undefined, silent);
+  }
+
+  zReport(shiftId: string): Observable<ShiftReport> {
+    return this.api.get<ShiftReport>(`/pos/shifts/${shiftId}/z-report`, undefined, silent);
+  }
+
+  closeShift(shiftId: string, denominations: Denomination[], notes: string, key: string): Observable<CloseResult> {
+    return this.api.post<CloseResult>(`/pos/shifts/${shiftId}/close`, { denominations, notes: notes || undefined }, { ...silent, idempotencyKey: key });
+  }
+
+  moveCash(shiftId: string, body: CashMovementRequest, key: string): Observable<CashMovement> {
+    return this.api.post<CashMovement>(`/pos/shifts/${shiftId}/cash-movements`, body, { ...silent, idempotencyKey: key });
+  }
+
+  /** No-sale drawer opening. A cashier without pos.drawer.open sends a supervisor's override token. */
+  openDrawer(shiftId: string, reason: string, key: string, overrideToken?: string): Observable<DrawerOpen> {
+    return this.api.post<DrawerOpen>(`/pos/shifts/${shiftId}/drawer-open`, { reason, override_token: overrideToken || undefined }, { ...silent, idempotencyKey: key });
+  }
+
+  /**
+   * One receipt, online. The server posts a client_uuid once and replays it after that, so a resend
+   * cannot post twice. The idempotency key is per attempt: a refused attempt (4xx) is stored under
+   * its key, and the corrected resend (with an approval added) must not reuse it.
+   */
+  sell(body: SaleInput, key: string): Observable<SaleResult> {
+    return this.api.post<SaleResult>('/pos/sales', body, { ...silent, idempotencyKey: key });
+  }
+
+  /** Up to 50 receipts rung up offline. Each posts on its own; the server never rejects a past sale. */
+  sync(body: SyncRequest, key: string): Observable<SyncResult> {
+    return this.api.post<SyncResult>('/pos/sync', body, { ...silent, idempotencyKey: key });
+  }
+
+  /** A cashier without pos.sale.void sends a supervisor's token approved for this receipt and its total. */
+  void(invoiceId: string, reason: string, key: string, overrideToken?: string): Observable<{ invoice_id: string; status: string }> {
+    return this.api.post(`/pos/receipts/${invoiceId}/void`, { reason, override_token: overrideToken || undefined }, { ...silent, idempotencyKey: key });
+  }
+
+  returnGoods(body: ReturnRequest, key: string): Observable<ReturnResult> {
+    return this.api.post<ReturnResult>('/pos/returns', body, { ...silent, idempotencyKey: key });
+  }
+
+  hold(body: HoldRequest, key: string): Observable<HeldCart> {
+    return this.api.post<HeldCart>('/pos/held-carts', body, { ...silent, idempotencyKey: key });
+  }
+
+  held(terminalId: string): Observable<HeldCart[]> {
+    return this.api.list<HeldCart>('/pos/held-carts', { terminal_id: terminalId }, silent).pipe(map((p) => p.data));
+  }
+
+  resume(id: string): Observable<HeldCart> {
+    return this.api.post<HeldCart>(`/pos/held-carts/${id}/resume`, null, silent);
+  }
+
+  discard(id: string): Observable<unknown> {
+    return this.api.delete(`/pos/held-carts/${id}`, silent);
+  }
+
+  /** The receipt rendered by the templates module (pos_receipt_80 / pos_receipt_58), as HTML. */
+  printHtml(body: PrintRequest): Observable<string> {
+    return this.api.postText('/print', body);
+  }
+}
