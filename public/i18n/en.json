@@ -82,6 +82,8 @@
       "shipping": "Shipping",
       "stockCounts": "Stock Counts",
       "transfers": "Transfers",
+      "handheldScanner": "Handheld Scanner",
+      "roster": "Roster",
       "employees": "Employees",
       "attendance": "Attendance",
       "leave": "Leave",

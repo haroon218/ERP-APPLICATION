@@ -18,6 +18,13 @@ export const routes: Routes = [
     loadComponent: () => import('./pos/pos.page').then((m) => m.PosPage),
   },
   {
+    // Handheld scanner for warehouse staff: phone-sized, full screen, outside the shell (docs/08).
+    path: 'm',
+    canActivate: [authGuard, permissionGuard('wms.task.view')],
+    providers: [provideTranslocoScope('scanner')],
+    loadChildren: () => import('./mobile-wms/mobile.routes').then((m) => m.MOBILE_ROUTES),
+  },
+  {
     path: '',
     canActivate: [authGuard],
     loadComponent: () => import('./core/layout/shell').then((m) => m.ShellComponent),

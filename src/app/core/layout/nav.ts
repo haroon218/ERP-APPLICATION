@@ -67,6 +67,7 @@ export const NAV: NavGroup[] = [
       { label: 'Shipping', route: '/warehouse/shipping', icon: '📤', permission: 'wms.shipment.view', keywords: 'pick pack ship wave' },
       { label: 'Stock Counts', route: '/warehouse/counts', icon: '🔢', permission: 'wms.count.view', keywords: 'cycle count stock take' },
       { label: 'Transfers', route: '/warehouse/transfers', icon: '🔁', permission: 'inventory.transfer.view', keywords: 'move warehouse' },
+      { label: 'Handheld Scanner', route: '/m', icon: '📱', permission: 'wms.task.view', keywords: 'mobile scanner barcode handheld pick putaway lookup' },
     ],
   },
   {
@@ -75,6 +76,7 @@ export const NAV: NavGroup[] = [
       { label: 'Employees', route: '/people/employees', icon: '🧑‍💼', permission: 'hr.employee.view', keywords: 'staff hr' },
       { label: 'Attendance', route: '/people/attendance', icon: '🕘', permission: 'hr.attendance.view', keywords: 'punch late overtime' },
       { label: 'Leave', route: '/people/leave', icon: '🌴', permission: 'hr.leave_request.view', keywords: 'holiday vacation' },
+      { label: 'Roster', route: '/people/roster', icon: '🗓️', permission: ['hr.roster.view', 'hr.roster.edit'], keywords: 'shift schedule rota week plan' },
     ],
   },
   {

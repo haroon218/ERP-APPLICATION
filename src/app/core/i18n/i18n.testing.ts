@@ -4,7 +4,9 @@ import en from '../../../../public/i18n/en.json';
 import creditEn from '../../../../public/i18n/credit/en.json';
 import posEn from '../../../../public/i18n/pos/en.json';
 import purchaseEn from '../../../../public/i18n/purchase/en.json';
+import rosterEn from '../../../../public/i18n/roster/en.json';
 import salesEn from '../../../../public/i18n/sales/en.json';
+import scannerEn from '../../../../public/i18n/scanner/en.json';
 import settingsEn from '../../../../public/i18n/settings/en.json';
 
 /**
@@ -20,7 +22,9 @@ export function provideI18nTesting(): EnvironmentProviders {
         'credit/en': creditEn,
         'pos/en': posEn,
         'purchase/en': purchaseEn,
+        'roster/en': rosterEn,
         'sales/en': salesEn,
+        'scanner/en': scannerEn,
         'settings/en': settingsEn,
       },
       translocoConfig: { availableLangs: ['en', 'ur', 'ar'], defaultLang: 'en', missingHandler: { logMissingKey: false } },

@@ -50,6 +50,32 @@ export interface ConfirmTaskRequest {
   short?: boolean;
 }
 
+/** A bin's stock line (BinQty): what a scanned bin holds, or where a scanned item is. */
+export interface BinQty {
+  bin_id: string;
+  bin_code: string;
+  item_id: string;
+  lot_id: string;
+  state: string;
+  qty: string;
+  qty2: string;
+}
+
+/** GET /wms/scan/bin?warehouse_id=&code= (BinScan). */
+export interface BinScan {
+  bin: Bin;
+  contents: BinQty[];
+}
+
+/** GET /wms/scan/item?warehouse_id=&barcode= (ItemScan): barcode, else item code. */
+export interface ItemScan {
+  item_id: string;
+  code: string;
+  name: string;
+  uom: string;
+  locations: BinQty[];
+}
+
 export interface Bin {
   id: string;
   warehouse_id: string;
@@ -406,6 +432,27 @@ export class WmsApi {
 
   confirmTask(id: string, body: ConfirmTaskRequest): Observable<WmsTask> {
     return this.api.post<WmsTask>(`/wms/tasks/${id}/confirm`, clean(body), { silent: true });
+  }
+
+  /**
+   * Takes the next open task of the warehouse for the caller (assigned to them, FOR UPDATE SKIP
+   * LOCKED on the server). ASSUMED ROUTE: POST /wms/tasks/next {warehouse_id, task_type?}, answering
+   * the TaskView, or 204 when there is no work. Null means no task.
+   */
+  pullNextTask(warehouseId: string, taskType?: string | null): Observable<WmsTask | null> {
+    return this.api
+      .post<WmsTask | null>('/wms/tasks/next', clean({ warehouse_id: warehouseId, task_types: taskType ? [taskType] : undefined }), { silent: true })
+      .pipe(map((t) => (t && t.id ? t : null)));
+  }
+
+  /** Scanner lookup of a bin label in a warehouse. */
+  scanBin(warehouseId: string, code: string): Observable<BinScan> {
+    return this.api.get<BinScan>('/wms/scan/bin', { warehouse_id: warehouseId, code }, { silent: true });
+  }
+
+  /** Scanner lookup of an item barcode (or item code) and where it is in the warehouse. */
+  scanItem(warehouseId: string, barcode: string): Observable<ItemScan> {
+    return this.api.get<ItemScan>('/wms/scan/item', { warehouse_id: warehouseId, barcode }, { silent: true });
   }
 
   cancelTask(id: string): Observable<void> {

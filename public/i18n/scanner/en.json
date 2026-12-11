@@ -1,0 +1,96 @@
+{
+  "title": "Scanner",
+  "warehouse": "Warehouse",
+  "chooseWarehouse": "Choose a warehouse",
+  "desktop": "Back to the desktop screens",
+  "warehousesFailed": "Warehouses could not be loaded.",
+  "nav": "Scanner sections",
+  "tab": {
+    "tasks": "Tasks",
+    "lookup": "Lookup",
+    "count": "Count"
+  },
+  "go": "Go",
+  "looking": "Looking up…",
+  "lot": "Lot",
+  "refresh": "Refresh",
+  "lookup": {
+    "scan": "Scan a bin, item or barcode",
+    "notFound": "Nothing found for {{ code }}",
+    "item": "Item",
+    "bin": "Bin",
+    "frozen": "This bin is frozen for a count.",
+    "where": "Where it is",
+    "holds": "What the bin holds",
+    "noStock": "No stock here.",
+    "hint": "Scan with the scanner or type a code and press Go."
+  },
+  "tasks": {
+    "next": "Next task",
+    "pulling": "Getting the next task…",
+    "noneFree": "No free task right now.",
+    "mine": "My tasks",
+    "empty": "No tasks for you. Press Next task to take one."
+  },
+  "type": {
+    "putaway": "Putaway",
+    "pick": "Pick",
+    "replenish": "Replenish",
+    "count": "Count",
+    "move": "Move"
+  },
+  "status": {
+    "open": "Open",
+    "assigned": "Assigned",
+    "in_progress": "In progress",
+    "done": "Done",
+    "cancelled": "Cancelled"
+  },
+  "task": {
+    "gone": "This task is not on your list any more.",
+    "back": "Back to my tasks",
+    "from": "From",
+    "to": "To",
+    "confirmed": "Task confirmed",
+    "backToList": "Back to my tasks",
+    "countHere": "Count tasks are entered on the Count tab.",
+    "progress": "Steps",
+    "scanBin": "Scan bin {{ bin }}",
+    "binLabel": "Bin label",
+    "scanItem": "Scan the item ({{ item }})",
+    "itemLabel": "Item barcode",
+    "howMany": "How many did you move?",
+    "qtyLabel": "Quantity moved",
+    "short": "Short: there is no more in the bin",
+    "confirm": "Confirm",
+    "confirming": "Confirming…",
+    "stepBack": "Back",
+    "later": "Later",
+    "wrongBin": "Wrong bin: you scanned {{ scanned }}, the task is in {{ bin }}.",
+    "otherBin": "{{ scanned }} is not the suggested bin {{ bin }}. It will go into {{ scanned }}.",
+    "wrongItem": "Wrong item: you scanned {{ scanned }}, the task is for {{ item }}.",
+    "unknownCode": "No item has the barcode {{ code }}."
+  },
+  "count": {
+    "choose": "Choose a count",
+    "none": "No count is running in this warehouse.",
+    "kind": {
+      "cycle": "Cycle",
+      "full": "Full"
+    },
+    "lines": "{{ n }} lines",
+    "progress": "{{ counted }} / {{ total }} counted",
+    "change": "Change",
+    "scanBin": "Scan the bin you are counting",
+    "scanItem": "Scan an item in {{ bin }}",
+    "whichLot": "Which lot?",
+    "nextBin": "Next bin",
+    "system": "System",
+    "howMany": "How many are there?",
+    "qtyLabel": "Counted quantity",
+    "save": "Save count",
+    "binNotOnSheet": "Bin {{ bin }} is not on this count.",
+    "itemNotOnSheet": "{{ item }} is not on this count for {{ bin }}.",
+    "saved": "{{ item }}: {{ qty }} saved"
+  }
+}

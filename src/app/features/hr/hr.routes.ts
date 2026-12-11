@@ -1,4 +1,5 @@
 import { Routes } from '@angular/router';
+import { provideTranslocoScope } from '@jsverse/transloco';
 import { permissionGuard } from '../../core/auth/auth.guard';
 
 /** /people/... (permissions as in backend/internal/modules/hr/http.go). */
@@ -33,5 +34,12 @@ export const HR_ROUTES: Routes = [
     title: 'Leave',
     canActivate: [permissionGuard('hr.leave_request.view', 'hr.leave_request.approve')],
     loadComponent: () => import('./leave.page').then((m) => m.LeavePage),
+  },
+  {
+    path: 'roster',
+    title: 'Roster',
+    canActivate: [permissionGuard('hr.roster.view', 'hr.roster.edit')],
+    providers: [provideTranslocoScope('roster')],
+    loadComponent: () => import('./roster.page').then((m) => m.RosterPage),
   },
 ];

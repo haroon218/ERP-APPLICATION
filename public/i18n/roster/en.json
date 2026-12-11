@@ -1,0 +1,42 @@
+{
+  "title": "Roster",
+  "subtitle": "Plan who works which shift, week by week",
+  "prevWeek": "Previous week",
+  "nextWeek": "Next week",
+  "week": "Week of",
+  "thisWeek": "This week",
+  "copyPrev": "Copy previous week",
+  "save": "Save ({{ n }})",
+  "saved": "{{ n }} days saved",
+  "copied": "Previous week copied. Check and save.",
+  "prevEmpty": "Nothing was planned in the previous week.",
+  "rosterUnavailable": "The saved roster could not be loaded; the grid starts empty.",
+  "clearedNotSent": "{{ n }} saved days were set back to not planned. Saved days cannot be cleared; set a shift or a day off instead.",
+  "search": "Search employees",
+  "unsaved": "Not saved",
+  "conflicts": "{{ n }} conflicts",
+  "conflict": {
+    "leave": "On leave",
+    "overlap": "Double shift",
+    "leaveDetail": "On leave {{ type }} this day",
+    "overlapDetail": "Overlaps the shift of the day before or after"
+  },
+  "noEmployees": "No employees",
+  "noEmployeesHint": "Add employees first, or change the search.",
+  "noShifts": "No shifts yet: only days off can be planned. Add shifts in HR setup.",
+  "employee": "Employee",
+  "day": {
+    "0": "Sun",
+    "1": "Mon",
+    "2": "Tue",
+    "3": "Wed",
+    "4": "Thu",
+    "5": "Fri",
+    "6": "Sat"
+  },
+  "off": "Day off",
+  "onLeave": "Leave",
+  "defaultOff": "— weekly off",
+  "defaultShift": "— default {{ code }}",
+  "notPlanned": "— not planned"
+}

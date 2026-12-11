@@ -333,3 +333,80 @@ export class HrApi {
     return this.api.post<void>(`/hr/leave/requests/${id}/${action}`, null, { silent: true });
   }
 }
+
+// ---- Shifts and roster -----------------------------------------------------------------------
+
+/** GET /hr/shifts row (ShiftRow). Times are "HH:MM"; end <= start is a night shift. */
+export interface Shift {
+  id: string;
+  code: string;
+  name: string;
+  start_time: string;
+  end_time: string;
+  grace_minutes: number;
+  break_minutes: number;
+  half_day_minutes?: number;
+  is_night: boolean;
+  version: number;
+}
+
+/** A saved roster day. shift_id is the nil UUID (or empty) on a day off. */
+export interface RosterRow {
+  employee_id: string;
+  work_date: string;
+  shift_id: string | null;
+  is_off: boolean;
+}
+
+/** POST /hr/rosters entry (RosterEntry). work_date is RFC 3339. */
+export interface RosterEntryBody {
+  employee_id: string;
+  work_date: string;
+  shift_id: string;
+  is_off: boolean;
+}
+
+/** GET /hr/holidays row. */
+export interface Holiday {
+  id: string;
+  branch_id?: string | null;
+  holiday_date: string;
+  name: string;
+}
+
+@Injectable({ providedIn: 'root' })
+export class RosterApi {
+  private readonly api = inject(ApiClient);
+
+  shifts(): Observable<Shift[]> {
+    return this.api.list<Shift>('/hr/shifts', { limit: 500 }, { silent: true }).pipe(map((p) => p.data));
+  }
+
+  /** Active employees for the grid (first 200 by employee number, or those matching the search). */
+  employees(search: string): Observable<Employee[]> {
+    return this.api.list<Employee>('/hr/employees', { search, limit: 200 }, { silent: true }).pipe(map((p) => p.data));
+  }
+
+  /**
+   * Saved roster days in a date range (YYYY-MM-DD, inclusive).
+   * ASSUMED ROUTE: GET /hr/rosters?from=&to= answering {items: RosterRow[]} — the backend has only
+   * POST /hr/rosters today.
+   */
+  roster(from: string, to: string): Observable<RosterRow[]> {
+    return this.api.list<RosterRow>('/hr/rosters', { from, to, limit: 20000 }, { silent: true }).pipe(map((p) => p.data));
+  }
+
+  /** Upserts roster days (POST /hr/rosters {entries}). At most 20,000 rows at a time. */
+  saveRoster(entries: RosterEntryBody[], idempotencyKey: string): Observable<void> {
+    return this.api.post<void>('/hr/rosters', { entries }, { silent: true, idempotencyKey });
+  }
+
+  /** Leave requests that overlap the range (any status; the planner keeps submitted and approved). */
+  leave(from: string, to: string): Observable<LeaveRequestRow[]> {
+    return this.api.list<LeaveRequestRow>('/hr/leave/requests', { from, to, limit: 200 }, { silent: true }).pipe(map((p) => p.data));
+  }
+
+  holidays(from: string, to: string): Observable<Holiday[]> {
+    return this.api.list<Holiday>('/hr/holidays', { from, to, limit: 500 }, { silent: true }).pipe(map((p) => p.data));
+  }
+}
