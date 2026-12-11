@@ -1,4 +1,26 @@
-# ErpWeb
+# ERP web
+
+The Angular 20 web app of the ERP (internal staff screens, POS and mobile warehouse). The API lives in
+the backend repository (`ERP-APPLICATION-BACKEND`).
+
+## Deploy to Vercel
+
+`vercel.json` builds the app (`npm ci`, `npm run build`, output `dist/erp-web/browser`) and proxies
+every `/api/*` request to the API on Render:
+
+```json
+{ "source": "/api/:path*", "destination": "https://erp-application-backend.onrender.com/api/:path*" }
+```
+
+1. Deploy the API first (backend repository, `DEPLOY.md`) and note its URL.
+2. If the URL is not `https://erp-application-backend.onrender.com`, change that `destination` and push.
+3. On Vercel: **Add New** → **Project** → import this repository → **Deploy**. No environment variables
+   are needed: the browser only talks to Vercel, so no CORS setup is needed either.
+4. Sign in with company account `main` and the `ERP_ADMIN_EMAIL` / `ERP_ADMIN_PASSWORD` set on Render.
+
+For local development, `npm start` proxies `/api` to `http://localhost:8080` (`proxy.conf.json`).
+
+## Angular CLI
 
 This project was generated using [Angular CLI](https://github.com/angular/angular-cli) version 20.2.1.
 
