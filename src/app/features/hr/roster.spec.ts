@@ -164,8 +164,10 @@ describe('roster planner screen', () => {
   }
 
   const text = (f: ComponentFixture<unknown>): string => (f.nativeElement as HTMLElement).textContent ?? '';
-  const flush = (url: string, body: object | null): void => ctrl.match((r) => r.url === url).forEach((r) => r.flush(body));
-  const fail = (url: string): void => ctrl.match((r) => r.url === url).forEach((r) => r.flush({ code: 'x', title: 'Server failed' }, { status: 500, statusText: 'Error' }));
+  // A failed request cancels the rest of the page's parallel load, so cancelled requests are skipped.
+  const open = (url: string) => ctrl.match((r) => r.url === url).filter((r) => !r.cancelled);
+  const flush = (url: string, body: object | null): void => open(url).forEach((r) => r.flush(body));
+  const fail = (url: string): void => open(url).forEach((r) => r.flush({ code: 'x', title: 'Server failed' }, { status: 500, statusText: 'Error' }));
 
   async function ready(f: ComponentFixture<RosterPage>, roster: object[] = [], leaves: LeaveRequestRow[] = []): Promise<void> {
     flush('/api/v1/hr/employees', { items: [emp(), emp({ id: 'e2', employee_no: 'E-002', name: 'Bilal Khan', weekly_off: [5] })] });
