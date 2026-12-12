@@ -62,6 +62,7 @@
     "title": "Which register is this?",
     "hint": "This PC remembers the register you pick.",
     "none": "No registers are set up for this company. An administrator adds them under POS registers.",
+    "manage": "Set up registers",
     "shiftOpen": "Shift open"
   },
   "open": {

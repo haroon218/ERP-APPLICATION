@@ -8,8 +8,12 @@ const branches = () => import('./branch-list.page').then((m) => m.BranchListPage
 const branch = () => import('./branch-form.page').then((m) => m.BranchFormPage);
 const warehouses = () => import('./warehouse-list.page').then((m) => m.WarehouseListPage);
 const warehouse = () => import('./warehouse-form.page').then((m) => m.WarehouseFormPage);
+const users = () => import('./user-list.page').then((m) => m.UserListPage);
+const user = () => import('./user-form.page').then((m) => m.UserFormPage);
+const registers = () => import('./register-list.page').then((m) => m.RegisterListPage);
+const register = () => import('./register-form.page').then((m) => m.RegisterFormPage);
 
-/** Company, branch and warehouse setup (core endpoints). Text comes from the `settings` scope. */
+/** Company, branch and warehouse setup, users and POS registers. Text comes from the `settings` scope. */
 export const SETTINGS_ROUTES: Routes = [
   {
     path: '',
@@ -25,6 +29,14 @@ export const SETTINGS_ROUTES: Routes = [
       { path: 'warehouses', title: 'Warehouses', canActivate: [permissionGuard('core.warehouse.view')], loadComponent: warehouses },
       { path: 'warehouses/new', title: 'New warehouse', canActivate: [permissionGuard('core.warehouse.create')], loadComponent: warehouse },
       { path: 'warehouses/:id', title: 'Warehouse', canActivate: [permissionGuard('core.warehouse.view')], loadComponent: warehouse },
+      // core.PermUserView, PermUserCreate (backend/internal/modules/core/permissions.go).
+      { path: 'users', title: 'Users', canActivate: [permissionGuard('core.user.view')], loadComponent: users },
+      { path: 'users/new', title: 'New user', canActivate: [permissionGuard('core.user.create')], loadComponent: user },
+      { path: 'users/:id', title: 'User', canActivate: [permissionGuard('core.user.view')], loadComponent: user },
+      // pos.PermRegisterManage (backend/internal/modules/pos/pos.go): creating and changing registers.
+      { path: 'pos-registers', title: 'POS registers', canActivate: [permissionGuard('pos.register.manage')], loadComponent: registers },
+      { path: 'pos-registers/new', title: 'New POS register', canActivate: [permissionGuard('pos.register.manage')], loadComponent: register },
+      { path: 'pos-registers/:id', title: 'POS register', canActivate: [permissionGuard('pos.register.manage')], loadComponent: register },
     ],
   },
 ];

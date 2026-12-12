@@ -1,8 +1,7 @@
 import { Translate } from '../../core/i18n/translator';
-import { FieldProblems } from './settings.api';
 
 /** Field problem codes as text in the current language (`settings.err.<code>`). */
-export function problemText(problems: FieldProblems, t: Translate): Record<string, string> {
+export function problemText(problems: Record<string, string>, t: Translate): Record<string, string> {
   return Object.fromEntries(Object.entries(problems).map(([field, code]) => [field, t(`settings.err.${code}`)]));
 }
 

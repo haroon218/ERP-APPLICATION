@@ -1,5 +1,7 @@
-import { ChangeDetectionStrategy, Component, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
+import { AuthStore } from '../core/auth/auth.store';
 import { ProblemDetails } from '../core/errors/problem';
 import { ProblemNoteComponent } from '../shared/ui/problem-note';
 import { DecimalInputComponent } from '../shared/ui/inputs';
@@ -10,13 +12,18 @@ import { Terminal } from './pos.api';
 @Component({
   selector: 'pos-terminal-pick',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoPipe],
+  imports: [TranslocoPipe, RouterLink],
   template: `
     <section class="setup">
       <h1>{{ 'pos.pick.title' | transloco }}</h1>
       <p class="muted">{{ 'pos.pick.hint' | transloco }}</p>
       @if (terminals().length === 0) {
-        <p class="note note-info">{{ 'pos.pick.none' | transloco }}</p>
+        <p class="note note-info">
+          {{ 'pos.pick.none' | transloco }}
+          @if (canManage) {
+            <a routerLink="/settings/pos-registers">{{ 'pos.pick.manage' | transloco }}</a>
+          }
+        </p>
       }
       <div class="grid">
         @for (t of terminals(); track t.id) {
@@ -62,6 +69,8 @@ import { Terminal } from './pos.api';
   `,
 })
 export class PosTerminalPickComponent {
+  /** pos.PermRegisterManage: the user can add registers, so the empty message links to Settings. */
+  protected readonly canManage = inject(AuthStore).can('pos.register.manage');
   readonly terminals = input.required<Terminal[]>();
   readonly busy = input(false);
   readonly pick = output<Terminal>();
