@@ -9,11 +9,11 @@ the backend repository (`ERP-APPLICATION-BACKEND`).
 every `/api/*` request to the API on Render:
 
 ```json
-{ "source": "/api/:path*", "destination": "https://erp-application-backend.onrender.com/api/:path*" }
+{ "source": "/api/:path*", "destination": "https://erp-application-backend-nngf.onrender.com/api/:path*" }
 ```
 
 1. Deploy the API first (backend repository, `DEPLOY.md`) and note its URL.
-2. If the URL is not `https://erp-application-backend.onrender.com`, change that `destination` and push.
+2. If the URL is not `https://erp-application-backend-nngf.onrender.com`, change that `destination` and push.
 3. On Vercel: **Add New** → **Project** → import this repository → **Deploy**. No environment variables
    are needed: the browser only talks to Vercel, so no CORS setup is needed either.
 4. Sign in with company account `main` and the `ERP_ADMIN_EMAIL` / `ERP_ADMIN_PASSWORD` set on Render.
