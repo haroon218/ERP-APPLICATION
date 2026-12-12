@@ -7,7 +7,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://erp-application-backend-nngf.onrender.com/api/:path*"
+      "destination": "https://erp-application-backend-7vog.onrender.com/api/:path*"
     },
     {
       "source": "/(.*)",
