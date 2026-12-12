@@ -93,6 +93,7 @@ export function newRowId(): number {
                       <select
                         class="erp-control compact"
                         [attr.aria-label]="c.header + ' row ' + (r + 1)"
+                        [disabled]="!(c.options ? c.options(row).length : 0)"
                         [value]="$any(row[c.key]) ?? ''"
                         (change)="set(r, c.key, $any($event.target).value)"
                         (keydown.enter)="$event.preventDefault(); next(r, ci)"
