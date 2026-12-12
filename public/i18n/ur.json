@@ -91,7 +91,9 @@
       "reports": "رپورٹس",
       "companies": "کمپنیاں",
       "branches": "برانچیں",
-      "warehouses": "گودام"
+      "warehouses": "گودام",
+      "users": "صارفین",
+      "posRegisters": "POS رجسٹرز"
     }
   },
   "supervisor": {

@@ -91,7 +91,9 @@
       "reports": "Reports",
       "companies": "Companies",
       "branches": "Branches",
-      "warehouses": "Warehouses"
+      "warehouses": "Warehouses",
+      "users": "Users",
+      "posRegisters": "POS Registers"
     }
   },
   "supervisor": {

@@ -93,6 +93,8 @@ export const NAV: NavGroup[] = [
       { label: 'Companies', route: '/settings/companies', icon: '🏢', permission: ['core.company.view', 'core.company.create'], keywords: 'business legal tax currency fiscal year' },
       { label: 'Branches', route: '/settings/branches', icon: '🏬', permission: 'core.branch.view', keywords: 'shop outlet location store' },
       { label: 'Warehouses', route: '/settings/warehouses', icon: '🏚️', permission: 'core.warehouse.view', keywords: 'godown store location bins' },
+      { label: 'Users', route: '/settings/users', icon: '👤', permission: 'core.user.view', keywords: 'staff login sign in password role access two-factor pin' },
+      { label: 'POS Registers', route: '/settings/pos-registers', icon: '🖥️', permission: 'pos.register.manage', keywords: 'till terminal counter cashier receipt printer' },
     ],
   },
 ];

@@ -91,7 +91,9 @@
       "reports": "التقارير",
       "companies": "الشركات",
       "branches": "الفروع",
-      "warehouses": "المستودعات"
+      "warehouses": "المستودعات",
+      "users": "المستخدمون",
+      "posRegisters": "صناديق نقاط البيع"
     }
   },
   "supervisor": {
