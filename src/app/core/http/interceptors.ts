@@ -3,10 +3,11 @@ import { inject } from '@angular/core';
 import { Router } from '@angular/router';
 import { catchError, switchMap, throwError } from 'rxjs';
 import { AuthStore } from '../auth/auth.store';
+import { PlatformSessionStore } from '../auth/platform-session.store';
 import { ContextStore } from '../context/context.store';
 import { toProblem } from '../errors/problem';
 import { ToastService } from '../notify/toast.service';
-import { API_BASE_URL, SILENT_ERRORS, SKIP_AUTH } from './api-client';
+import { API_BASE_URL, PLATFORM, SILENT_ERRORS, SKIP_AUTH } from './api-client';
 
 function isApi(req: HttpRequest<unknown>, base: string): boolean {
   return req.url.startsWith(base);
@@ -34,6 +35,23 @@ export const authInterceptor: HttpInterceptorFn = (req, next) => {
           return throwError(() => refreshErr);
         }),
       );
+    }),
+  );
+};
+
+/**
+ * Operator console calls (PLATFORM): adds the platform session's token. They also carry SKIP_AUTH,
+ * so the company token, its refresh and X-Company-Id stay out. A 401 on a call that carried a
+ * token ends the operator session (platform tokens have no refresh).
+ */
+export const platformInterceptor: HttpInterceptorFn = (req, next) => {
+  if (!req.context.get(PLATFORM)) return next(req);
+  const session = inject(PlatformSessionStore);
+  const token = session.token();
+  return next(token ? withBearer(req, token) : req).pipe(
+    catchError((err: unknown) => {
+      if (token && err instanceof HttpErrorResponse && err.status === 401) session.expire();
+      return throwError(() => err);
     }),
   );
 };

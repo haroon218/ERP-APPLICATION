@@ -12,6 +12,11 @@ export const API_BASE_URL = new InjectionToken<string>('API_BASE_URL', {
 export const SILENT_ERRORS = new HttpContextToken<boolean>(() => false);
 /** Set on auth endpoints so the auth interceptor does not attach a token or try to refresh. */
 export const SKIP_AUTH = new HttpContextToken<boolean>(() => false);
+/**
+ * Set on operator console calls (/platform/...): the platform interceptor attaches the operator's
+ * platform token; the company user's token and X-Company-Id are not sent (SKIP_AUTH is set too).
+ */
+export const PLATFORM = new HttpContextToken<boolean>(() => false);
 
 /**
  * List page as the app uses it: keyset pagination only (docs/16-api-design.md Section 2).
@@ -46,6 +51,8 @@ export type Query = Record<string, QueryValue>;
 export interface RequestOptions {
   silent?: boolean;
   skipAuth?: boolean;
+  /** An operator console call: sends the platform session's token instead of the company sign-in. */
+  platform?: boolean;
   /** Reuse one key for every retry of the same save, so the server does not post the document twice. */
   idempotencyKey?: string;
 }
@@ -102,7 +109,8 @@ export class ApiClient {
 function ctx(opts?: RequestOptions): HttpContext {
   let c = new HttpContext();
   if (opts?.silent) c = c.set(SILENT_ERRORS, true);
-  if (opts?.skipAuth) c = c.set(SKIP_AUTH, true);
+  if (opts?.skipAuth || opts?.platform) c = c.set(SKIP_AUTH, true);
+  if (opts?.platform) c = c.set(PLATFORM, true);
   return c;
 }
 
