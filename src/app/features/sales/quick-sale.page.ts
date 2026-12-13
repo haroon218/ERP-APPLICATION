@@ -50,6 +50,9 @@ import {
   trimZeros,
   uomOf,
   uomOptions,
+  serialLine,
+  serialList,
+  serialsMatch,
 } from '../../shared/util/doc-lines';
 import { addDays } from '../../shared/util/dates';
 import { today } from '../../shared/util/load';
@@ -122,6 +125,7 @@ export function quickSaleBody(f: QuickSaleForm): SaleRequest {
           unit_price: toMoneyString(l.price),
           // A batch chosen on the line; empty = the server takes the first to expire.
           ...(typeof l['lot_id'] === 'string' && l['lot_id'] ? { lot_id: l['lot_id'] as string } : {}),
+          ...(serialLine(l) ? { serials: serialList(l['serials']) } : {}),
         };
       }),
     payments,
@@ -435,6 +439,9 @@ export class QuickSalePage {
       ...(this.hasLots()
         ? [{ key: 'lot_id', header: t('sales.quick.col.batch'), type: 'select' as const, width: '180px', enabled: (r: ItemLine) => r.item?.tracking === 'lot', options: (r: ItemLine) => this.lotOptions(r) }]
         : []),
+      ...(this.rows().some(serialLine)
+        ? [{ key: 'serials', header: t('sales.quick.col.serials'), type: 'text' as const, width: '240px', placeholder: t('sales.quick.col.serialsHint'), enabled: serialLine, error: (_: ItemLine, i: number) => this.errors()[`lines[${i}].serials`] }]
+        : []),
       { key: 'price', header: t('sales.quick.col.price'), type: 'decimal', width: '130px', precision: 2, error: (_, i) => this.errors()[`lines[${i}].unit_price`] },
       { key: 'amount', header: t('sales.quick.col.amount'), type: 'decimal', width: '140px', precision: 2, error: (_, i) => this.errors()[`lines[${i}].amount`] },
     ];
@@ -539,6 +546,7 @@ export class QuickSalePage {
       if (!l.item) return;
       if (l.price === '' || dec(l.price).lte(0)) errors[`lines[${i}].unit_price`] = t('sales.quick.err.price');
       if (l.qty === '' || dec(l.qty).lte(0)) errors[`lines[${i}].entered_qty`] = t('sales.quick.err.qty');
+      if (!serialsMatch(l)) errors[`lines[${i}].serials`] = t('sales.quick.err.serials');
     });
     if (this.payments().some((p) => dec(p.amount).gt(0) && !p.method)) errors['payments'] = t('sales.quick.err.method');
     if (this.onCredit() && !this.customer()) errors['customer_id'] = t('sales.quick.err.creditCustomer');

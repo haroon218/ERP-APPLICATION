@@ -110,7 +110,8 @@
       "invoices": "الفواتير",
       "returns": "المرتجعات",
       "expenses": "المصروفات",
-      "tables": "الطاولات"
+      "tables": "الطاولات",
+      "serialNumbers": "الأرقام التسلسلية"
     }
   },
   "supervisor": {

@@ -37,6 +37,9 @@ export interface CartLine {
   /** Restaurant: quantity already sent to the kitchen; the service charge line is marked `service`. */
   sent?: string;
   service?: boolean;
+  /** Serial items (electronics): the item needs an IMEI per unit; `serials` are the ones scanned. */
+  serial_item?: boolean;
+  serials?: string[];
 }
 
 /** Days a batch item has before it expires (counted to the batch the line sells), or null. */
@@ -119,6 +122,8 @@ export function lineFromLookup(r: LookupResult, qty: string = '1'): CartLine {
     secondary_uom: r.track_mode === 'dual' ? r.secondary_uom || undefined : undefined,
     kg_price: r.track_mode === 'dual' && dec(r.kg_price || '0').gt(0) ? r.kg_price : undefined,
     lots: r.lots?.length ? r.lots : undefined,
+    serial_item: r.tracking === 'serial' || undefined,
+    serials: r.serial ? [r.serial] : undefined,
   };
 }
 
@@ -129,7 +134,7 @@ export function rekey(lines: CartLine[]): CartLine[] {
 
 /** Adds a scanned item: the same item in the same unit gets more quantity, otherwise a new line. */
 export function addToCart(lines: CartLine[], r: LookupResult, qty: string = '1'): { lines: CartLine[]; key: number } {
-  const same = lines.find((l) => l.item_id === r.item_id && l.uom_id === r.uom_id && !l.amount && !l.weight && !l.lot_id);
+  const same = lines.find((l) => l.item_id === r.item_id && l.uom_id === r.uom_id && !l.amount && !l.weight && !l.lot_id && !l.serial_item);
   if (same) {
     const next = lines.map((l) => (l === same ? { ...l, qty: trimZeros(toFixed(dec(l.qty).plus(dec(qty)), 6)) } : l));
     return { lines: next, key: same.key };
@@ -278,6 +283,7 @@ export function saleBody(o: {
           unit_price: toMoneyString(l.price),
           discount: dec(l.discount).gt(0) ? toMoneyString(l.discount) : undefined,
           ...(l.lot_id ? { lot_id: l.lot_id } : {}),
+          ...(l.serials?.length ? { serials: l.serials } : {}),
         },
   );
   const tenders: TenderInput[] = o.tenders
@@ -361,4 +367,9 @@ export function withServiceCharge(lines: CartLine[], pct: DecimalLike, svc: Look
   const amount = toFixed(mul(cartTotals(food).total, pct).div(100), 2);
   if (!dec(amount).gt(0)) return food;
   return [...food, { ...lineFromLookup(svc), price: amount, min_price: '0', service: true }];
+}
+
+/** A serial line is ready when it has one IMEI per unit. */
+export function serialsMissing(l: CartLine): boolean {
+  return !!l.serial_item && String(l.serials?.length ?? 0) !== trimZeros(toFixed(dec(l.qty).times(dec(l.factor || '1')), 6));
 }

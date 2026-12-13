@@ -49,6 +49,7 @@ import {
   kitchenLines,
   markSent,
   withServiceCharge,
+  serialsMissing,
 } from './pos-cart';
 import { PosModalComponent } from './pos-modal';
 import { PosCashComponent, PosHeldComponent, PosReceiptsComponent, PosReturnComponent, PosSyncPanelComponent } from './pos-panels';
@@ -159,6 +160,9 @@ export class PosPage {
   protected readonly lineLot = lineLot;
   /** Batch chosen in the quantity dialog ('' = first to expire). */
   protected readonly lotValue = signal('');
+  /** Serial items: the IMEIs typed or scanned in the quantity dialog. */
+  protected readonly serialValue = signal('');
+  protected readonly serialsMissing = serialsMissing;
   protected readonly nearExpiry = NEAR_EXPIRY_DAYS;
   // Restaurant (ADR-0035): the company has dining tables, so the register works by table.
   protected readonly tables = signal<PosTable[]>([]);
@@ -458,6 +462,7 @@ export class PosPage {
     this.weightValue.set(l.weight ?? '');
     this.kgPriceValue.set(l.kg_price ?? '');
     this.lotValue.set(l.lot_id ?? '');
+    this.serialValue.set(l.serials?.join(' ') ?? '');
     this.modal.set('qty');
   }
 
@@ -467,13 +472,14 @@ export class PosPage {
     if (!l || !dec(v).gt(0)) return;
     const w = this.weightValue();
     const lot = l.lots?.length ? { lot_id: this.lotValue() || undefined } : {};
+    const serials = l.serial_item ? { serials: this.serialValue().split(/[\s,;]+/).filter(Boolean) } : {};
     if (weighable(l) && !this.byAmount() && dec(w || '0').gt(0)) {
       if (!dec(this.kgPriceValue() || '0').gt(0)) return;
       this.lines.set(setLine(this.lines(), l.key, { qty: v, weight: w, kg_price: this.kgPriceValue(), amount: undefined, discount: '0' }));
       this.modal.set(null);
       return;
     }
-    this.lines.set(setLine(this.lines(), l.key, this.byAmount() ? { amount: v, discount: '0', weight: undefined } : { qty: v, amount: undefined, weight: undefined, ...lot }));
+    this.lines.set(setLine(this.lines(), l.key, this.byAmount() ? { amount: v, discount: '0', weight: undefined } : { qty: v, amount: undefined, weight: undefined, ...lot, ...serials }));
     this.modal.set(null);
   }
 
@@ -620,6 +626,15 @@ export class PosPage {
     });
   }
 
+  /** A phone (serial item) is sold with one IMEI per unit: F9 on the line takes them. */
+  private serialsReady(): boolean {
+    const l = this.lines().find(serialsMissing);
+    if (!l) return true;
+    this.selectedKey.set(l.key);
+    this.message.set({ tone: 'warning', key: 'pos.serialsMissing', params: { item: l.name } });
+    return false;
+  }
+
   /** A table's bill gets the register's service charge, as a line of the SERVICE-CHARGE service item. */
   private async serviceCharge(): Promise<boolean> {
     const pct = this.reg.terminal()?.service_charge_pct ?? '0';
@@ -637,14 +652,14 @@ export class PosPage {
   // ---------- payment ----------
 
   protected async openPay(): Promise<void> {
-    if (this.modal() || this.lines().length === 0 || !(await this.serviceCharge())) return;
+    if (this.modal() || this.lines().length === 0 || !this.serialsReady() || !(await this.serviceCharge())) return;
     this.problem.set(null);
     this.modal.set('pay');
   }
 
   /** F12 on the cart: the whole bill in cash, exactly, and finish. */
   protected async exactCash(): Promise<void> {
-    if (this.modal() || this.lines().length === 0 || !(await this.serviceCharge())) return;
+    if (this.modal() || this.lines().length === 0 || !this.serialsReady() || !(await this.serviceCharge())) return;
     await this.finish([{ method: 'cash', amount: this.totals().total }]);
   }
 

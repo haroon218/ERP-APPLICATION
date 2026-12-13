@@ -47,6 +47,9 @@ export interface LookupResult {
   stock: string;
   /** "dual" when the item is kept in two measures (sets and their weight). */
   track_mode?: string;
+  /** none | lot | serial; `serial` is the IMEI that was scanned (it found the item). */
+  tracking?: string;
+  serial?: string;
   /** The second unit of a dual item ("g"), else "". */
   secondary_uom?: string;
   /** Sale price of one kg of the second measure; "0" when the item has none. */
@@ -173,6 +176,8 @@ export interface CashMovement {
 export type TenderMethod = 'cash' | 'card' | 'bank' | 'wallet' | 'cheque';
 
 export interface SaleLineInput {
+  /** Serial numbers / IMEIs sold (serial items), one per unit. */
+  serials?: string[];
   item_id: string;
   qty?: string;
   uom_id?: string;

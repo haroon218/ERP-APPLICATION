@@ -282,5 +282,9 @@
     "sent": "Sent to the kitchen.",
     "sentQty": "{{ qty }} sent to kitchen"
   },
-  "serviceMissing": "The service charge needs a service item with code {{ code }}: save the register again in Settings → Registers."
+  "serviceMissing": "The service charge needs a service item with code {{ code }}: save the register again in Settings → Registers.",
+  "serialNeeded": "needs IMEI / serial (F9)",
+  "serialLine": "IMEI {{ serials }}",
+  "serialLabel": "IMEI / serial numbers (one per unit)",
+  "serialsMissing": "{{ item }}: scan the IMEI / serial of each unit (F9)."
 }

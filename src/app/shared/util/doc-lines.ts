@@ -130,3 +130,21 @@ export function reconcileLines(prev: ItemLine[], next: ItemLine[], allowByAmount
     return p === l ? l : reconcileLine(p, l, allowByAmount);
   });
 }
+
+/** A line whose item keeps a serial number / IMEI per unit (electronics). */
+export function serialLine(l: ItemLine): boolean {
+  return l.item?.tracking === 'serial';
+}
+
+/** Serials typed or scanned into one cell: commas, spaces or new lines between them. */
+export function serialList(raw: unknown): string[] {
+  return String(raw ?? '')
+    .split(/[\s,;]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/** A serial line needs exactly one serial per base unit. */
+export function serialsMatch(l: ItemLine): boolean {
+  return !serialLine(l) || String(serialList(l['serials']).length) === baseQty(l);
+}

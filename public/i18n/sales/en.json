@@ -54,7 +54,9 @@
       "price": "Price",
       "amount": "Amount",
       "batch": "Batch",
-      "batchAuto": "First to expire"
+      "batchAuto": "First to expire",
+      "serials": "Serial / IMEI",
+      "serialsHint": "One per unit, comma between"
     },
     "err": {
       "warehouse": "Choose where the stock comes from.",
@@ -62,7 +64,8 @@
       "price": "Enter the price.",
       "qty": "Enter a quantity or an amount.",
       "method": "Choose how each payment was made.",
-      "creditCustomer": "Choose a customer to sell on credit."
+      "creditCustomer": "Choose a customer to sell on credit.",
+      "serials": "Give one serial / IMEI for each unit sold."
     },
     "warning": {
       "credit_limit_exceeded": "The customer is now over the credit limit.",

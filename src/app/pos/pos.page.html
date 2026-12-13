@@ -115,6 +115,13 @@
                         @if (l.sent && tables().length) {
                           · {{ 'pos.kitchen.sentQty' | transloco: { qty: l.sent } }}
                         }
+                        @if (l.serial_item) {
+                          @if (serialsMissing(l)) {
+                            · <span class="warn">{{ 'pos.serialNeeded' | transloco }}</span>
+                          } @else {
+                            · {{ 'pos.serialLine' | transloco: { serials: l.serials!.join(', ') } }}
+                          }
+                        }
                         @if (l.weight) {
                           · {{ 'pos.weighed' | transloco: { kg: l.weight, price: money(l.kg_price || '0') } }}
                         }
@@ -304,6 +311,12 @@
                   <option [value]="b.lot_id">{{ b.lot_no }} · {{ b.expiry_date || '—' }} · {{ b.qty }}</option>
                 }
               </select>
+            </label>
+          }
+          @if (l.serial_item && !byAmount()) {
+            <label class="pos-field" for="pos-serials">
+              <span>{{ 'pos.serialLabel' | transloco }}</span>
+              <input id="pos-serials" class="pos-input" type="text" [value]="serialValue()" (input)="serialValue.set($any($event.target).value)" (keydown.enter)="applyQty()" />
             </label>
           }
           <p class="muted small">{{ 'pos.unitFixed' | transloco: { uom: l.uom } }}</p>

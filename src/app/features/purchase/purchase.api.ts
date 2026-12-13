@@ -38,6 +38,8 @@ export interface Allocation {
 /** quickLineBody = QuickPurchaseLine + expiry_date. Unit: entered_uom_id or uom (code); both empty = base unit. */
 export interface QuickPurchaseLine {
   item_id: string;
+  /** Serial numbers / IMEIs of a serial item, one per base unit. */
+  serials?: string[];
   entered_qty: string;
   entered_uom_id?: string;
   uom?: string;

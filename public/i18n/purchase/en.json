@@ -50,7 +50,9 @@
       "sampleQty": "Sample count",
       "sampleWeight": "Sample weighs",
       "count": "Pieces (est.)",
-      "sampleUnit": "sample weight in {{ uom }}"
+      "sampleUnit": "sample weight in {{ uom }}",
+      "serials": "Serial / IMEI",
+      "serialsHint": "One per unit, comma between"
     },
     "err": {
       "vendor": "Choose the vendor.",
@@ -61,7 +63,8 @@
       "cost": "Enter the cost.",
       "overpaid": "Paid now is more than the bill total.",
       "method": "Choose how the vendor was paid.",
-      "expiry": "Enter the expiry date of this batch."
+      "expiry": "Enter the expiry date of this batch.",
+      "serials": "Give one serial / IMEI for each unit."
     }
   }
 }

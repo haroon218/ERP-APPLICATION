@@ -12,6 +12,8 @@ import { clean } from '../../shared/util/body';
 /** SaleLine. Send `qty`, or `amount` to sell by amount (the server works out the quantity). */
 export interface SaleLine {
   item_id: string;
+  /** Serial numbers / IMEIs sold, one per base unit (serial items). */
+  serials?: string[];
   qty?: string;
   amount?: string;
   uom_id?: string;

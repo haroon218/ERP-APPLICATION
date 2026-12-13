@@ -1,5 +1,5 @@
 import { LookupResult } from './pos.api';
-import { addToCart, cartTotals, daysToExpiry, kitchenLines, lineFromLookup, lineGross, lineLot, markSent, saleBody, setLine, weighable, withServiceCharge } from './pos-cart';
+import { addToCart, cartTotals, daysToExpiry, kitchenLines, lineFromLookup, lineGross, lineLot, markSent, saleBody, setLine, weighable, withServiceCharge, serialsMissing } from './pos-cart';
 
 const hit = (o: Partial<LookupResult> = {}): LookupResult => ({
   item_id: 'set',
@@ -93,5 +93,23 @@ describe('POS cart: restaurant tables', () => {
     expect(bill.filter((l) => l.service).length).toBe(1);
     expect(kitchenLines(bill)).toEqual([{ name: 'naan', qty: '2', uom: 'pcs' }]);
     expect(withServiceCharge(bill, '0', svc).some((l) => l.service)).toBe(false);
+  });
+});
+
+describe('POS cart: serial items (electronics)', () => {
+  const phone = (serial?: string) =>
+    ({ item_id: 'a15', code: 'A15', name: 'Galaxy A15', item_type: 'stock', status: 'active', barcode: '', uom_id: 'pcs', uom: 'pcs', factor: '1', base_uom: 'pcs', price: '45000', min_price: '0', stock: '5', tracking: 'serial', serial }) as LookupResult;
+
+  it('takes the scanned IMEI onto its own line and asks for one IMEI per unit', () => {
+    let lines = addToCart([], phone('IMEI-1')).lines;
+    lines = addToCart(lines, phone('IMEI-2')).lines;
+    expect(lines.length).toBe(2);
+    expect(lines.map(serialsMissing)).toEqual([false, false]);
+    expect(saleBody({ shiftId: 's', lines, tenders: [], customer: null, clientUuid: 'c' }).lines[0].serials).toEqual(['IMEI-1']);
+    // Scanned by its barcode: no IMEI yet, so the sale waits for F9.
+    const bare = addToCart([], phone()).lines[0];
+    expect(serialsMissing(bare)).toBeTrue();
+    expect(serialsMissing({ ...bare, qty: '2', serials: ['X1'] })).toBeTrue();
+    expect(serialsMissing({ ...bare, qty: '2', serials: ['X1', 'X2'] })).toBeFalse();
   });
 });

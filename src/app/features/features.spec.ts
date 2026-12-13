@@ -1,5 +1,5 @@
 import { ItemRef } from '../shared/data/lookup.api';
-import { blankItemLine } from '../shared/util/doc-lines';
+import { blankItemLine, serialList, serialsMatch } from '../shared/util/doc-lines';
 import { computeSaleTotals } from '../shared/util/totals';
 import { breakBulkDifference, estimateUnitCost, scaleBomQty } from './assembly/assembly.api';
 import { defaultPurpose, openItemLabel, previewRows } from './credit/receive-payment.page';
@@ -17,6 +17,7 @@ import { lossReasons, writeOffBody } from './items/write-off.api';
 import { unpackBody, unpackSummary } from './assembly/unpack.page';
 import { combineBody, madeText } from './assembly/mix.page';
 import { daysText, expiredValue } from './items/expiring.page';
+import { warrantyText } from './items/serials.page';
 import { breakBulkBody } from './assembly/break-bulk.page';
 import { clean } from '../shared/util/body';
 import { blankPart, laborOf, recipeBody, recipeCost, recipeKind } from './items/recipe.api';
@@ -125,6 +126,17 @@ describe('Quick Purchase batches (pharmacy template)', () => {
     expect([body.lines[0].sample_qty, body.lines[0].sample_weight]).toEqual(['20', '100']);
     expect(body.lines[1].sample_qty).toBeUndefined();
     expect(estimatedCount({ ...blankItemLine(), item: fan, qty: '1' })).toBe('');
+  });
+
+  it('records one IMEI per unit of a serial item (electronics) and none elsewhere', () => {
+    const phone: ItemRef = { ...fan, id: 'a15', code: 'A15', name: 'Galaxy A15', tracking: 'serial' };
+    expect(serialList(' IMEI-1, IMEI-2\nIMEI-3 ;IMEI-4 ')).toEqual(['IMEI-1', 'IMEI-2', 'IMEI-3', 'IMEI-4']);
+    const line = { ...blankItemLine(), item: phone, qty: '2', price: '40000', serials: 'IMEI-1' };
+    expect(serialsMatch(line)).toBeFalse();
+    expect(serialsMatch({ ...line, serials: 'IMEI-1 IMEI-2' })).toBeTrue();
+    expect(serialsMatch({ ...blankItemLine(), item: fan, qty: '1' })).toBeTrue();
+    const body = quickPurchaseBody(form([{ ...line, serials: 'IMEI-1, IMEI-2' }, { ...blankItemLine(), item: fan, qty: '1', price: '2800', serials: 'x' }]));
+    expect(body.lines.map((l) => l.serials)).toEqual([['IMEI-1', 'IMEI-2'], undefined]);
   });
 
   it('spreads freight by the chosen basis (Scenario 10a: by weight)', () => {
@@ -588,5 +600,15 @@ describe('Stock → Expiring (pharmacy)', () => {
     expect([daysText(-3), daysText(-1), daysText(0), daysText(1), daysText(40)]).toEqual(['Expired 3 days ago', 'Expired 1 day ago', 'Expires today', '1 day left', '40 days left']);
     const row = (days: number, value: string | null) => ({ days_left: days, value }) as never;
     expect(expiredValue([row(-2, '120.5000'), row(-1, null), row(10, '999.0000')])).toBe('120.50');
+  });
+});
+
+describe('Stock → Serial numbers (electronics)', () => {
+  it('says how much warranty a sold unit has left', () => {
+    expect(warrantyText(null, '2026-12-13')).toBe('');
+    expect(warrantyText('2027-12-13', '2026-12-13')).toBe('Under warranty, 365 days left');
+    expect(warrantyText('2026-12-14', '2026-12-13')).toBe('Under warranty, 1 day left');
+    expect(warrantyText('2026-12-01', '2026-12-13')).toBe('Warranty ended');
+    expect(warrantyText('2027-12-13T00:00:00Z', '2026-12-13')).toBe('Under warranty, 365 days left');
   });
 });

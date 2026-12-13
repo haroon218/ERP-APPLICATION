@@ -48,6 +48,9 @@ import {
   trimZeros,
   uomOf,
   uomOptions,
+  serialLine,
+  serialList,
+  serialsMatch,
 } from '../../shared/util/doc-lines';
 import { today } from '../../shared/util/load';
 import { opt } from '../../shared/util/body';
@@ -114,6 +117,7 @@ export function quickPurchaseBody(f: QuickPurchaseForm): QuickPurchaseRequest {
           lot_no: lot ? opt(String(l['lot_no'] ?? '').trim()) : undefined,
           expiry_date: lot ? opt(String(l['expiry_date'] ?? '')) : undefined,
           ...sampleOf(l),
+          serials: serialLine(l) ? serialList(l['serials']) : undefined,
         };
       }),
     charges: dec(f.charges).gt(0) ? [{ charge_type: 'freight', amount: toMoneyString(f.charges), alloc_method: f.chargeShare ?? 'value' }] : undefined,
@@ -345,6 +349,7 @@ export class QuickPurchasePage {
   /** Batch and expiry columns appear only when a line needs them (pharmacy, food), so a plain shop sees five columns. */
   private readonly batches = computed(() => this.rows().some(lotLine));
   private readonly duals = computed(() => this.rows().some(dualLine));
+  private readonly serials = computed(() => this.rows().some(serialLine));
 
   protected readonly columns = computed<LineColumn<ItemLine>[]>(() => {
     const t = this.t();
@@ -366,6 +371,9 @@ export class QuickPurchasePage {
       { key: 'uom_id', header: t('purchase.quick.col.unit'), type: 'select', width: '110px', options: (r) => uomOptions(r.item) },
       ...lots,
       ...sample,
+      ...(this.serials()
+        ? [{ key: 'serials', header: t('purchase.quick.col.serials'), type: 'text' as const, width: '240px', placeholder: t('purchase.quick.col.serialsHint'), enabled: serialLine, error: (_: ItemLine, i: number) => this.errors()[`lines[${i}].serials`] }]
+        : []),
       { key: 'qty', header: t('purchase.quick.col.qty'), type: 'decimal', width: '120px', precision: linePrecision, error: (_, i) => this.errors()[`lines[${i}].entered_qty`] },
       { key: 'price', header: t('purchase.quick.col.cost'), type: 'decimal', width: '130px', precision: 4, error: (_, i) => this.errors()[`lines[${i}].unit_price`] },
       { key: 'amount', header: t('purchase.quick.col.amount'), type: 'readonly', width: '130px', numeric: true, format: (r) => (r.amount ? formatMoney(r.amount) : ''), sub: baseHint },
@@ -424,6 +432,7 @@ export class QuickPurchasePage {
       if (l.qty === '' || dec(l.qty).lte(0)) errors[`lines[${i}].entered_qty`] = tr('purchase.quick.err.qty');
       if (l.price === '') errors[`lines[${i}].unit_price`] = tr('purchase.quick.err.cost');
       if (expiryLine(l) && !l['expiry_date']) errors[`lines[${i}].expiry_date`] = tr('purchase.quick.err.expiry');
+      if (!serialsMatch(l)) errors[`lines[${i}].serials`] = tr('purchase.quick.err.serials');
     });
     const t = this.totals();
     if (dec(t.paid).gt(dec(t.total))) errors['payment.amount'] = tr('purchase.quick.err.overpaid');

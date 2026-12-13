@@ -110,7 +110,8 @@
       "invoices": "Invoices",
       "returns": "Returns",
       "expenses": "Expenses",
-      "tables": "Tables"
+      "tables": "Tables",
+      "serialNumbers": "Serial numbers"
     }
   },
   "supervisor": {
