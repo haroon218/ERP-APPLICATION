@@ -261,9 +261,11 @@ export class BreakBulkPage {
 
   protected setSource(item: ItemRef | null): void {
     this.source.set(item);
-    // Default to the biggest pack: that is what gets opened.
-    const biggest = [...itemUoms(item)].sort((a, b) => dec(b.factor).cmp(dec(a.factor)))[0];
-    this.uomId.set(item ? (biggest?.uom_id ?? defaultsFor(item, 'purchase').uom_id) : null);
+    // What was bought is what gets opened: the buying unit, else the biggest pack (not "ton" for a gram item
+    // whose list holds every weight unit).
+    const uoms = itemUoms(item);
+    const pick = uoms.find((u) => u.is_purchase_default) ?? [...uoms].sort((a, b) => dec(b.factor).cmp(dec(a.factor)))[0];
+    this.uomId.set(item ? (pick?.uom_id ?? defaultsFor(item, 'purchase').uom_id) : null);
   }
 
   private validate(): Record<string, string> {

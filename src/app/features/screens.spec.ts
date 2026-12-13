@@ -440,6 +440,11 @@ describe('screens render', () => {
     c['setSource']({ ...base, id: 'bulk', code: 'RICE-BAG', name: 'Rice', uoms: [{ uom_id: 'bag', code: 'Bag', factor: '50', precision: 0 }] });
     expect(c['uomId']()).toBe('bag');
     expect(c['sourceBase']()).toBe('50');
+    // A gram item bought by the kilo opens in kg, not in the biggest weight unit.
+    const gUoms = [{ uom_id: 'ton', code: 'ton', factor: '1000000', precision: 3 }, { uom_id: 'kg', code: 'kg', factor: '1000', precision: 3, is_purchase_default: true }];
+    c['setSource']({ ...base, id: 'mj', code: 'MJ', name: 'Mixed Jewelry', base_uom_id: 'g', base_uom_code: 'g', uoms: gUoms });
+    expect(c['uomId']()).toBe('kg');
+    c['setSource']({ ...base, id: 'bulk', code: 'RICE-BAG', name: 'Rice', uoms: [{ uom_id: 'bag', code: 'Bag', factor: '50', precision: 0 }] });
     c['rows'].set([{ _id: 1, item: { ...base, id: 'loose', code: 'RICE-L', name: 'Loose rice', uoms: [] }, qty: '49.5', waste: 'no' }]);
     await f.whenStable();
     expect(c['difference']()).toEqual({ sign: 1, text: '0.5' });
