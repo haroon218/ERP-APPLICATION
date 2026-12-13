@@ -19,13 +19,8 @@
   "shell": {
     "skip": "انتقل إلى المحتوى",
     "mainNav": "التنقل الرئيسي",
-    "favorites": "المفضلة",
-    "recent": "الأخيرة",
-    "addFavorite": "أضف إلى المفضلة: {{ item }}",
-    "removeFavorite": "أزل من المفضلة: {{ item }}",
     "expand": "توسيع الشريط الجانبي",
     "collapse": "طي الشريط الجانبي",
-    "collapseShort": "طي",
     "company": "الشركة",
     "branch": "الفرع",
     "openPalette": "فتح لوحة الأوامر (Ctrl+K)",
@@ -34,7 +29,16 @@
     "darkTheme": "المظهر الداكن",
     "notifications": "الإشعارات",
     "noNotifications": "لا توجد إشعارات",
-    "signOut": "تسجيل الخروج"
+    "signOut": "تسجيل الخروج",
+    "menu": "القائمة",
+    "showMenu": "إظهار القائمة",
+    "hideMenu": "إخفاء القائمة",
+    "openSection": "فتح {{ section }}",
+    "closeSection": "إغلاق {{ section }}",
+    "operator": "مسؤول المنصة",
+    "operatorManaging": "أنت تدير {{ account }} كمسؤول المنصة. تُسجَّل التغييرات باسم مسؤول المنصة.",
+    "backToConsole": "العودة إلى لوحة المنصة",
+    "account": "الحساب"
   },
   "palette": {
     "title": "لوحة الأوامر",
@@ -93,7 +97,8 @@
       "branches": "الفروع",
       "warehouses": "المستودعات",
       "users": "المستخدمون",
-      "posRegisters": "صناديق نقاط البيع"
+      "posRegisters": "صناديق نقاط البيع",
+      "rolesPermissions": "الأدوار والصلاحيات"
     }
   },
   "supervisor": {

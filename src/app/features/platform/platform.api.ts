@@ -1,5 +1,6 @@
 import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
+import { OperatorSession } from '../../core/auth/auth.store';
 import { PlatformTokens } from '../../core/auth/platform-session.store';
 import { ApiClient, Page } from '../../core/http/api-client';
 
@@ -305,5 +306,10 @@ export class PlatformApi {
       { modules: pickable(modules), version },
       { platform: true, silent: true },
     );
+  }
+
+  /** "Manage account": a tenant session for the account's super admin user (ADR-0032). */
+  startSession(tenantId: string): Observable<OperatorSession> {
+    return this.api.post<OperatorSession>(`/platform/tenants/${tenantId}/session`, { reason: 'manage account' }, { platform: true, silent: true });
   }
 }

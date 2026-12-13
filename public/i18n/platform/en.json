@@ -103,7 +103,9 @@
     "saveModules": "Save modules",
     "modulesOf": "Modules of {{ name }}",
     "modulesSaved": "Modules saved for {{ name }}",
-    "onlyQuick": "Only the quick flows."
+    "onlyQuick": "Only the quick flows.",
+    "manage": "Manage account",
+    "manageHint": "Opens the account as super admin: companies, branches, warehouses, users, and what each role may see."
   },
   "modules": {
     "quick_flows": "Quick flows",

@@ -246,9 +246,9 @@ describe('navigation', () => {
 
   it('ranks label prefix matches before other matches', () => {
     const list: NavItem[] = [
-      { label: 'Receive Payment', route: '/a', icon: '' },
-      { label: 'Quick Sale', route: '/b', icon: '', keywords: 'pay cash' },
-      { label: 'Pay vendor', route: '/c', icon: '' },
+      { label: 'Receive Payment', route: '/a' },
+      { label: 'Quick Sale', route: '/b', keywords: 'pay cash' },
+      { label: 'Pay vendor', route: '/c' },
     ];
     expect(searchNav(list, 'pay').map((i) => i.route)).toEqual(['/c', '/a', '/b']);
   });

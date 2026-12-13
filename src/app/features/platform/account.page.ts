@@ -1,6 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
+import { switchMap } from 'rxjs';
+import { AuthStore } from '../../core/auth/auth.store';
 import { ProblemDetails, fieldErrors, toProblem } from '../../core/errors/problem';
 import { translator } from '../../core/i18n/translator';
 import { ToastService } from '../../core/notify/toast.service';
@@ -57,9 +59,13 @@ import {
     <erp-page-header [title]="tenant()?.name ?? ('platform.account.title' | transloco)" [subtitle]="subtitle()">
       <a erp-button routerLink="/platform">{{ 'platform.account.back' | transloco }}</a>
       @if (tenant() && !adding()) {
-        <button erp-button variant="primary" type="button" (click)="startAdd()">{{ 'platform.account.addCompany' | transloco }}</button>
+        <button erp-button type="button" (click)="startAdd()">{{ 'platform.account.addCompany' | transloco }}</button>
+        <button erp-button variant="primary" type="button" [loading]="managing()" [title]="'platform.account.manageHint' | transloco" (click)="manage()">
+          {{ 'platform.account.manage' | transloco }}
+        </button>
       }
     </erp-page-header>
+    <erp-problem-note [problem]="manageError()" />
 
     @if (loadError(); as err) {
       <erp-error-state [problem]="err" (retry)="load()" />
@@ -207,7 +213,12 @@ import {
 export class PlatformAccountPage {
   private readonly api = inject(PlatformApi);
   private readonly toast = inject(ToastService);
+  private readonly auth = inject(AuthStore);
+  private readonly router = inject(Router);
   private readonly t = translator('platform');
+
+  protected readonly managing = signal(false);
+  protected readonly manageError = signal<ProblemDetails | null>(null);
 
   /** Route parameter: the account (tenant) id. */
   readonly id = input<string>('');
@@ -260,6 +271,26 @@ export class PlatformAccountPage {
       },
       error: (e: unknown) => this.loadError.set(toProblem(e)),
     });
+  }
+
+  /** Opens the account as super admin and lands on its dashboard. */
+  protected manage(): void {
+    if (this.managing()) return;
+    this.managing.set(true);
+    this.manageError.set(null);
+    this.api
+      .startSession(this.id())
+      .pipe(switchMap((s) => this.auth.startOperator(s)))
+      .subscribe({
+        next: () => {
+          this.managing.set(false);
+          void this.router.navigate(['/home']);
+        },
+        error: (e: unknown) => {
+          this.managing.set(false);
+          this.manageError.set(toProblem(e));
+        },
+      });
   }
 
   protected pickableOf(c: PlatformCompany): string[] {

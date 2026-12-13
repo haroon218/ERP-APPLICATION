@@ -218,12 +218,18 @@ export class SkeletonComponent {
   protected readonly rows = computed(() => Array.from({ length: Math.max(1, this.lines()) }, (_, i) => i));
 }
 
-/** Empty state with a call to action. */
+/**
+ * Empty state with a call to action. It draws one quiet outline for every screen; the `icon` input
+ * is kept so existing screens still compile, but no emoji is shown.
+ */
 @Component({
   selector: 'erp-empty-state',
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <div class="icon" aria-hidden="true">{{ icon() }}</div>
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 13.5 6.2 6.6A1.5 1.5 0 0 1 7.6 5.5h8.8a1.5 1.5 0 0 1 1.4 1.1L20 13.5V18a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 18v-4.5Z" />
+      <path d="M4 13.5h4.5l1 2h5l1-2H20" />
+    </svg>
     <h3>{{ title() }}</h3>
     @if (message()) {
       <p>{{ message() }}</p>
@@ -239,8 +245,14 @@ export class SkeletonComponent {
       text-align: center;
     }
     .icon {
-      font-size: 32px;
-      line-height: 40px;
+      width: 36px;
+      height: 36px;
+      fill: none;
+      stroke: var(--text-disabled);
+      stroke-width: 1.4;
+      stroke-linejoin: round;
+      stroke-linecap: round;
+      margin-bottom: var(--sp-1);
     }
     h3 {
       margin: 0;
@@ -260,7 +272,8 @@ export class SkeletonComponent {
   `,
 })
 export class EmptyStateComponent {
-  readonly icon = input('📄');
+  /** Ignored (see the class comment). */
+  readonly icon = input('');
   readonly title = input.required<string>();
   readonly message = input('');
 }

@@ -2,6 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { Observable } from 'rxjs';
 import { Router, UrlTree, provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { ContextStore } from '../context/context.store';
@@ -234,6 +235,61 @@ describe('AuthStore, guards and context', () => {
     expect(nav).toHaveBeenCalledWith(['/login']);
   });
 
+  describe('super admin mode (ADR-0032)', () => {
+    const SESSION = { access_token: 'op1', expires_in: 900, tenant: { id: 't9', name: 'City Pharmacy', slug: 'city' } };
+    const OPERATOR_ME: Me = { ...ME, operator: true, permissions: ['*'] };
+
+    it('takes the console token, drops any company sign-in and keeps no token in storage', () => {
+      sessionStorage.setItem('erp.refresh', 'someone-else');
+      let me: Me | undefined;
+      auth.startOperator(SESSION).subscribe((m) => (me = m));
+      flushMe(OPERATOR_ME);
+      expect(me?.operator).toBeTrue();
+      expect(auth.accessToken()).toBe('op1');
+      expect(auth.can('core.user.create')).toBeTrue();
+      expect(auth.operatorAccount()).toEqual({ tenant_id: 't9', name: 'City Pharmacy', slug: 'city' });
+      expect(sessionStorage.getItem('erp.refresh')).toBeNull();
+      expect(JSON.stringify({ ...sessionStorage }) + JSON.stringify({ ...localStorage })).not.toContain('op1');
+    });
+
+    it('asks the console for a new token instead of refreshing', () => {
+      auth.startOperator(SESSION).subscribe();
+      flushMe(OPERATOR_ME);
+      let fresh = '';
+      auth.refresh().subscribe((t) => (fresh = t));
+      const req = ctrl.expectOne('/api/v1/platform/tenants/t9/session');
+      expect(req.request.method).toBe('POST');
+      req.flush({ ...SESSION, access_token: 'op2' });
+      expect(fresh).toBe('op2');
+      expect(auth.accessToken()).toBe('op2');
+      ctrl.expectNone('/api/v1/auth/refresh');
+    });
+
+    it('ends when the console refuses a new token', () => {
+      auth.startOperator(SESSION).subscribe();
+      flushMe(OPERATOR_ME);
+      let status = 0;
+      auth.refresh().subscribe({ error: (e) => (status = e.status) });
+      ctrl
+        .expectOne('/api/v1/platform/tenants/t9/session')
+        .flush({ title: 'Sign in again', status: 401, code: 'unauthorized' }, { status: 401, statusText: 'Unauthorized' });
+      expect(status).toBe(401);
+      expect(auth.operatorAccount()).toBeNull();
+      expect(auth.isAuthenticated()).toBeFalse();
+    });
+
+    it('leaves to the account in the console, without a sign-out call', () => {
+      auth.startOperator(SESSION).subscribe();
+      flushMe(OPERATOR_ME);
+      const nav = spyOn(TestBed.inject(Router), 'navigate').and.resolveTo(true);
+      auth.logout();
+      expect(nav).toHaveBeenCalledWith(['/platform/accounts', 't9']);
+      expect(auth.operatorAccount()).toBeNull();
+      expect(sessionStorage.getItem('erp.operator')).toBeNull();
+      ctrl.expectNone('/api/v1/auth/logout');
+    });
+  });
+
   describe('guards', () => {
     it('sends a signed-out user to /login with the page they wanted', async () => {
       const harness = await RouterTestingHarness.create();
@@ -266,8 +322,25 @@ describe('AuthStore, guards and context', () => {
 
     it('returns a UrlTree from the permission guard when denied', () => {
       signIn();
-      const result = TestBed.runInInjectionContext(() => permissionGuard('acct.journal.post_manual')({} as never, {} as never));
+      let result: unknown;
+      const guard = TestBed.runInInjectionContext(() => permissionGuard('acct.journal.post_manual')({} as never, {} as never)) as Observable<unknown>;
+      guard.subscribe((r) => (result = r));
       expect(result instanceof UrlTree).toBeTrue();
+    });
+
+    it('lets a reloaded session onto a guarded page: the permission guard waits for the restore', async () => {
+      // A reload of /pos: the refresh token is in the tab, nothing is in memory yet.
+      sessionStorage.setItem('erp.refresh', 'r0');
+      const harness = await RouterTestingHarness.create();
+      const done = harness.navigateByUrl('/sell');
+      await new Promise((r) => setTimeout(r));
+      const refresh = ctrl.expectOne('/api/v1/auth/refresh');
+      refresh.flush({ ...TOKENS, refresh_token: 'r1' });
+      flushMe(ME);
+      await done;
+      expect(TestBed.inject(Router).url).toBe('/sell');
+      // Both guards shared one refresh.
+      ctrl.expectNone('/api/v1/auth/refresh');
     });
   });
 

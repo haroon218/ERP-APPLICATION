@@ -3,7 +3,6 @@ import { REPORT_PERMISSIONS } from '../auth/report-permissions';
 export interface NavItem {
   label: string;
   route: string;
-  icon: string;
   /** Permission needed to see the entry; with a list, any one of them. Omitted = everyone. */
   permission?: string | string[];
   /** Extra words the command palette matches on. */
@@ -19,83 +18,84 @@ export interface NavGroup {
 export const NAV: NavGroup[] = [
   {
     label: 'Home',
-    items: [{ label: 'Dashboard', route: '/home', icon: '🏠', keywords: 'owner overview profit' }],
+    items: [{ label: 'Dashboard', route: '/home', keywords: 'owner overview profit' }],
   },
   {
     label: 'Sell',
     items: [
-      { label: 'Point of Sale', route: '/pos', icon: '🏪', permission: ['pos.sale.create', 'pos.shift.open'], keywords: 'register till cashier shift barcode' },
-      { label: 'Quick Sale', route: '/sales/quick', icon: '🧾', permission: 'sales.quick_sale.post', keywords: 'invoice sell bill' },
-      { label: 'Receive Payment', route: '/credit/receive', icon: '💵', permission: 'acct.receipt.post', keywords: 'khata collect' },
-      { label: 'Customers', route: '/parties/customers', icon: '👥', permission: 'core.party.view', keywords: 'khata udhaar credit' },
+      { label: 'Point of Sale', route: '/pos', permission: ['pos.sale.create', 'pos.shift.open'], keywords: 'register till cashier shift barcode' },
+      { label: 'Quick Sale', route: '/sales/quick', permission: 'sales.quick_sale.post', keywords: 'invoice sell bill' },
+      { label: 'Receive Payment', route: '/credit/receive', permission: 'acct.receipt.post', keywords: 'khata collect' },
+      { label: 'Customers', route: '/parties/customers', permission: 'core.party.view', keywords: 'khata udhaar credit' },
     ],
   },
   {
     label: 'Buy',
     items: [
-      { label: 'Quick Purchase', route: '/purchase/quick', icon: '🛒', permission: 'purchase.quick_purchase.create', keywords: 'buy vendor bill' },
-      { label: 'Purchase Orders', route: '/purchase/orders', icon: '📝', permission: 'purchase.order.view', keywords: 'po order approve receive grn' },
-      { label: 'Vendor Bills', route: '/purchase/bills', icon: '📑', permission: 'purchase.bill.view', keywords: 'invoice supplier match' },
-      { label: 'Pay Vendor', route: '/purchase/pay', icon: '💸', permission: 'acct.payment.create', keywords: 'payment supplier' },
-      { label: 'Payables', route: '/purchase/payables', icon: '📉', permission: 'purchase.bill.view', keywords: 'owe due aging' },
-      { label: 'Vendors', route: '/parties/vendors', icon: '🏭', permission: 'core.party.view', keywords: 'supplier' },
+      { label: 'Quick Purchase', route: '/purchase/quick', permission: 'purchase.quick_purchase.create', keywords: 'buy vendor bill' },
+      { label: 'Purchase Orders', route: '/purchase/orders', permission: 'purchase.order.view', keywords: 'po order approve receive grn' },
+      { label: 'Vendor Bills', route: '/purchase/bills', permission: 'purchase.bill.view', keywords: 'invoice supplier match' },
+      { label: 'Pay Vendor', route: '/purchase/pay', permission: 'acct.payment.create', keywords: 'payment supplier' },
+      { label: 'Payables', route: '/purchase/payables', permission: 'purchase.bill.view', keywords: 'owe due aging' },
+      { label: 'Vendors', route: '/parties/vendors', permission: 'core.party.view', keywords: 'supplier' },
     ],
   },
   {
     label: 'Make',
     items: [
-      { label: 'Assembly', route: '/make/assembly', icon: '🧩', permission: 'mfg.assembly.create', keywords: 'kit pack gift set recipe' },
-      { label: 'Break Bulk', route: '/make/break-bulk', icon: '⚖️', permission: 'mfg.assembly.create', keywords: 'sort grade waste yield' },
-      { label: 'Work Orders', route: '/make/work-orders', icon: '🏗️', permission: 'mfg.work_order.view', keywords: 'production manufacturing wip' },
-      { label: 'Costing Card', route: '/make/costing', icon: '🧮', permission: 'mfg.costing.view', keywords: 'recipe cost margin' },
-      { label: 'Lot Trace', route: '/make/trace', icon: '🔎', permission: 'mfg.assembly.view', keywords: 'batch recall traceability' },
+      { label: 'Assembly', route: '/make/assembly', permission: 'mfg.assembly.create', keywords: 'kit pack gift set recipe' },
+      { label: 'Break Bulk', route: '/make/break-bulk', permission: 'mfg.assembly.create', keywords: 'sort grade waste yield' },
+      { label: 'Work Orders', route: '/make/work-orders', permission: 'mfg.work_order.view', keywords: 'production manufacturing wip' },
+      { label: 'Costing Card', route: '/make/costing', permission: 'mfg.costing.view', keywords: 'recipe cost margin' },
+      { label: 'Lot Trace', route: '/make/trace', permission: 'mfg.assembly.view', keywords: 'batch recall traceability' },
     ],
   },
   {
     label: 'Stock',
     items: [
-      { label: 'Items', route: '/items', icon: '📦', permission: 'inventory.item.view', keywords: 'products' },
-      { label: 'Stock on Hand', route: '/inventory/stock', icon: '📊', permission: 'reports.inventory.view', keywords: 'balance valuation' },
+      { label: 'Items', route: '/items', permission: 'inventory.item.view', keywords: 'products' },
+      { label: 'Stock on Hand', route: '/inventory/stock', permission: 'reports.inventory.view', keywords: 'balance valuation' },
       // Stock moves between warehouses with or without the WMS module, so it is not under Warehouse.
-      { label: 'Transfers', route: '/warehouse/transfers', icon: '🔁', permission: 'inventory.transfer.view', keywords: 'move warehouse' },
+      { label: 'Transfers', route: '/warehouse/transfers', permission: 'inventory.transfer.view', keywords: 'move warehouse' },
     ],
   },
   {
     label: 'Warehouse',
     items: [
-      { label: 'Tasks', route: '/warehouse/tasks', icon: '📋', permission: 'wms.task.view', keywords: 'putaway pick handheld' },
-      { label: 'Receiving', route: '/warehouse/receiving', icon: '🚚', permission: 'wms.asn.view', keywords: 'asn dock inbound' },
-      { label: 'Putaway', route: '/warehouse/putaway', icon: '📥', permission: 'wms.task.create', keywords: 'bin store' },
-      { label: 'Shipping', route: '/warehouse/shipping', icon: '📤', permission: 'wms.shipment.view', keywords: 'pick pack ship wave' },
-      { label: 'Stock Counts', route: '/warehouse/counts', icon: '🔢', permission: 'wms.count.view', keywords: 'cycle count stock take' },
-      { label: 'Handheld Scanner', route: '/m', icon: '📱', permission: 'wms.task.view', keywords: 'mobile scanner barcode handheld pick putaway lookup' },
+      { label: 'Tasks', route: '/warehouse/tasks', permission: 'wms.task.view', keywords: 'putaway pick handheld' },
+      { label: 'Receiving', route: '/warehouse/receiving', permission: 'wms.asn.view', keywords: 'asn dock inbound' },
+      { label: 'Putaway', route: '/warehouse/putaway', permission: 'wms.task.create', keywords: 'bin store' },
+      { label: 'Shipping', route: '/warehouse/shipping', permission: 'wms.shipment.view', keywords: 'pick pack ship wave' },
+      { label: 'Stock Counts', route: '/warehouse/counts', permission: 'wms.count.view', keywords: 'cycle count stock take' },
+      { label: 'Handheld Scanner', route: '/m', permission: 'wms.task.view', keywords: 'mobile scanner barcode handheld pick putaway lookup' },
     ],
   },
   {
     label: 'People',
     items: [
-      { label: 'Employees', route: '/people/employees', icon: '🧑‍💼', permission: 'hr.employee.view', keywords: 'staff hr' },
-      { label: 'Attendance', route: '/people/attendance', icon: '🕘', permission: 'hr.attendance.view', keywords: 'punch late overtime' },
-      { label: 'Leave', route: '/people/leave', icon: '🌴', permission: 'hr.leave_request.view', keywords: 'holiday vacation' },
-      { label: 'Roster', route: '/people/roster', icon: '🗓️', permission: ['hr.roster.view', 'hr.roster.edit'], keywords: 'shift schedule rota week plan' },
+      { label: 'Employees', route: '/people/employees', permission: 'hr.employee.view', keywords: 'staff hr' },
+      { label: 'Attendance', route: '/people/attendance', permission: 'hr.attendance.view', keywords: 'punch late overtime' },
+      { label: 'Leave', route: '/people/leave', permission: 'hr.leave_request.view', keywords: 'holiday vacation' },
+      { label: 'Roster', route: '/people/roster', permission: ['hr.roster.view', 'hr.roster.edit'], keywords: 'shift schedule rota week plan' },
     ],
   },
   {
     label: 'Payroll',
-    items: [{ label: 'Payroll Runs', route: '/payroll/runs', icon: '💰', permission: 'payroll.run.view', keywords: 'salary payslip' }],
+    items: [{ label: 'Payroll Runs', route: '/payroll/runs', permission: 'payroll.run.view', keywords: 'salary payslip' }],
   },
   {
     label: 'Reports',
-    items: [{ label: 'Reports', route: '/reports', icon: '📈', permission: [...REPORT_PERMISSIONS], keywords: 'csv export sales purchases stock valuation expiry' }],
+    items: [{ label: 'Reports', route: '/reports', permission: [...REPORT_PERMISSIONS], keywords: 'csv export sales purchases stock valuation expiry' }],
   },
   {
     label: 'Settings',
     items: [
-      { label: 'Companies', route: '/settings/companies', icon: '🏢', permission: ['core.company.view', 'core.company.create'], keywords: 'business legal tax currency fiscal year' },
-      { label: 'Branches', route: '/settings/branches', icon: '🏬', permission: 'core.branch.view', keywords: 'shop outlet location store' },
-      { label: 'Warehouses', route: '/settings/warehouses', icon: '🏚️', permission: 'core.warehouse.view', keywords: 'godown store location bins' },
-      { label: 'Users', route: '/settings/users', icon: '👤', permission: 'core.user.view', keywords: 'staff login sign in password role access two-factor pin' },
-      { label: 'POS Registers', route: '/settings/pos-registers', icon: '🖥️', permission: 'pos.register.manage', keywords: 'till terminal counter cashier receipt printer' },
+      { label: 'Companies', route: '/settings/companies', permission: ['core.company.view', 'core.company.create'], keywords: 'business legal tax currency fiscal year' },
+      { label: 'Branches', route: '/settings/branches', permission: 'core.branch.view', keywords: 'shop outlet location store' },
+      { label: 'Warehouses', route: '/settings/warehouses', permission: 'core.warehouse.view', keywords: 'godown store location bins' },
+      { label: 'Users', route: '/settings/users', permission: 'core.user.view', keywords: 'staff login sign in password role access two-factor pin' },
+      { label: 'Roles & Permissions', route: '/settings/roles', permission: 'core.role.view', keywords: 'access menu sidebar what each role sees' },
+      { label: 'POS Registers', route: '/settings/pos-registers', permission: 'pos.register.manage', keywords: 'till terminal counter cashier receipt printer' },
     ],
   },
 ];

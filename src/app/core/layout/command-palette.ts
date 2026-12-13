@@ -47,7 +47,7 @@ export function searchNav(items: NavItem[], query: string, shown: (item: NavItem
         <ul id="erp-palette-list" role="listbox">
           @for (item of results(); track item.route; let i = $index) {
             <li role="option" [class.active]="i === active()" [attr.aria-selected]="i === active()" (mousedown)="go(item)" (mouseenter)="active.set(i)">
-              <span aria-hidden="true">{{ item.icon }}</span> {{ shown(item) }}
+              {{ shown(item) }}
             </li>
           } @empty {
             <li class="none">{{ 'palette.none' | transloco: { query: query() } }}</li>

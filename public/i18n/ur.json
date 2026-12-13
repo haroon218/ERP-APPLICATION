@@ -19,13 +19,8 @@
   "shell": {
     "skip": "مواد پر جائیں",
     "mainNav": "مرکزی نیویگیشن",
-    "favorites": "پسندیدہ",
-    "recent": "حالیہ",
-    "addFavorite": "پسندیدہ میں شامل کریں: {{ item }}",
-    "removeFavorite": "پسندیدہ سے ہٹائیں: {{ item }}",
     "expand": "سائیڈبار کھولیں",
     "collapse": "سائیڈبار سمیٹیں",
-    "collapseShort": "سمیٹیں",
     "company": "کمپنی",
     "branch": "برانچ",
     "openPalette": "کمانڈ پیلیٹ کھولیں (Ctrl+K)",
@@ -34,7 +29,16 @@
     "darkTheme": "گہری تھیم",
     "notifications": "اطلاعات",
     "noNotifications": "کوئی اطلاع نہیں",
-    "signOut": "سائن آؤٹ"
+    "signOut": "سائن آؤٹ",
+    "menu": "مینو",
+    "showMenu": "مینو دکھائیں",
+    "hideMenu": "مینو چھپائیں",
+    "openSection": "{{ section }} کھولیں",
+    "closeSection": "{{ section }} بند کریں",
+    "operator": "سپر ایڈمن",
+    "operatorManaging": "آپ {{ account }} کو پلیٹ فارم سپر ایڈمن کے طور پر سنبھال رہے ہیں۔ تبدیلیاں سپر ایڈمن کے نام درج ہوتی ہیں۔",
+    "backToConsole": "کنسول پر واپس",
+    "account": "اکاؤنٹ"
   },
   "palette": {
     "title": "کمانڈ پیلیٹ",
@@ -93,7 +97,8 @@
       "branches": "برانچیں",
       "warehouses": "گودام",
       "users": "صارفین",
-      "posRegisters": "POS رجسٹرز"
+      "posRegisters": "POS رجسٹرز",
+      "rolesPermissions": "رولز اور اجازتیں"
     }
   },
   "supervisor": {

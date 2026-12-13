@@ -184,5 +184,33 @@
     "roles": "Give the user at least one role.",
     "percent": "0 to 100.",
     "amount": "Enter an amount, e.g. 500."
+  },
+  "roles": {
+    "title": "Roles & Permissions",
+    "subtitle": "What each role may see and do. The sidebar shows a person only the screens their roles allow.",
+    "new": "New role",
+    "edit": "Edit role",
+    "empty": "No roles yet.",
+    "access": "Access",
+    "everything": "Everything",
+    "permissionCount": "{{ n }} permissions",
+    "kind": "Kind",
+    "builtIn": "Built-in",
+    "custom": "Custom",
+    "codeHint": "Short code, e.g. stock_clerk. It cannot change later.",
+    "screensTitle": "What this role sees",
+    "screensHint": "Tick the screens this role may open. A screen brings the permissions it needs.",
+    "all": "All",
+    "none": "None",
+    "detailTitle": "Detailed permissions",
+    "detailHint": "Every action a role can be given, by module. Use these to allow a screen but hold back one action, such as approving or deleting.",
+    "ownerNote": "The owner sees everything in the account. This role cannot be changed.",
+    "builtInNote": "Roles are set by the platform super admin. Ask the super admin to change what this role sees.",
+    "builtInEditNote": "This is a built-in role. Changes apply to everyone who holds it in this account.",
+    "saved": "Role {{ name }} saved",
+    "deleted": "Role {{ name }} deleted",
+    "delete": "Delete role",
+    "deleteConfirm": "Delete the role {{ name }}? It can only be deleted when nobody holds it.",
+    "notFound": "This role does not exist."
   }
 }

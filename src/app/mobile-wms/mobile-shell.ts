@@ -63,9 +63,9 @@ export class MobileTasks {
         <router-outlet />
       </main>
       <nav class="m-nav" [attr.aria-label]="'scanner.nav' | transloco">
-        <a routerLink="/m/tasks" routerLinkActive="on"><span aria-hidden="true">📋</span>{{ 'scanner.tab.tasks' | transloco }}</a>
-        <a routerLink="/m/scan" routerLinkActive="on"><span aria-hidden="true">🔎</span>{{ 'scanner.tab.lookup' | transloco }}</a>
-        <a routerLink="/m/count" routerLinkActive="on"><span aria-hidden="true">🔢</span>{{ 'scanner.tab.count' | transloco }}</a>
+        <a routerLink="/m/tasks" routerLinkActive="on">{{ 'scanner.tab.tasks' | transloco }}</a>
+        <a routerLink="/m/scan" routerLinkActive="on">{{ 'scanner.tab.lookup' | transloco }}</a>
+        <a routerLink="/m/count" routerLinkActive="on">{{ 'scanner.tab.count' | transloco }}</a>
       </nav>
     </div>
   `,

@@ -10,6 +10,8 @@ const warehouses = () => import('./warehouse-list.page').then((m) => m.Warehouse
 const warehouse = () => import('./warehouse-form.page').then((m) => m.WarehouseFormPage);
 const users = () => import('./user-list.page').then((m) => m.UserListPage);
 const user = () => import('./user-form.page').then((m) => m.UserFormPage);
+const roles = () => import('./role-list.page').then((m) => m.RoleListPage);
+const role = () => import('./role-form.page').then((m) => m.RoleFormPage);
 const registers = () => import('./register-list.page').then((m) => m.RegisterListPage);
 const register = () => import('./register-form.page').then((m) => m.RegisterFormPage);
 
@@ -34,6 +36,9 @@ export const SETTINGS_ROUTES: Routes = [
       { path: 'users/new', title: 'New user', canActivate: [permissionGuard('core.user.create')], loadComponent: user },
       { path: 'users/:id', title: 'User', canActivate: [permissionGuard('core.user.view')], loadComponent: user },
       // pos.PermRegisterManage (backend/internal/modules/pos/pos.go): creating and changing registers.
+      { path: 'roles', title: 'Roles & Permissions', canActivate: [permissionGuard('core.role.view')], loadComponent: roles },
+      { path: 'roles/new', title: 'New role', canActivate: [permissionGuard('core.role.create')], loadComponent: role },
+      { path: 'roles/:id', title: 'Role', canActivate: [permissionGuard('core.role.view')], loadComponent: role },
       { path: 'pos-registers', title: 'POS registers', canActivate: [permissionGuard('pos.register.manage')], loadComponent: registers },
       { path: 'pos-registers/new', title: 'New POS register', canActivate: [permissionGuard('pos.register.manage')], loadComponent: register },
       { path: 'pos-registers/:id', title: 'POS register', canActivate: [permissionGuard('pos.register.manage')], loadComponent: register },

@@ -19,13 +19,8 @@
   "shell": {
     "skip": "Skip to content",
     "mainNav": "Main navigation",
-    "favorites": "Favorites",
-    "recent": "Recent",
-    "addFavorite": "Add to favorites: {{ item }}",
-    "removeFavorite": "Remove from favorites: {{ item }}",
     "expand": "Expand sidebar",
     "collapse": "Collapse sidebar",
-    "collapseShort": "Collapse",
     "company": "Company",
     "branch": "Branch",
     "openPalette": "Open command palette (Ctrl+K)",
@@ -34,7 +29,16 @@
     "darkTheme": "Switch to dark theme",
     "notifications": "Notifications",
     "noNotifications": "No notifications",
-    "signOut": "Sign out"
+    "signOut": "Sign out",
+    "menu": "Menu",
+    "showMenu": "Show menu",
+    "hideMenu": "Hide menu",
+    "openSection": "Open {{ section }}",
+    "closeSection": "Close {{ section }}",
+    "operator": "Super admin",
+    "operatorManaging": "You are managing {{ account }} as the platform super admin. Changes are recorded under the super admin.",
+    "backToConsole": "Back to console",
+    "account": "Account"
   },
   "palette": {
     "title": "Command palette",
@@ -93,7 +97,8 @@
       "branches": "Branches",
       "warehouses": "Warehouses",
       "users": "Users",
-      "posRegisters": "POS Registers"
+      "posRegisters": "POS Registers",
+      "rolesPermissions": "Roles & Permissions"
     }
   },
   "supervisor": {

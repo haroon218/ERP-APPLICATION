@@ -171,7 +171,7 @@ function monthRange(offset: number): { from: string; to: string; label: string }
                 </tbody>
               </table>
             } @else {
-              <p class="quiet">Nobody is overdue. 👍</p>
+              <p class="quiet">Nobody is overdue.</p>
             }
           </erp-card>
 
