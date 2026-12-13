@@ -160,6 +160,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/accounts/cheques.page').then((m) => m.ChequesPage),
       },
       {
+        path: 'accounts/tax',
+        title: 'Tax',
+        canActivate: [permissionGuard('acct.tax.view')],
+        loadComponent: () => import('./features/accounts/tax.page').then((m) => m.TaxPage),
+      },
+      {
         path: 'accounts/periods',
         title: 'Periods and year end',
         canActivate: [permissionGuard('core.fiscal_period.view')],

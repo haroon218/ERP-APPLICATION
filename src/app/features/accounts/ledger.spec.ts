@@ -2,6 +2,7 @@ import { chartFilter, subtypeLabel } from './chart.page';
 import { partySide } from './journal-form.page';
 import { AccountRow, JournalFormLine, accountProblem, chequeActions, chequeProblem, fiscalYears, journalBody, journalProblem, journalSource, journalTotals, matchCandidates } from './ledger.api';
 import { yearStart } from './statements.page';
+import { TaxCode, groupText, missingStarter, rateOn, taxCodeProblem } from './tax.api';
 
 const line = (o: Partial<JournalFormLine>): JournalFormLine => ({ key: 1, account_id: null, party: null, debit: '', credit: '', memo: '', ...o });
 const acc = (o: Partial<AccountRow>): AccountRow => ({ id: 'a', code: '1000', name: 'Cash', type: 'asset', subtype: 'cash', is_group: false, is_control: false, is_active: true, roles: [], version: 1, ...o });
@@ -84,5 +85,31 @@ describe('Accounts → Bank, cheques, periods', () => {
       ['2026', '2026-01-01', '2026-02-28', 1, 2],
     ]);
     expect(yearStart('2027-06-15')).toBe('2027-01-01');
+  });
+});
+
+describe('Accounts → Tax', () => {
+  const code = (o: Partial<TaxCode>): TaxCode => ({ id: 'g', code: 'GST18', name: 'Sales tax', kind: 'tax', treatment: 'standard', compound: false, recoverable: true, withholding_base: 'gross', active: true, rate: '18', version: 1, rates: [], ...o });
+
+  it('checks a new tax, finds the rate of a day and words a group', () => {
+    expect(taxCodeProblem({ code: 'GST18', name: 'Sales tax', rate: '', isNew: true, treatment: 'standard' })).toBe('Enter the rate in percent, e.g. 18.');
+    expect(taxCodeProblem({ code: 'EX', name: 'Exempt', rate: '', isNew: true, treatment: 'exempt' })).toBeNull();
+    expect(taxCodeProblem({ code: 'X', name: 'X', rate: '150', isNew: true, treatment: 'standard' })).toBe('A rate is a percentage up to 100.');
+    const rates = [
+      { id: '1', effective_from: '2024-07-01', rate: '17' },
+      { id: '2', effective_from: '2025-07-01T00:00:00Z', rate: '18' },
+    ];
+    expect(rateOn(rates, '2025-06-30')).toBe('17');
+    expect(rateOn(rates, '2025-07-01')).toBe('18');
+    expect(rateOn(rates, '2020-01-01')).toBeNull();
+    const codes = [code({}), code({ id: 'f', code: 'FT4', name: 'Further tax', rate: '4', recoverable: false })];
+    expect(groupText({ components: [{ tax_code_id: 'f', code: 'FT4', name: 'Further tax', sort_order: 2 }, { tax_code_id: 'g', code: 'GST18', name: 'Sales tax', sort_order: 1 }] }, codes)).toBe('Sales tax 18% + Further tax 4%');
+  });
+
+  it('adds only the starter taxes and groups that are missing', () => {
+    const m = missingStarter([code({})], [{ id: 'x', code: 'GST', name: 'Sales tax 18%', region: '', active: true, version: 1, components: [] }]);
+    expect(m.codes.map((c) => c.code)).toEqual(['FT4', 'ZR', 'EX']);
+    expect(m.groups.map((g) => g.code)).toEqual(['GST-UNREG', 'ZERO', 'EXEMPT']);
+    expect(missingStarter([], []).codes.length).toBe(4);
   });
 });

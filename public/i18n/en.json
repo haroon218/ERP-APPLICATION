@@ -117,7 +117,8 @@
       "journalEntries": "Journal Entries",
       "financialStatements": "Financial Statements",
       "chartOfAccounts": "Chart of Accounts",
-      "periodsAndYearEnd": "Periods and Year End"
+      "periodsAndYearEnd": "Periods and Year End",
+      "tax": "Tax"
     }
   },
   "supervisor": {

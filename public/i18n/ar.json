@@ -117,7 +117,8 @@
       "journalEntries": "قيود اليومية",
       "financialStatements": "القوائم المالية",
       "chartOfAccounts": "دليل الحسابات",
-      "periodsAndYearEnd": "الفترات وإقفال السنة"
+      "periodsAndYearEnd": "الفترات وإقفال السنة",
+      "tax": "الضريبة"
     }
   },
   "supervisor": {

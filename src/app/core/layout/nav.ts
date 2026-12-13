@@ -88,6 +88,7 @@ export const NAV: NavGroup[] = [
       { label: 'Cheques', route: '/accounts/cheques', permission: 'acct.cheque.view', keywords: 'cheque check pdc post dated bounce deposit' },
       { label: 'Journal Entries', route: '/accounts/journals', permission: 'acct.journal.view', keywords: 'journal voucher jv entry opening balances' },
       { label: 'Financial Statements', route: '/accounts/statements', permission: 'reports.acct.view', keywords: 'trial balance profit loss balance sheet ledger cash book' },
+      { label: 'Tax', route: '/accounts/tax', permission: 'acct.tax.view', keywords: 'gst sales tax fbr further tax withholding exempt zero rated return' },
       { label: 'Chart of Accounts', route: '/accounts/chart', permission: 'acct.account.view', keywords: 'accounts coa ledger heads' },
       { label: 'Periods and Year End', route: '/accounts/periods', permission: 'core.fiscal_period.view', keywords: 'close month lock year end closing fiscal' },
     ],
