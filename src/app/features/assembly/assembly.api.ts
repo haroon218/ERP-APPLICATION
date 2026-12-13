@@ -77,6 +77,17 @@ export interface BreakBulkRequest {
   notes?: string;
 }
 
+/** POST /mfg/repacks: several inputs (stock + packing) into one or more packed outputs. */
+export interface RepackRequest {
+  warehouse_id: string;
+  date: string;
+  inputs: InputLine[];
+  outputs: OutputLine[];
+  alloc_method: AllocMethod;
+  charges?: ChargeLine[];
+  notes?: string;
+}
+
 /** POST /mfg/unpacks body (UnpackInput). An empty labor_mode uses the company setting. */
 export interface UnpackRequest {
   warehouse_id: string;
@@ -157,6 +168,10 @@ export class AssemblyApi {
 
   mix(body: MixRequest, idempotencyKey: string): Observable<TransformResult> {
     return this.api.post<TransformResult>('/mfg/mixes', clean(body), { silent: true, idempotencyKey });
+  }
+
+  repack(body: RepackRequest, idempotencyKey: string): Observable<TransformResult> {
+    return this.api.post<TransformResult>('/mfg/repacks', clean(body), { silent: true, idempotencyKey });
   }
 
   unpack(body: UnpackRequest, idempotencyKey: string): Observable<TransformResult> {

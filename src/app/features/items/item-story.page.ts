@@ -140,7 +140,7 @@ export function storyTiles(st: ItemStory, seeCost: boolean, seeProfit: boolean):
               </table>
             </erp-card>
           } @empty {
-            <erp-card><erp-empty-state icon="📭" title="Nothing happened yet" message="This item has not been bought, made or sold in this period." /></erp-card>
+            <erp-card><erp-empty-state title="Nothing happened yet" message="This item has not been bought, made or sold in this period." /></erp-card>
           }
         }
       }
@@ -151,7 +151,7 @@ export function storyTiles(st: ItemStory, seeCost: boolean, seeProfit: boolean):
         } @else if (detail.loading() || !detail.data()) {
           <div class="pad"><erp-skeleton [lines]="3" height="22px" /></div>
         } @else if (!places().length) {
-          <erp-empty-state icon="📦" title="None in stock" message="This item has no stock in any warehouse." />
+          <erp-empty-state title="None in stock" message="This item has no stock in any warehouse." />
         } @else {
           <table class="erp-table">
             <thead>

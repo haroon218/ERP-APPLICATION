@@ -15,6 +15,9 @@ import { addDays, quickSaleBody, saleLineInputs } from './sales/quick-sale.page'
 import { costMethodOptions } from './items/costing-card';
 import { lossReasons, writeOffBody } from './items/write-off.api';
 import { unpackBody, unpackSummary } from './assembly/unpack.page';
+import { combineBody, madeText } from './assembly/mix.page';
+import { breakBulkBody } from './assembly/break-bulk.page';
+import { clean } from '../shared/util/body';
 import { blankPart, laborOf, recipeBody, recipeCost, recipeKind } from './items/recipe.api';
 import { ApprovalNote, OnApprovalRow, approvalBody, keptValue, outNotes, overdue, settleBody, settleProblem, settleRows, stillOut } from './sales/approval.api';
 
@@ -110,6 +113,13 @@ describe('Quick Purchase batches (pharmacy template)', () => {
       [undefined, undefined],
     ]);
   });
+
+  it('spreads freight by the chosen basis (Scenario 10a: by weight)', () => {
+    const lines = [{ ...blankItemLine(), item: fan, qty: '1', price: '2800' }];
+    expect(quickPurchaseBody({ ...form(lines), charges: '3000' }).charges).toEqual([{ charge_type: 'freight', amount: '3000.0000', alloc_method: 'value' }]);
+    expect(quickPurchaseBody({ ...form(lines), charges: '3000', chargeShare: 'weight' }).charges![0].alloc_method).toBe('weight');
+    expect(quickPurchaseBody({ ...form(lines), chargeShare: 'weight' }).charges).toBeUndefined();
+  });
 });
 
 describe('Receive Payment preview rows', () => {
@@ -133,7 +143,51 @@ describe('Receive Payment preview rows', () => {
   });
 });
 
+describe('Mix and Repack (Scenario 10e)', () => {
+  const g = (id: string, name: string): ItemRef => ({ ...rice, id, name, base_uom_id: 'g', base_uom_code: 'g', uoms: [{ uom_id: 'kg', code: 'kg', factor: '1000', precision: 3 }] });
+  const jewelry = g('j', 'Mixed Jewelry');
+  const beads = g('b', 'Beads');
+  const mixItem = g('m', 'Jewelry Mix');
+  const packet: ItemRef = { ...fan, id: 'p', name: 'Packet' };
+  const packs: ItemRef = { ...fan, id: 'mp', name: 'Mix Packet 250 g' };
+  const ins = [
+    { _id: 1, item: jewelry, qty: '10', uom_id: 'kg' },
+    { _id: 2, item: beads, qty: '20000', uom_id: 'g' },
+    { _id: 3, item: null, qty: '', uom_id: '' },
+  ];
+
+  it('sends a mix as one output plus waste, units by code', () => {
+    const body = combineBody('mix', 'w', '2027-01-10', ins, [{ _id: 4, item: mixItem, qty: '30000', waste: 'no' }], 'qty') as never as Record<string, unknown>;
+    expect(body['inputs']).toEqual([{ item_id: 'j', qty: '10', uom: 'kg' }, { item_id: 'b', qty: '20000', uom: 'g' }]);
+    expect(body['output']).toEqual({ item_id: 'm', qty: '30000', uom: 'g' });
+    expect(body['waste']).toBeUndefined();
+    expect(body['outputs']).toBeUndefined();
+  });
+
+  it('sends a repack with every output and the cost sharing', () => {
+    const rIns = [{ _id: 1, item: mixItem, qty: '30', uom_id: 'kg' }, { _id: 2, item: packet, qty: '120', uom_id: 'pcs' }];
+    const body = combineBody('repack', 'w', '2027-01-10', rIns, [{ _id: 4, item: packs, qty: '120', waste: 'no' }], 'qty') as never as Record<string, unknown>;
+    expect(body['outputs']).toEqual([{ item_id: 'mp', qty: '120', uom: 'pcs', is_waste: undefined }]);
+    expect(body['alloc_method']).toBe('qty');
+  });
+
+  it('describes what was made with its cost per unit', () => {
+    const res = { outputs: [{ item_id: 'mp', lot_id: '', qty: '120.000000', qty2: '0', is_waste: false, unit_cost: '348.3333', cost: '41800.0000' }] } as never;
+    expect(madeText(res, [{ _id: 1, item: packs, qty: '120', waste: 'no' }])).toEqual(['120 pcs Mix Packet 250 g cost 41,800.00 (348.3333 per pcs)']);
+  });
+});
+
 describe('Assembly and Break Bulk helpers', () => {
+  it('sends waste with no item, in the opened item\'s base unit (Scenario 10b)', () => {
+    const bulk: ItemRef = { ...rice, id: 'j', base_uom_id: 'g', base_uom_code: 'g', uoms: [{ uom_id: 'kg', code: 'kg', factor: '1000', precision: 3 }] };
+    const piece: ItemRef = { ...fan, id: 'pc' };
+    const rows = [{ _id: 1, item: piece, qty: '480', waste: 'no' as const }];
+    const body = clean(breakBulkBody('w', '2027-01-02', bulk, '10', 'kg', rows, 'qty', '400'));
+    expect(body.input).toEqual({ item_id: 'j', qty: '10', uom: 'kg' });
+    expect(body.outputs as unknown[]).toEqual([{ item_id: 'pc', qty: '480', uom: 'pcs' }, { qty: '400', uom: 'g', is_waste: true }]);
+    expect(breakBulkBody('w', '2027-01-02', bulk, '10', 'kg', rows, 'qty').outputs.length).toBe(1);
+  });
+
   it('scales a recipe line to the quantity being made', () => {
     expect(scaleBomQty('2', '1', '10', 0)).toBe('20');
     expect(scaleBomQty('0.25', '1', '3', 3)).toBe('0.75');

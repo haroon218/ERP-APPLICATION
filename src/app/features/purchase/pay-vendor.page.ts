@@ -126,13 +126,13 @@ export function payVendorBody(f: PayVendorForm): PayVendorRequest {
             }
           </div>
           @if (!vendor()) {
-            <erp-empty-state icon="🏭" title="Choose a vendor" message="Their unpaid bills appear here, oldest first." />
+            <erp-empty-state title="Choose a vendor" message="Their unpaid bills appear here, oldest first." />
           } @else if (open.error(); as err) {
             <erp-error-state [problem]="err" (retry)="loadOpen()" />
           } @else if (open.loading()) {
             <div class="pad"><erp-skeleton [lines]="4" height="24px" /></div>
           } @else if (!items().length) {
-            <erp-empty-state icon="✅" title="Nothing is owed" message="A payment saved now is kept as an advance to this vendor." />
+            <erp-empty-state title="Nothing is owed" message="A payment saved now is kept as an advance to this vendor." />
           } @else {
             <table class="erp-table">
               <thead>

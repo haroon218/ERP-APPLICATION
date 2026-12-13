@@ -87,7 +87,7 @@ const today = (): string => new Date().toISOString().slice(0, 10);
         } @else if (loading()) {
           <div class="pad"><erp-skeleton [lines]="6" height="28px" /></div>
         } @else if (!employees().length) {
-          <erp-empty-state icon="🗓️" [title]="'roster.noEmployees' | transloco" [message]="'roster.noEmployeesHint' | transloco" />
+          <erp-empty-state [title]="'roster.noEmployees' | transloco" [message]="'roster.noEmployeesHint' | transloco" />
         } @else {
           @if (!shifts().length) {
             <p class="note">{{ 'roster.noShifts' | transloco }}</p>

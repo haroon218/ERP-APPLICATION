@@ -108,7 +108,7 @@ const blankRow = (): PutawayRow => ({ _id: newRowId(), item: null, lots: [], lot
       @if (made(); as tasks) {
         <erp-card title="Tasks made" [flush]="true">
           @if (!tasks.length) {
-            <erp-empty-state icon="📭" title="No task was needed" message="The goods may already be in a storage bin." />
+            <erp-empty-state title="No task was needed" message="The goods may already be in a storage bin." />
           } @else {
             <table class="erp-table">
               <thead>

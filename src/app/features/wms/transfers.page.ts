@@ -135,7 +135,7 @@ const blank = (): TransferLineRow => ({ _id: newRowId(), item: null, qty: '' });
         <p>The goods leave {{ wh.name(active()?.from_warehouse_id) }} and are in transit until received.</p>
       } @else {
         @if (!receiveRows().length) {
-          <erp-empty-state icon="📭" title="Lines not known here" message="The transfer lines are kept on the device that created the transfer. Receive it there." />
+          <erp-empty-state title="Lines not known here" message="The transfer lines are kept on the device that created the transfer. Receive it there." />
         } @else {
           <erp-form-field label="Into bin">
             <erp-select [options]="binOptions()" [(value)]="toBinId" [clearable]="true" placeholder="No bin" ariaLabel="Into bin" />

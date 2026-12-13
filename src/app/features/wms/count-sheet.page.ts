@@ -81,7 +81,7 @@ type CountAction = 'start' | 'post' | 'cancel';
         } @else if (sheet.loading() && !sheet.data()) {
           <div class="pad"><erp-skeleton [lines]="6" height="24px" /></div>
         } @else if (!rows().length) {
-          <erp-empty-state icon="📋" title="Nothing on this sheet" message="The selection had no stock to count." />
+          <erp-empty-state title="Nothing on this sheet" message="The selection had no stock to count." />
         } @else {
           <p class="pad muted">{{ counted() }} of {{ rows().length }} lines counted.</p>
           <table class="erp-table">

@@ -98,7 +98,7 @@ const TASK_STATUSES = [
     </erp-page-header>
 
     @if (!wh.id()) {
-      <erp-card><erp-empty-state icon="🏬" title="Choose a warehouse" [message]="wh.failed() ? 'Warehouses could not be loaded.' : 'Tasks are listed per warehouse.'" /></erp-card>
+      <erp-card><erp-empty-state title="Choose a warehouse" [message]="wh.failed() ? 'Warehouses could not be loaded.' : 'Tasks are listed per warehouse.'" /></erp-card>
     } @else {
       <div class="doc-stack">
         @if (canDashboard) {
@@ -120,7 +120,7 @@ const TASK_STATUSES = [
           } @else if (mine.loading() && !mine.data()) {
             <div class="pad"><erp-skeleton [lines]="4" height="24px" /></div>
           } @else if (!(mine.data() ?? []).length) {
-            <erp-empty-state icon="✅" title="No tasks for you" message="New putaway and pick tasks appear here in walking order." />
+            <erp-empty-state title="No tasks for you" message="New putaway and pick tasks appear here in walking order." />
           } @else {
             <table class="erp-table">
               <thead>

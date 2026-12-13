@@ -50,6 +50,8 @@ export const NAV: NavGroup[] = [
       { label: 'Assembly', route: '/make/assembly', permission: 'mfg.assembly.create', keywords: 'kit pack gift set recipe' },
       { label: 'Unpack', route: '/make/unpack', permission: 'mfg.assembly.create', keywords: 'open kit gift set parts dismantle disassemble' },
       { label: 'Break Bulk', route: '/make/break-bulk', permission: 'mfg.assembly.create', keywords: 'sort grade waste yield' },
+      { label: 'Mix', route: '/make/mix', permission: 'mfg.assembly.create', keywords: 'blend combine bulk' },
+      { label: 'Repack', route: '/make/repack', permission: 'mfg.assembly.create', keywords: 'pack packet portion bulk' },
       { label: 'Work Orders', route: '/make/work-orders', permission: 'mfg.work_order.view', keywords: 'production manufacturing wip' },
       { label: 'Costing Card', route: '/make/costing', permission: 'mfg.costing.view', keywords: 'recipe cost margin' },
       { label: 'Lot Trace', route: '/make/trace', permission: 'mfg.assembly.view', keywords: 'batch recall traceability' },
@@ -74,6 +76,12 @@ export const NAV: NavGroup[] = [
       { label: 'Shipping', route: '/warehouse/shipping', permission: 'wms.shipment.view', keywords: 'pick pack ship wave' },
       { label: 'Stock Counts', route: '/warehouse/counts', permission: 'wms.count.view', keywords: 'cycle count stock take' },
       { label: 'Handheld Scanner', route: '/m', permission: 'wms.task.view', keywords: 'mobile scanner barcode handheld pick putaway lookup' },
+    ],
+  },
+  {
+    label: 'Accounts',
+    items: [
+      { label: 'Expenses', route: '/accounts/expenses', permission: ['acct.expense.view', 'acct.expense.create'], keywords: 'rent electricity bill fuel spend kharcha voucher' },
     ],
   },
   {

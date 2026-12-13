@@ -73,6 +73,8 @@ export function computePurchaseTotals(lineAmounts: string[], charges: string, pa
   };
 }
 
+export type ChargeShare = 'value' | 'weight' | 'qty';
+
 export interface QuickPurchaseForm {
   vendorId: string;
   docDate: string;
@@ -80,6 +82,8 @@ export interface QuickPurchaseForm {
   vendorRef: string;
   lines: ItemLine[];
   charges: string;
+  /** How the charges are spread over the lines; value when left out. */
+  chargeShare?: ChargeShare;
   paidNow: string;
   method: PaymentMethod;
   payRef: string;
@@ -109,7 +113,7 @@ export function quickPurchaseBody(f: QuickPurchaseForm): QuickPurchaseRequest {
           expiry_date: lot ? opt(String(l['expiry_date'] ?? '')) : undefined,
         };
       }),
-    charges: dec(f.charges).gt(0) ? [{ charge_type: 'freight', amount: toMoneyString(f.charges), alloc_method: 'value' }] : undefined,
+    charges: dec(f.charges).gt(0) ? [{ charge_type: 'freight', amount: toMoneyString(f.charges), alloc_method: f.chargeShare ?? 'value' }] : undefined,
     payment: dec(f.paidNow).gt(0) ? { method: f.method, amount: toMoneyString(f.paidNow), reference: opt(f.payRef) } : undefined,
   };
 }
@@ -207,6 +211,11 @@ export function expiryLine(l: ItemLine): boolean {
             <erp-form-field [label]="'purchase.quick.charges' | transloco" [hint]="'purchase.quick.chargesHint' | transloco">
               <erp-decimal-input [(value)]="charges" [precision]="2" [ariaLabel]="'purchase.quick.charges' | transloco" />
             </erp-form-field>
+            @if (totals().charges !== '0.00') {
+              <erp-form-field [label]="'purchase.quick.shareBy' | transloco">
+                <erp-select [options]="shareOptions()" [(value)]="chargeShare" [ariaLabel]="'purchase.quick.shareBy' | transloco" />
+              </erp-form-field>
+            }
             <dl class="totals">
               <dt>{{ 'purchase.quick.items' | transloco }}</dt>
               <dd>{{ totals().subtotal | money }}</dd>
@@ -274,6 +283,11 @@ export class QuickPurchasePage {
   protected readonly vendorRef = signal('');
   protected readonly rows = signal<ItemLine[]>([blankItemLine()]);
   protected readonly charges = signal('');
+  protected readonly chargeShare = signal<ChargeShare | null>('value');
+  protected readonly shareOptions = computed(() => {
+    const t = this.t();
+    return (['value', 'weight', 'qty'] as const).map((v) => ({ value: v, label: t(`purchase.quick.share.${v}`) }));
+  });
   protected readonly paidNow = signal('');
   protected readonly method = signal<PaymentMethod | null>('cash');
   protected readonly payRef = signal('');
@@ -401,6 +415,7 @@ export class QuickPurchasePage {
       vendorRef: this.vendorRef(),
       lines: this.rows(),
       charges: this.charges(),
+      chargeShare: this.chargeShare() ?? 'value',
       paidNow: this.hasPayment() ? this.paidNow() : '',
       method: this.method() ?? 'cash',
       payRef: this.payRef(),
@@ -435,6 +450,7 @@ export class QuickPurchasePage {
     this.vendorRef.set('');
     this.rows.set([blankItemLine()]);
     this.charges.set('');
+    this.chargeShare.set('value');
     this.paidNow.set('');
     this.dueDate.set('');
     this.payRef.set('');

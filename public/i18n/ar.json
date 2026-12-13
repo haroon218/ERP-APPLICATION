@@ -59,7 +59,8 @@
       "people": "الموظفون",
       "payroll": "الرواتب",
       "reports": "التقارير",
-      "settings": "الإعدادات"
+      "settings": "الإعدادات",
+      "accounts": "الحسابات"
     },
     "item": {
       "dashboard": "لوحة المعلومات",
@@ -75,6 +76,8 @@
       "vendors": "الموردون",
       "assembly": "التجميع",
       "breakBulk": "تفكيك الكميات",
+      "mix": "خلط",
+      "repack": "إعادة التعبئة",
       "workOrders": "أوامر العمل",
       "costingCard": "بطاقة التكلفة",
       "lotTrace": "تتبع الدفعات",
@@ -104,7 +107,8 @@
       "onApproval": "بضاعة تحت التجربة",
       "lendCash": "إقراض نقدي",
       "invoices": "الفواتير",
-      "returns": "المرتجعات"
+      "returns": "المرتجعات",
+      "expenses": "المصروفات"
     }
   },
   "supervisor": {

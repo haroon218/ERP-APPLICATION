@@ -66,7 +66,7 @@ export function traceIndent(n: Pick<TraceNode, 'depth'>): string {
       </erp-card>
 
       @if (!asked()) {
-        <erp-card><erp-empty-state icon="🔎" title="Choose an item and a lot" message="Trace backward to see the parts and vendors behind it, or forward to see what it was used in." /></erp-card>
+        <erp-card><erp-empty-state title="Choose an item and a lot" message="Trace backward to see the parts and vendors behind it, or forward to see what it was used in." /></erp-card>
       } @else {
         <erp-card [title]="direction() === 'backward' ? 'Made from' : 'Used in'" [flush]="true">
           @if (trace.error(); as err) {
@@ -74,7 +74,7 @@ export function traceIndent(n: Pick<TraceNode, 'depth'>): string {
           } @else if (trace.loading()) {
             <div class="pad"><erp-skeleton [lines]="4" height="24px" /></div>
           } @else if (!(trace.data() ?? []).length) {
-            <erp-empty-state icon="📭" title="Nothing to trace" message="No assembly, break bulk or work order used this lot." />
+            <erp-empty-state title="Nothing to trace" message="No assembly, break bulk or work order used this lot." />
           } @else {
             <table class="erp-table">
               <thead>

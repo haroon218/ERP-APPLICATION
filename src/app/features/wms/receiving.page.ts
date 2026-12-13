@@ -123,7 +123,7 @@ export function receiptLines(rows: { line_id: string; qty: string }[]): { line_i
           } @else if (lines.loading() && !lines.data()) {
             <div class="pad"><erp-skeleton [lines]="4" height="24px" /></div>
           } @else if (!rows().length) {
-            <erp-empty-state icon="📦" title="No lines" message="This delivery has nothing to receive." />
+            <erp-empty-state title="No lines" message="This delivery has nothing to receive." />
           } @else {
             <table class="erp-table">
               <thead>

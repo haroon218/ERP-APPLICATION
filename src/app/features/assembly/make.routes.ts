@@ -23,6 +23,20 @@ export const MAKE_ROUTES: Routes = [
     loadComponent: () => import('./break-bulk.page').then((m) => m.BreakBulkPage),
   },
   {
+    path: 'mix',
+    title: 'Mix',
+    data: { kind: 'mix' },
+    canActivate: [permissionGuard('mfg.assembly.create')],
+    loadComponent: () => import('./mix.page').then((m) => m.MixPage),
+  },
+  {
+    path: 'repack',
+    title: 'Repack',
+    data: { kind: 'repack' },
+    canActivate: [permissionGuard('mfg.assembly.create')],
+    loadComponent: () => import('./mix.page').then((m) => m.MixPage),
+  },
+  {
     path: 'work-orders',
     title: 'Work orders',
     canActivate: [permissionGuard('mfg.work_order.view')],

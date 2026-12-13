@@ -59,7 +59,8 @@
       "people": "People",
       "payroll": "Payroll",
       "reports": "Reports",
-      "settings": "Settings"
+      "settings": "Settings",
+      "accounts": "Accounts"
     },
     "item": {
       "dashboard": "Dashboard",
@@ -75,6 +76,8 @@
       "vendors": "Vendors",
       "assembly": "Assembly",
       "breakBulk": "Break Bulk",
+      "mix": "Mix",
+      "repack": "Repack",
       "workOrders": "Work Orders",
       "costingCard": "Costing Card",
       "lotTrace": "Lot Trace",
@@ -104,7 +107,8 @@
       "onApproval": "On Approval",
       "lendCash": "Lend Cash",
       "invoices": "Invoices",
-      "returns": "Returns"
+      "returns": "Returns",
+      "expenses": "Expenses"
     }
   },
   "supervisor": {

@@ -24,10 +24,10 @@ import { AssemblyApi, CostingCard } from './assembly.api';
       </erp-card>
 
       @if (!item()) {
-        <erp-card><erp-empty-state icon="🧾" title="Choose an item" message="Its recipe, part costs and margin appear here." /></erp-card>
+        <erp-card><erp-empty-state title="Choose an item" message="Its recipe, part costs and margin appear here." /></erp-card>
       } @else if (card.error(); as err) {
         @if (err.code === 'no_recipe' || err.status === 404) {
-          <erp-card><erp-empty-state icon="📭" title="No recipe" message="This item has no recipe yet, so there is nothing to cost." /></erp-card>
+          <erp-card><erp-empty-state title="No recipe" message="This item has no recipe yet, so there is nothing to cost." /></erp-card>
         } @else {
           <erp-card><erp-error-state [problem]="err" (retry)="load()" /></erp-card>
         }

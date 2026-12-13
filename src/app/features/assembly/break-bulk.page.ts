@@ -44,14 +44,17 @@ export function breakBulkBody(
   uomId: string | null,
   rows: OutRow[],
   allocMethod: AllocMethod,
+  waste = '',
 ): BreakBulkRequest {
+  const unit = source.base_uom_code || undefined;
   return {
     warehouse_id: warehouseId,
     date: rfc3339(docDate),
     input: { item_id: source.id, qty, uom: uomOf(source, uomId ?? '')?.code || source.base_uom_code || undefined },
     outputs: rows
       .filter((r) => r.item)
-      .map((r) => ({ item_id: r.item!.id, qty: r.qty, uom: r.item!.base_uom_code || undefined, is_waste: r.waste === 'yes' || undefined })),
+      .map((r) => ({ item_id: r.item!.id, qty: r.qty, uom: r.item!.base_uom_code || undefined, is_waste: r.waste === 'yes' || undefined }))
+      .concat(dec(waste || '0').gt(0) ? [{ item_id: '', qty: waste, uom: unit, is_waste: true }] : []),
     alloc_method: allocMethod,
   };
 }
@@ -125,6 +128,9 @@ export function breakBulkBody(
             <p class="line-error" role="alert">{{ msg }}</p>
           }
           <div class="foot">
+            <erp-form-field [label]="'Waste, thrown away (' + (source()?.base_uom_code ?? '') + ')'" hint="Broken or lost. It takes no cost: the good outputs carry it.">
+              <erp-decimal-input [(value)]="waste" [precision]="sourcePrecision()" ariaLabel="Waste thrown away" />
+            </erp-form-field>
             <erp-form-field label="Share the cost between outputs">
               <erp-select [options]="allocOptions" [(value)]="allocMethod" ariaLabel="Cost sharing" />
             </erp-form-field>
@@ -151,7 +157,7 @@ export function breakBulkBody(
     }
     .foot {
       display: grid;
-      grid-template-columns: 280px minmax(0, 1fr);
+      grid-template-columns: 220px 280px minmax(0, 1fr);
       gap: var(--sp-4);
       align-items: end;
       padding: var(--sp-3);
@@ -194,6 +200,7 @@ export class BreakBulkPage {
   protected readonly warehouseId = signal<string | null>(null);
   protected readonly docDate = signal(today());
   protected readonly rows = signal<OutRow[]>([blankOut()]);
+  protected readonly waste = signal('');
   protected readonly allocMethod = signal<AllocMethod | null>('qty');
 
   protected readonly saving = signal(false);
@@ -216,7 +223,7 @@ export class BreakBulkPage {
     const s = this.source();
     const outs = this.rows().filter((r) => r.item && r.qty !== '');
     if (!s || !outs.length || outs.some((r) => r.item!.base_uom_id !== s.base_uom_id)) return null;
-    const diff = breakBulkDifference(this.sourceBase(), outs.map((r) => r.qty));
+    const diff = breakBulkDifference(this.sourceBase(), [...outs.map((r) => r.qty), this.waste() || '0']);
     const d = dec(diff);
     return { sign: d.eq(0) ? 0 : d.gt(0) ? 1 : -1, text: trimZeros(toFixed(d.abs(), 6)) };
   });
@@ -287,7 +294,7 @@ export class BreakBulkPage {
       this.toast.warning('Cannot save yet', Object.values(errors)[0]);
       return;
     }
-    const body = breakBulkBody(this.warehouseId()!, this.docDate(), this.source()!, this.qty(), this.uomId(), this.rows(), this.allocMethod() ?? 'qty');
+    const body = breakBulkBody(this.warehouseId()!, this.docDate(), this.source()!, this.qty(), this.uomId(), this.rows(), this.allocMethod() ?? 'qty', this.waste());
     this.saving.set(true);
     this.api.breakBulk(body, this.idempotencyKey).subscribe({
       next: (res) => {
@@ -309,6 +316,7 @@ export class BreakBulkPage {
     this.setSource(null);
     this.qty.set('1');
     this.rows.set([blankOut()]);
+    this.waste.set('');
     this.errors.set({});
     this.saveError.set(null);
     this.saving.set(false);

@@ -91,7 +91,7 @@ export function leaveTypeOptions(types: LeaveType[], balances: LeaveBalance[]): 
       </erp-card>
 
       @if (!employee()) {
-        <erp-card><erp-empty-state icon="🌴" title="Choose an employee" message="Their leave balances appear here, and leave can be asked for." /></erp-card>
+        <erp-card><erp-empty-state title="Choose an employee" message="Their leave balances appear here, and leave can be asked for." /></erp-card>
       } @else {
         <erp-card title="Balances" [flush]="true">
           @if (balances.error(); as err) {
@@ -99,7 +99,7 @@ export function leaveTypeOptions(types: LeaveType[], balances: LeaveBalance[]): 
           } @else if (balances.loading() && !balances.data()) {
             <div class="pad"><erp-skeleton [lines]="3" height="20px" /></div>
           } @else if (!(balances.data() ?? []).length) {
-            <erp-empty-state icon="📭" title="No leave balances" message="Leave types are given to employees by the yearly accrual." />
+            <erp-empty-state title="No leave balances" message="Leave types are given to employees by the yearly accrual." />
           } @else {
             <table class="erp-table">
               <thead>

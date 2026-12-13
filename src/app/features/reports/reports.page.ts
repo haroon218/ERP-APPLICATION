@@ -65,7 +65,7 @@ import {
         } @else if (catalog.loading() && !catalog.data()) {
           <div class="pad"><erp-skeleton [lines]="6" height="18px" /></div>
         } @else if (!groups().length) {
-          <erp-empty-state icon="📭" title="No reports" message="Ask an administrator for a reports permission." />
+          <erp-empty-state title="No reports" message="Ask an administrator for a reports permission." />
         } @else {
           <nav class="list" aria-label="Reports">
             @for (g of groups(); track g.label) {
@@ -126,7 +126,7 @@ import {
             />
           </erp-card>
         } @else {
-          <erp-card><erp-empty-state icon="📈" title="Choose a report" message="Pick a report on the left. Any report can be downloaded as CSV." /></erp-card>
+          <erp-card><erp-empty-state title="Choose a report" message="Pick a report on the left. Any report can be downloaded as CSV." /></erp-card>
         }
       </div>
     </div>

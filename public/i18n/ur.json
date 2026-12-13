@@ -59,7 +59,8 @@
       "people": "عملہ",
       "payroll": "تنخواہ",
       "reports": "رپورٹس",
-      "settings": "ترتیبات"
+      "settings": "ترتیبات",
+      "accounts": "اکاؤنٹس"
     },
     "item": {
       "dashboard": "ڈیش بورڈ",
@@ -75,6 +76,8 @@
       "vendors": "سپلائرز",
       "assembly": "اسمبلی",
       "breakBulk": "بلک توڑیں",
+      "mix": "مکس",
+      "repack": "دوبارہ پیکنگ",
       "workOrders": "ورک آرڈر",
       "costingCard": "لاگت کارڈ",
       "lotTrace": "لاٹ ٹریس",
@@ -104,7 +107,8 @@
       "onApproval": "منظوری پر مال",
       "lendCash": "نقد قرض دیں",
       "invoices": "انوائسز",
-      "returns": "واپسی"
+      "returns": "واپسی",
+      "expenses": "اخراجات"
     }
   },
   "supervisor": {

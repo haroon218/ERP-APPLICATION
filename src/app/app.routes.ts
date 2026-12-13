@@ -93,6 +93,24 @@ export const routes: Routes = [
         loadComponent: () => import('./features/sales/return-list.page').then((m) => m.ReturnListPage),
       },
       {
+        path: 'accounts/expenses',
+        title: 'Expenses',
+        canActivate: [permissionGuard('acct.expense.view', 'acct.expense.create')],
+        loadComponent: () => import('./features/accounts/expense-list.page').then((m) => m.ExpenseListPage),
+      },
+      {
+        path: 'accounts/expenses/new',
+        title: 'Record expense',
+        canActivate: [permissionGuard('acct.expense.create')],
+        loadComponent: () => import('./features/accounts/expense-form.page').then((m) => m.ExpenseFormPage),
+      },
+      {
+        path: 'accounts/expenses/:id',
+        title: 'Expense',
+        canActivate: [permissionGuard('acct.expense.view', 'acct.expense.create')],
+        loadComponent: () => import('./features/accounts/expense-detail.page').then((m) => m.ExpenseDetailPage),
+      },
+      {
         path: 'sales/returns/new',
         title: 'Return goods',
         canActivate: [permissionGuard('sales.return.post')],
