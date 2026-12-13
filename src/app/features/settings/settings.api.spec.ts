@@ -59,6 +59,16 @@ describe('settings bodies (core/http.go contract)', () => {
     expect(body.name).toBe('Main Traders Ltd');
   });
 
+  it('sends a new stock valuation inside the settings, keeping the rest (ADR-0034)', () => {
+    const form = companyToForm(COMPANY);
+    expect(form.valuation).toBe('wavg');
+    expect(companyBody(form, COMPANY).settings).toBe(COMPANY.settings);
+    expect(companyBody({ ...form, valuation: 'fifo' }, COMPANY).settings).toEqual({ pos: { round_to: '5' }, valuation_method: 'fifo' });
+    const fefo = { ...COMPANY, settings: { valuation_method: 'fefo' } };
+    expect(companyToForm(fefo).valuation).toBe('fefo');
+    expect(companyBody(companyToForm(fefo), fefo).settings).toBe(fefo.settings);
+  });
+
   it('checks company fields like the server', () => {
     expect(validateCompany({ ...blankCompany(), code: '', name: '' }, true)).toEqual(jasmine.objectContaining({ code: 'required', name: 'required' }));
     expect(validateCompany({ ...blankCompany(), code: '-X', name: 'A' }, true)['code']).toBe('code');

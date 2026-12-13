@@ -22,7 +22,8 @@
     "cardTemplate": "Industry template",
     "industryHint": "Turns on the modules and item features that fit the business.",
     "noTemplate": "None (general)",
-    "added": "{{ name }} added"
+    "added": "{{ name }} added",
+    "valuationHint": "Set before the first purchase. It cannot change while stock is held."
   },
   "branches": {
     "title": "Branches",
@@ -155,7 +156,8 @@
     "maxDiscount": "Max line discount",
     "varianceThreshold": "Cash difference allowed",
     "paper": "Receipt paper",
-    "shift": "Shift"
+    "shift": "Shift",
+    "valuation": "Stock valuation"
   },
   "status": {
     "active": "Open",
@@ -183,7 +185,8 @@
     "password": "10 to 200 characters.",
     "roles": "Give the user at least one role.",
     "percent": "0 to 100.",
-    "amount": "Enter an amount, e.g. 500."
+    "amount": "Enter an amount, e.g. 500.",
+    "valuationLocked": "Items already hold stock valued this way. The valuation can only change before the first purchase."
   },
   "roles": {
     "title": "Roles & Permissions",
@@ -212,5 +215,10 @@
     "delete": "Delete role",
     "deleteConfirm": "Delete the role {{ name }}? It can only be deleted when nobody holds it.",
     "notFound": "This role does not exist."
+  },
+  "valuation": {
+    "wavg": "Weighted average",
+    "fifo": "First in, first out (FIFO)",
+    "fefo": "First to expire, first out (FEFO)"
   }
 }

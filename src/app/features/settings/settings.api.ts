@@ -112,7 +112,11 @@ export interface CompanyForm {
   industry_template: string;
   fiscal_year_start_month: number;
   brand_color: string;
+  /** Stock valuation (settings.valuation_method): wavg, fifo or fefo. Locked once stock is held (ADR-0034). */
+  valuation: string;
 }
+
+export const VALUATION_METHODS = ['wavg', 'fifo', 'fefo'] as const;
 
 export interface BranchForm {
   code: string;
@@ -161,6 +165,7 @@ export function blankCompany(): CompanyForm {
     industry_template: '',
     fiscal_year_start_month: 7,
     brand_color: '',
+    valuation: 'wavg',
   };
 }
 
@@ -176,7 +181,14 @@ export function companyToForm(c: Company): CompanyForm {
     industry_template: c.industry_template ?? '',
     fiscal_year_start_month: c.fiscal_year_start_month,
     brand_color: c.brand_color ?? '',
+    valuation: companyValuation(c),
   };
+}
+
+/** The company's stock valuation; none stored means weighted average (as the server). */
+export function companyValuation(c: Pick<Company, 'settings'>): string {
+  const v = c.settings?.['valuation_method'];
+  return typeof v === 'string' && v ? v : 'wavg';
 }
 
 export function validateCompany(f: CompanyForm, create: boolean): FieldProblems {
@@ -196,7 +208,8 @@ export function validateCompany(f: CompanyForm, create: boolean): FieldProblems 
 
 /**
  * The body to send. On create the code, currency and industry template go too; on update they
- * cannot change, and the stored settings go back unchanged (the server replaces the object).
+ * cannot change, and the stored settings go back unchanged (the server replaces the object) apart from
+ * the stock valuation when it was changed.
  */
 export function companyBody(f: CompanyForm, before: Company | null): CompanyBody {
   const common = {
@@ -216,7 +229,8 @@ export function companyBody(f: CompanyForm, before: Company | null): CompanyBody
       ...common,
     };
   }
-  return { ...common, settings: before.settings ?? {}, version: before.version };
+  const settings = f.valuation && f.valuation !== companyValuation(before) ? { ...(before.settings ?? {}), valuation_method: f.valuation } : (before.settings ?? {});
+  return { ...common, settings, version: before.version };
 }
 
 export function blankBranch(): BranchForm {

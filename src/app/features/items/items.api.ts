@@ -17,6 +17,10 @@ export interface ItemDetail {
   base_uom: string;
   tracking?: string;
   has_expiry?: boolean;
+  /** Each batch keeps its own cost (lot items, Scenario 3c). */
+  cost_by_lot?: boolean;
+  /** The item's own cost method; null or empty = the company setting. */
+  valuation_method?: string | null;
   last_cost: string;
   sale_price: string;
   reorder_level?: string | null;
@@ -90,6 +94,8 @@ export interface ItemPatch {
   name?: string;
   sale_price?: string;
   category_id?: string | null;
+  /** '' = back to the company setting. Refused while the item holds stock. */
+  valuation_method?: string;
 }
 
 /**
@@ -280,8 +286,9 @@ export class ItemsApi {
     return this.api.get<WireFormSchema>(`/inventory/items/${id}/form-schema`, undefined, { silent: true });
   }
 
-  setFeature(id: string, feature: string, on: boolean): Observable<ItemDetail> {
-    return this.api.put<ItemDetail>(`/inventory/items/${id}/features/${feature}`, { on }, { silent: true });
+  /** opts.cost_by_lot goes with the lot feature (each batch keeps its own cost). */
+  setFeature(id: string, feature: string, on: boolean, opts: { cost_by_lot?: boolean } = {}): Observable<ItemDetail> {
+    return this.api.put<ItemDetail>(`/inventory/items/${id}/features/${feature}`, { on, ...opts }, { silent: true });
   }
 
   create(body: CreateItemRequest): Observable<ItemDetail> {

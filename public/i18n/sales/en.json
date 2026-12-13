@@ -52,7 +52,9 @@
       "unit": "Unit",
       "qty": "Qty",
       "price": "Price",
-      "amount": "Amount"
+      "amount": "Amount",
+      "batch": "Batch",
+      "batchAuto": "First to expire"
     },
     "err": {
       "warehouse": "Choose where the stock comes from.",

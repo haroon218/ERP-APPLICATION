@@ -9,7 +9,8 @@ import { ItemDetail, createRequest, patchRequest, simpleItemSchema, toFormSchema
 import { toItemRef } from '../shared/data/lookup.api';
 import { blankParty, validateParty } from './parties/parties.api';
 import { computePurchaseTotals, expiryLine, lotLine, quickPurchaseBody } from './purchase/quick-purchase.page';
-import { addDays, saleLineInputs } from './sales/quick-sale.page';
+import { addDays, quickSaleBody, saleLineInputs } from './sales/quick-sale.page';
+import { costMethodOptions } from './items/costing-card';
 import { lossReasons, writeOffBody } from './items/write-off.api';
 import { unpackBody, unpackSummary } from './assembly/unpack.page';
 import { blankPart, laborOf, recipeBody, recipeCost, recipeKind } from './items/recipe.api';
@@ -448,5 +449,25 @@ describe('Lend Cash and loan repayment (Scenario 7)', () => {
     expect(defaultPurpose(null)).toBe('bills');
     expect(openItemLabel({ ...bill, doc_no: 'LN-000001', installment_no: 2 })).toBe('LN-000001 · 2');
     expect(openItemLabel(bill)).toBe('SI-1');
+  });
+});
+
+describe('Costing and batches (Scenario 3)', () => {
+  const notebook: ItemRef = { ...fan, id: 'nb', code: 'NB', name: 'Notebook', tracking: 'lot', sale_price: '80.0000' };
+  const form = (lot: string) => ({
+    customerId: '', warehouseId: 'wh', docDate: '2026-12-13', dueDate: '', paid: '4000', override: false,
+    payments: [{ method: 'cash' as const, amount: '4000' }],
+    lines: [{ ...blankItemLine(), item: notebook, uom_id: 'pcs', qty: '50', price: '80', lot_id: lot }],
+  });
+
+  it('sells from the batch chosen on the line, or leaves the batch to the server', () => {
+    expect(quickSaleBody(form('lot-x')).lines[0].lot_id).toBe('lot-x');
+    expect('lot_id' in quickSaleBody(form('')).lines[0]).toBeFalse();
+  });
+
+  it('offers the company setting first, named when known', () => {
+    expect(costMethodOptions('fifo')[0]).toEqual({ value: '', label: 'Company setting (First in, first out (FIFO))' });
+    expect(costMethodOptions(null)[0].label).toBe('Company setting');
+    expect(costMethodOptions('wavg').map((o) => o.value)).toEqual(['', 'wavg', 'fifo', 'fefo']);
   });
 });

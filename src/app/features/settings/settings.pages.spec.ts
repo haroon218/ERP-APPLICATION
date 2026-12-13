@@ -236,6 +236,22 @@ describe('settings pages', () => {
     expect(navigateByUrl).not.toHaveBeenCalled();
   });
 
+  it('Edit company: a valuation refused because stock is held is shown on the field (ADR-0034)', async () => {
+    const f = await render(CompanyFormPage, { id: 'c1' });
+    flush('/api/v1/companies/c1', COMPANY);
+    await f.whenStable();
+
+    call(f, 'set', 'valuation', 'fifo');
+    call(f, 'save');
+    const req = ctrl.expectOne((r) => r.method === 'PUT' && r.url === '/api/v1/companies/c1');
+    expect(req.request.body.settings).toEqual({ pos: { round_to: '5' }, valuation_method: 'fifo' });
+    req.flush({ code: 'has_stock', title: 'Conflict', detail: 'the stock valuation cannot change' }, { status: 409, statusText: 'Conflict' });
+    await f.whenStable();
+    expect(f.nativeElement.querySelector('.note-danger')).toBeNull(); // no banner: the error sits on the field
+    expect(text(f)).toContain('Items already hold stock valued this way.');
+    expect(navigateByUrl).not.toHaveBeenCalled();
+  });
+
   it('Edit company: load error with retry', async () => {
     const f = await render(CompanyFormPage, { id: 'c1' });
     fail('/api/v1/companies/c1');

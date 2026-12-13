@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe, provideTranslocoScope } from '@jsverse/transloco';
 import { AuthStore } from '../../core/auth/auth.store';
@@ -10,6 +10,7 @@ import { ToastService } from '../../core/notify/toast.service';
 import { ShortcutService } from '../../core/shortcuts/shortcut.service';
 import {
   LookupApi,
+  LotRef,
   PAYMENT_METHODS,
   PartyRef,
   PaymentMethod,
@@ -46,6 +47,7 @@ import {
   lineUnit,
   priceIn,
   reconcileLines,
+  trimZeros,
   uomOf,
   uomOptions,
 } from '../../shared/util/doc-lines';
@@ -118,6 +120,8 @@ export function quickSaleBody(f: QuickSaleForm): SaleRequest {
           uom_id: u.id,
           uom: u.code,
           unit_price: toMoneyString(l.price),
+          // A batch chosen on the line; empty = the server takes the first to expire.
+          ...(typeof l['lot_id'] === 'string' && l['lot_id'] ? { lot_id: l['lot_id'] as string } : {}),
         };
       }),
     payments,
@@ -403,12 +407,34 @@ export class QuickSalePage {
     return cr ? creditCheck(cr.balance, this.totals().onCredit, cr.credit_limit) : null;
   });
 
+  /** Batches with stock in the chosen warehouse, per item (lot items only). */
+  private readonly lots = signal<Record<string, LotRef[]>>({});
+  protected readonly hasLots = computed(() => this.rows().some((l) => l.item?.tracking === 'lot'));
+
+  protected lotOptions(r: ItemLine): { value: string; label: string }[] {
+    const t = this.t();
+    const list = (r.item && this.lots()[r.item.id]) || [];
+    return [{ value: '', label: t('sales.quick.col.batchAuto') }, ...list.map((l) => ({ value: l.lot_id, label: `${l.lot_no} · ${trimZeros(l.qty)}` }))];
+  }
+
+  private loadLots(itemId: string): void {
+    const wh = this.warehouseId();
+    if (!wh) return;
+    this.lookups.itemLots(itemId, wh).subscribe({
+      next: (list) => this.lots.update((m) => ({ ...m, [itemId]: list })),
+      error: () => undefined,
+    });
+  }
+
   protected readonly columns = computed<LineColumn<ItemLine>[]>(() => {
     const t = this.t();
     return [
       { key: 'item', header: t('sales.quick.col.item'), type: 'lookup', search: this.lookups.searchItems, display: itemLabel, detail: itemDetail, placeholder: t('sales.quick.col.itemPlaceholder'), error: (_, i) => this.errors()[`lines[${i}].item_id`] },
       { key: 'uom_id', header: t('sales.quick.col.unit'), type: 'select', width: '110px', options: (r) => uomOptions(r.item) },
       { key: 'qty', header: t('sales.quick.col.qty'), type: 'decimal', width: '120px', precision: linePrecision, error: (_, i) => this.errors()[`lines[${i}].entered_qty`] },
+      ...(this.hasLots()
+        ? [{ key: 'lot_id', header: t('sales.quick.col.batch'), type: 'select' as const, width: '180px', enabled: (r: ItemLine) => r.item?.tracking === 'lot', options: (r: ItemLine) => this.lotOptions(r) }]
+        : []),
       { key: 'price', header: t('sales.quick.col.price'), type: 'decimal', width: '130px', precision: 2, error: (_, i) => this.errors()[`lines[${i}].unit_price`] },
       { key: 'amount', header: t('sales.quick.col.amount'), type: 'decimal', width: '140px', precision: 2, error: (_, i) => this.errors()[`lines[${i}].amount`] },
     ];
@@ -421,6 +447,17 @@ export class QuickSalePage {
       { combo: 'f8', description: 'Paid in full', handler: () => this.payFull() },
     ]);
     // Credit position of the chosen customer.
+    // Batches are per warehouse: a new warehouse reloads them and clears batches already chosen.
+    effect(() => {
+      const wh = this.warehouseId();
+      untracked(() => {
+        this.lots.set({});
+        const ids = [...new Set(this.rows().filter((l) => l.item?.tracking === 'lot').map((l) => l.item!.id))];
+        if (!wh || !ids.length) return;
+        ids.forEach((id) => this.loadLots(id));
+        this.rows.update((list) => list.map((l) => (l['lot_id'] ? { ...l, lot_id: '' } : l)));
+      });
+    });
     effect((onCleanup) => {
       const c = this.customer();
       this.credit.set(null);
@@ -466,7 +503,8 @@ export class QuickSalePage {
     const row = this.rows()[e.index];
     if (!row?.item) return;
     const d = defaultsFor(row.item, 'sales');
-    this.setRows(this.rows().map((l, i) => (i === e.index ? { ...l, uom_id: d.uom_id, price: d.price === '0' ? '' : d.price } : l)));
+    this.setRows(this.rows().map((l, i) => (i === e.index ? { ...l, uom_id: d.uom_id, price: d.price === '0' ? '' : d.price, lot_id: '' } : l)));
+    if (row.item.tracking === 'lot') this.loadLots(row.item.id);
   }
 
   protected setPayment(index: number, patch: Partial<PaymentRow>): void {

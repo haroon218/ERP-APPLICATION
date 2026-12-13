@@ -23,6 +23,7 @@ import {
   CompanyForm,
   IndustryTemplate,
   SettingsApi,
+  VALUATION_METHODS,
   blankCompany,
   companyBody,
   companyToForm,
@@ -119,6 +120,11 @@ import { SETTINGS_FORM_STYLES, problemText } from './settings-shared';
             <erp-form-field [label]="'settings.field.fiscalStart' | transloco" [hint]="'settings.companies.fiscalHint' | transloco" [error]="errors()['fiscal_year_start_month']">
               <erp-select [options]="months()" [value]="v().fiscal_year_start_month" (valueChange)="set('fiscal_year_start_month', $event ?? 1)" [disabled]="locked()" [ariaLabel]="'settings.field.fiscalStart' | transloco" />
             </erp-form-field>
+            @if (id()) {
+              <erp-form-field [label]="'settings.field.valuation' | transloco" [hint]="'settings.companies.valuationHint' | transloco" [error]="errors()['valuation']">
+                <erp-select [options]="valuations()" [value]="v().valuation" (valueChange)="set('valuation', $event ?? 'wavg')" [disabled]="locked()" [ariaLabel]="'settings.field.valuation' | transloco" />
+              </erp-form-field>
+            }
             <erp-form-field [label]="'settings.field.brandColor' | transloco" [hint]="'settings.companies.colorHint' | transloco" [error]="errors()['brand_color']">
               <div class="color">
                 <erp-input [value]="v().brand_color" (valueChange)="set('brand_color', $event)" [invalid]="!!errors()['brand_color']" [disabled]="locked()" [ariaLabel]="'settings.field.brandColor' | transloco" />
@@ -198,6 +204,7 @@ export class CompanyFormPage {
 
   protected readonly zones = computed(() => timeZones(this.v().timezone).map((z) => ({ value: z, label: z })));
   protected readonly months = computed(() => monthNames(this.language.lang()).map((label, i) => ({ value: i + 1, label })));
+  protected readonly valuations = computed(() => VALUATION_METHODS.map((m) => ({ value: m, label: this.t()(`settings.valuation.${m}`) })));
   protected readonly templateOptions = computed(() => [
     { value: '', label: this.t()('settings.companies.noTemplate') },
     ...this.templates().map((x) => ({ value: x.code, label: x.name })),
@@ -257,8 +264,13 @@ export class CompanyFormPage {
       },
       error: (e: unknown) => {
         const p = toProblem(e);
-        this.saveError.set(p);
-        this.errors.set(fieldErrors(p));
+        if (p.code === 'has_stock') {
+          // ADR-0034: the valuation is locked once stock is held; say so on the field itself.
+          this.errors.set({ valuation: this.t()('settings.err.valuationLocked') });
+        } else {
+          this.saveError.set(p);
+          this.errors.set(fieldErrors(p));
+        }
         this.saving.set(false);
       },
     });

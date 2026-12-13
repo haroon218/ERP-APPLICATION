@@ -167,11 +167,12 @@ export class LookupApi {
     return this.api.get<ItemRow>(`/inventory/items/${id}`, undefined, { silent: true }).pipe(map(toItemRef));
   }
 
-  /** Lots of an item that have stock now. */
-  itemLots(itemId: string): Observable<LotRef[]> {
+  /** Lots of an item that have stock now; with a warehouse, only what is available to sell there. */
+  itemLots(itemId: string, warehouseId?: string): Observable<LotRef[]> {
+    type Row = { lot_id?: string | null; lot_no?: string | null; expiry_date?: string | null; qty: string; warehouse_id?: string; state?: string };
     return this.api
-      .list<{ lot_id?: string | null; lot_no?: string | null; expiry_date?: string | null; qty: string }>(`/inventory/stock/${itemId}`, undefined, { silent: true })
-      .pipe(map((p) => lotsFromStock(p.data)));
+      .list<Row>(`/inventory/stock/${itemId}`, undefined, { silent: true })
+      .pipe(map((p) => lotsFromStock(warehouseId ? p.data.filter((r) => r.warehouse_id === warehouseId && (r.state ?? 'available') === 'available') : p.data)));
   }
 
   uoms(): Observable<Uom[]> {

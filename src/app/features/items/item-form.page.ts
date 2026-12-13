@@ -29,6 +29,7 @@ import {
   toFormSchema,
   valuesOf,
 } from './items.api';
+import { CostingCardComponent } from './costing-card';
 import { RecipeCardComponent } from './recipe-card';
 import { recipeKind } from './recipe.api';
 
@@ -65,6 +66,7 @@ export function validateItem(schema: ItemFormSchema, values: ItemValues, editing
     SelectComponent,
     SkeletonComponent,
     RecipeCardComponent,
+    CostingCardComponent,
   ],
   template: `
     <erp-page-header [title]="id() ? 'Edit item' : 'New item'" subtitle="Only the basics are needed. Switch on advanced options when an item needs them.">
@@ -134,6 +136,10 @@ export function validateItem(schema: ItemFormSchema, values: ItemValues, editing
 
         @if (recipeItem(); as it) {
           <erp-recipe-card [item]="it" />
+        }
+
+        @if (stockItem(); as it) {
+          <erp-costing-card [item]="it" (changed)="costingChanged($event)" />
         }
 
         @if (schema()!.available_features.length) {
@@ -208,6 +214,11 @@ export class ItemFormPage {
   private readonly detail = signal<ItemDetail | null>(null);
   protected readonly itemTypes = ITEM_TYPES;
   /** A saved kit or combo shows its parts. */
+  /** Items that hold stock have a cost method; combos and services do not. */
+  protected readonly stockItem = computed(() => {
+    const d = this.detail();
+    return d && (d.item_type === 'stockable' || d.item_type === 'stock' || d.item_type === 'kit') ? d : null;
+  });
   protected readonly recipeItem = computed(() => {
     const d = this.detail();
     return d && recipeKind(d.item_type) ? d : null;
@@ -278,6 +289,12 @@ export class ItemFormPage {
     if (this.errors()[key]) this.errors.update(({ [key]: _, ...rest }) => rest);
   }
 
+  /** The costing card saved: keep its version so the main form saves on top of it. */
+  protected costingChanged(item: ItemDetail): void {
+    this.detail.set(item);
+    this.version = item.version;
+  }
+
   /** Switches an advanced section on or off, then reloads the sections the server shows. */
   protected toggleFeature(key: string, box: HTMLInputElement): void {
     const id = this.id();
@@ -289,6 +306,7 @@ export class ItemFormPage {
       .pipe(
         switchMap((item) => {
           this.version = item.version;
+          this.detail.set(item);
           return this.schemaFor(item);
         }),
       )
