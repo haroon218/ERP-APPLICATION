@@ -27,6 +27,15 @@ export interface CartLine {
   discount: string;
   /** Sell by amount: the money asked for. The server works out the quantity. */
   amount?: string;
+  /** Count-and-weight items (Scenario 11): second unit, price per kg, and the weight on the scale in kg. */
+  secondary_uom?: string;
+  kg_price?: string;
+  weight?: string;
+}
+
+/** A count-and-weight item whose second measure is a weight: it may be sold by the scale. */
+export function weighable(l: CartLine): boolean {
+  return l.secondary_uom === 'g' || l.secondary_uom === 'kg';
 }
 
 export interface CartCustomer {
@@ -83,6 +92,8 @@ export function lineFromLookup(r: LookupResult, qty: string = '1'): CartLine {
     stock: r.stock,
     qty,
     discount: '0',
+    secondary_uom: r.track_mode === 'dual' ? r.secondary_uom || undefined : undefined,
+    kg_price: r.track_mode === 'dual' && dec(r.kg_price || '0').gt(0) ? r.kg_price : undefined,
   };
 }
 
@@ -93,7 +104,7 @@ export function rekey(lines: CartLine[]): CartLine[] {
 
 /** Adds a scanned item: the same item in the same unit gets more quantity, otherwise a new line. */
 export function addToCart(lines: CartLine[], r: LookupResult, qty: string = '1'): { lines: CartLine[]; key: number } {
-  const same = lines.find((l) => l.item_id === r.item_id && l.uom_id === r.uom_id && !l.amount);
+  const same = lines.find((l) => l.item_id === r.item_id && l.uom_id === r.uom_id && !l.amount && !l.weight);
   if (same) {
     const next = lines.map((l) => (l === same ? { ...l, qty: trimZeros(toFixed(dec(l.qty).plus(dec(qty)), 6)) } : l));
     return { lines: next, key: same.key };
@@ -104,6 +115,7 @@ export function addToCart(lines: CartLine[], r: LookupResult, qty: string = '1')
 
 /** Line value before its discount. */
 export function lineGross(l: CartLine): string {
+  if (l.weight) return toFixed(mul(l.weight, l.kg_price || '0'), 2);
   return l.amount ? toFixed(l.amount, 2) : toFixed(mul(l.qty, l.price), 2);
 }
 
@@ -143,7 +155,7 @@ export function setLine(lines: CartLine[], key: number, patch: Partial<CartLine>
 /** + and − on a line: never below one unit (Delete removes the line). */
 export function bumpQty(lines: CartLine[], key: number, delta: 1 | -1): CartLine[] {
   return lines.map((l) => {
-    if (l.key !== key || l.amount) return l;
+    if (l.key !== key || l.amount || l.weight) return l;
     const next = dec(l.qty).plus(delta);
     return { ...l, qty: trimZeros(toFixed(next.lt(1) ? dec(1) : next, 6)) };
   });
@@ -230,7 +242,9 @@ export function saleBody(o: {
   date?: string;
 }): SaleInput {
   const lines: SaleLineInput[] = o.lines.map((l) =>
-    l.amount
+    l.weight
+      ? { item_id: l.item_id, uom_id: l.uom_id, qty: toQtyString(l.qty), price_basis: 'qty2', price_uom: 'kg', qty2: toQtyString(l.weight), unit_price: toMoneyString(l.kg_price || '0') }
+      : l.amount
       ? { item_id: l.item_id, uom_id: l.uom_id, unit_price: toMoneyString(l.price), amount: toMoneyString(l.amount) }
       : {
           item_id: l.item_id,

@@ -10,7 +10,7 @@ import { unitBody, unitChoices, unitProblem, unitText } from './items/units-card
 import { dualProblem, dualText } from './items/dual-unit-card';
 import { toItemRef } from '../shared/data/lookup.api';
 import { blankParty, validateParty } from './parties/parties.api';
-import { computePurchaseTotals, expiryLine, lotLine, quickPurchaseBody } from './purchase/quick-purchase.page';
+import { computePurchaseTotals, estimatedCount, expiryLine, lotLine, quickPurchaseBody } from './purchase/quick-purchase.page';
 import { addDays, quickSaleBody, saleLineInputs } from './sales/quick-sale.page';
 import { costMethodOptions } from './items/costing-card';
 import { lossReasons, writeOffBody } from './items/write-off.api';
@@ -112,6 +112,18 @@ describe('Quick Purchase batches (pharmacy template)', () => {
       [undefined, undefined],
       [undefined, undefined],
     ]);
+  });
+
+  it('estimates pieces from a sample count and sends it (Scenario 11: 20 pcs weigh 200 g → 1,000 pcs)', () => {
+    const jewelry: ItemRef = { ...fan, id: 'jw', base_uom_id: 'g', base_uom_code: 'g', track_mode: 'dual', std_qty2_per_qty: '0.1', uoms: [{ uom_id: 'kg', code: 'kg', factor: '1000', precision: 3 }] };
+    const line = { ...blankItemLine(), item: jewelry, uom_id: 'kg', qty: '10', price: '1000' };
+    expect(estimatedCount(line)).toBe('1000');
+    const sampled = { ...line, sample_qty: '20', sample_weight: '100' };
+    expect(estimatedCount(sampled)).toBe('2000');
+    const body = quickPurchaseBody(form([sampled, { ...blankItemLine(), item: fan, qty: '1', price: '2800', sample_qty: '5', sample_weight: '1' }]));
+    expect([body.lines[0].sample_qty, body.lines[0].sample_weight]).toEqual(['20', '100']);
+    expect(body.lines[1].sample_qty).toBeUndefined();
+    expect(estimatedCount({ ...blankItemLine(), item: fan, qty: '1' })).toBe('');
   });
 
   it('spreads freight by the chosen basis (Scenario 10a: by weight)', () => {

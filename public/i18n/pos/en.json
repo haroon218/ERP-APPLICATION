@@ -252,5 +252,9 @@
     "total": "TOTAL",
     "change": "Change",
     "thanks": "Thank you!"
-  }
+  },
+  "weighed": "{{ kg }} kg @ {{ price }}/kg",
+  "weightLabel": "Weight on the scale (kg)",
+  "kgPriceLabel": "Price per kg",
+  "weightHint": "With a weight the line is charged by the kg; leave it empty to sell by count."
 }

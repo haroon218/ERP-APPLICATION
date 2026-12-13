@@ -43,6 +43,12 @@ export interface LookupResult {
   min_price: string;
   /** Available in the terminal's warehouse, base unit. */
   stock: string;
+  /** "dual" when the item is kept in two measures (sets and their weight). */
+  track_mode?: string;
+  /** The second unit of a dual item ("g"), else "". */
+  secondary_uom?: string;
+  /** Sale price of one kg of the second measure; "0" when the item has none. */
+  kg_price?: string;
 }
 
 /** pos.Shift */
@@ -163,6 +169,10 @@ export interface SaleLineInput {
   /** Sell by amount: the money asked for; the server works out the quantity. */
   amount?: string;
   discount?: string;
+  /** Sold by the weight on the scale: price_basis qty2, qty2 in price_uom, unit_price per price_uom. */
+  price_basis?: 'qty2';
+  price_uom?: string;
+  qty2?: string;
 }
 
 export interface TenderInput {

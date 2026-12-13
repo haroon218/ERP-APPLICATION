@@ -105,6 +105,9 @@
                         @if (l.amount) {
                           · {{ 'pos.byAmount' | transloco }}
                         }
+                        @if (l.weight) {
+                          · {{ 'pos.weighed' | transloco: { kg: l.weight, price: money(l.kg_price || '0') } }}
+                        }
                         @if (overLimit(l)) {
                           · <span class="warn">{{ 'pos.discountNeedsSupervisor' | transloco }}</span>
                         }
@@ -258,6 +261,16 @@
           <erp-decimal-input [(value)]="qtyValue" [precision]="byAmount() ? 2 : 3" inputId="pos-qty" (enter)="applyQty()" />
           @if (byAmount()) {
             <p class="muted">{{ 'pos.byAmountHint' | transloco: { price: money(l.price), uom: l.uom } }}</p>
+          } @else if (weighable(l)) {
+            <label class="pos-field" for="pos-weight">
+              <span>{{ 'pos.weightLabel' | transloco }}</span>
+              <erp-decimal-input [(value)]="weightValue" [precision]="3" inputId="pos-weight" (enter)="applyQty()" />
+            </label>
+            <label class="pos-field" for="pos-kg-price">
+              <span>{{ 'pos.kgPriceLabel' | transloco }}</span>
+              <erp-decimal-input [(value)]="kgPriceValue" [precision]="2" inputId="pos-kg-price" (enter)="applyQty()" />
+            </label>
+            <p class="muted small">{{ 'pos.weightHint' | transloco }}</p>
           }
           <p class="muted small">{{ 'pos.unitFixed' | transloco: { uom: l.uom } }}</p>
           <button type="button" class="pos-btn primary" (click)="applyQty()">{{ 'pos.apply' | transloco }}</button>

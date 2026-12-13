@@ -41,6 +41,7 @@ import {
   rekey,
   setLine,
   uuidv7,
+  weighable,
 } from './pos-cart';
 import { PosModalComponent } from './pos-modal';
 import { PosCashComponent, PosHeldComponent, PosReceiptsComponent, PosReturnComponent, PosSyncPanelComponent } from './pos-panels';
@@ -141,6 +142,10 @@ export class PosPage {
   protected readonly discountMode = signal<'amount' | 'pct'>('amount');
   protected readonly qtyValue = signal('');
   protected readonly byAmount = signal(false);
+  /** Count-and-weight items: kg on the scale and the price per kg (empty weight = sold by count). */
+  protected readonly weightValue = signal('');
+  protected readonly kgPriceValue = signal('');
+  protected readonly weighable = weighable;
 
   // Permissions (the server checks them again)
   protected readonly canOpenShift = computed(() => this.auth.can(POS_PERMS.openShift));
@@ -420,6 +425,8 @@ export class PosPage {
     if (!l || this.modal()) return;
     this.byAmount.set(!!l.amount);
     this.qtyValue.set(l.amount ?? l.qty);
+    this.weightValue.set(l.weight ?? '');
+    this.kgPriceValue.set(l.kg_price ?? '');
     this.modal.set('qty');
   }
 
@@ -427,7 +434,14 @@ export class PosPage {
     const l = this.selected();
     const v = this.qtyValue();
     if (!l || !dec(v).gt(0)) return;
-    this.lines.set(setLine(this.lines(), l.key, this.byAmount() ? { amount: v, discount: '0' } : { qty: v, amount: undefined }));
+    const w = this.weightValue();
+    if (weighable(l) && !this.byAmount() && dec(w || '0').gt(0)) {
+      if (!dec(this.kgPriceValue() || '0').gt(0)) return;
+      this.lines.set(setLine(this.lines(), l.key, { qty: v, weight: w, kg_price: this.kgPriceValue(), amount: undefined, discount: '0' }));
+      this.modal.set(null);
+      return;
+    }
+    this.lines.set(setLine(this.lines(), l.key, this.byAmount() ? { amount: v, discount: '0', weight: undefined } : { qty: v, amount: undefined, weight: undefined }));
     this.modal.set(null);
   }
 

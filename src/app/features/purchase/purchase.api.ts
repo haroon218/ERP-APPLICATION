@@ -45,6 +45,9 @@ export interface QuickPurchaseLine {
   line_total?: string;
   lot_no?: string;
   expiry_date?: string;
+  /** Count-and-weight items: this many pieces were counted and weighed sample_weight (item's base unit). */
+  sample_qty?: string;
+  sample_weight?: string;
 }
 
 /** quickBody = QuickPurchaseInput + doc_date + due_date + lines. */

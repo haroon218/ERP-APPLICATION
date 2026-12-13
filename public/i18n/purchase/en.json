@@ -17,7 +17,11 @@
     "charges": "Freight and other charges",
     "chargesHint": "Added to the cost of the items.",
     "shareBy": "Share the charges by",
-    "share": { "value": "Value", "weight": "Weight", "qty": "Quantity" },
+    "share": {
+      "value": "Value",
+      "weight": "Weight",
+      "qty": "Quantity"
+    },
     "chargesShort": "Charges",
     "billTotal": "Bill total",
     "paidNow": "Paid now",
@@ -42,7 +46,11 @@
       "amount": "Amount",
       "batch": "Batch",
       "batchAuto": "Auto",
-      "expiry": "Expiry"
+      "expiry": "Expiry",
+      "sampleQty": "Sample count",
+      "sampleWeight": "Sample weighs",
+      "count": "Pieces (est.)",
+      "sampleUnit": "sample weight in {{ uom }}"
     },
     "err": {
       "vendor": "Choose the vendor.",

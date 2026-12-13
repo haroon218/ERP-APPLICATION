@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, inject, input, model, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, computed, inject, input, model, output } from '@angular/core';
 import { Observable } from 'rxjs';
 import { AutocompleteComponent } from './autocomplete';
 import { DecimalInputComponent } from './inputs';
@@ -51,7 +51,7 @@ export function newRowId(): number {
   imports: [AutocompleteComponent, DecimalInputComponent],
   template: `
     <div class="scroll">
-      <table class="erp-table">
+      <table class="erp-table" [style.min-width.px]="minWidth()">
         <thead>
           <tr>
             <th class="idx">#</th>
@@ -163,9 +163,6 @@ export function newRowId(): number {
     .scroll {
       overflow-x: auto;
     }
-    table {
-      min-width: 640px;
-    }
     td {
       vertical-align: top;
       padding: var(--sp-1) var(--sp-2) !important;
@@ -231,6 +228,8 @@ export class LineGridComponent<R extends LineRow = LineRow> {
   private readonly host: ElementRef<HTMLElement> = inject(ElementRef);
 
   readonly columns = input.required<LineColumn<R>[]>();
+  /** Fixed widths add up, plus 220px for each free column (the item): more columns scroll instead of squeezing. */
+  protected readonly minWidth = computed(() => Math.max(640, 68 + this.columns().reduce((n, c) => n + (parseInt(c.width ?? '', 10) || 220), 0)));
   readonly rows = model.required<R[]>();
   /** Creates a blank row. */
   readonly newRow = input.required<() => R>();

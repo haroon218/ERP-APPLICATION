@@ -136,6 +136,7 @@ body {
 }
 .doc-stack {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* wide grids scroll inside instead of widening the page */
   gap: var(--sp-4);
 }
 .doc-split {

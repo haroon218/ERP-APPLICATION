@@ -37,6 +37,7 @@ import { dec, formatMoney, sum, toFixed, toMoneyString } from '../../shared/util
 import {
   ItemLine,
   baseHint,
+  baseQty,
   blankItemLine,
   defaultsFor,
   isFilled,
@@ -44,6 +45,7 @@ import {
   lineUnit,
   priceIn,
   reconcileLines,
+  trimZeros,
   uomOf,
   uomOptions,
 } from '../../shared/util/doc-lines';
@@ -111,11 +113,32 @@ export function quickPurchaseBody(f: QuickPurchaseForm): QuickPurchaseRequest {
           unit_price: toMoneyString(l.price),
           lot_no: lot ? opt(String(l['lot_no'] ?? '').trim()) : undefined,
           expiry_date: lot ? opt(String(l['expiry_date'] ?? '')) : undefined,
+          ...sampleOf(l),
         };
       }),
     charges: dec(f.charges).gt(0) ? [{ charge_type: 'freight', amount: toMoneyString(f.charges), alloc_method: f.chargeShare ?? 'value' }] : undefined,
     payment: dec(f.paidNow).gt(0) ? { method: f.method, amount: toMoneyString(f.paidNow), reference: opt(f.payRef) } : undefined,
   };
+}
+
+/** True when a line's item is kept in two measures (pieces of goods bought by weight). */
+export function dualLine(l: ItemLine): boolean {
+  return l.item?.track_mode === 'dual';
+}
+
+/** The sample counted on a dual line, when both numbers are there. */
+function sampleOf(l: ItemLine): { sample_qty?: string; sample_weight?: string } {
+  const q = String(l['sample_qty'] ?? '');
+  const w = String(l['sample_weight'] ?? '');
+  return dualLine(l) && dec(q || '0').gt(0) && dec(w || '0').gt(0) ? { sample_qty: q, sample_weight: w } : {};
+}
+
+/** Pieces a dual line holds: from the sample (20 pcs weigh 200 g → 10 g each), else the item's standard. */
+export function estimatedCount(l: ItemLine): string {
+  if (!dualLine(l) || !l.qty) return '';
+  const s = sampleOf(l);
+  const per = s.sample_qty ? dec(s.sample_qty).div(dec(s.sample_weight!)) : dec(l.item!.std_qty2_per_qty || '0');
+  return per.gt(0) ? trimZeros(toFixed(dec(baseQty(l)).times(per), 3)) : '';
 }
 
 /** True when a line's item keeps stock by batch; then the line takes a batch number and maybe an expiry date. */
@@ -321,6 +344,7 @@ export class QuickPurchasePage {
 
   /** Batch and expiry columns appear only when a line needs them (pharmacy, food), so a plain shop sees five columns. */
   private readonly batches = computed(() => this.rows().some(lotLine));
+  private readonly duals = computed(() => this.rows().some(dualLine));
 
   protected readonly columns = computed<LineColumn<ItemLine>[]>(() => {
     const t = this.t();
@@ -330,10 +354,18 @@ export class QuickPurchasePage {
           { key: 'expiry_date', header: t('purchase.quick.col.expiry'), type: 'date', width: '150px', enabled: expiryLine, error: (_, i) => this.errors()[`lines[${i}].expiry_date`] },
         ]
       : [];
+    const sample: LineColumn<ItemLine>[] = this.duals()
+      ? [
+          { key: 'sample_qty', header: t('purchase.quick.col.sampleQty'), type: 'decimal', width: '110px', precision: 0, enabled: dualLine },
+          { key: 'sample_weight', header: t('purchase.quick.col.sampleWeight'), type: 'decimal', width: '120px', precision: 3, enabled: dualLine },
+          { key: 'count', header: t('purchase.quick.col.count'), type: 'readonly', width: '110px', numeric: true, format: estimatedCount, sub: (r) => (dualLine(r) && r.item ? t('purchase.quick.col.sampleUnit', { uom: r.item.base_uom_code }) : '') },
+        ]
+      : [];
     return [
       { key: 'item', header: t('purchase.quick.col.item'), type: 'lookup', search: this.lookups.searchItems, display: itemLabel, detail: itemDetail, placeholder: t('purchase.quick.col.itemPlaceholder'), error: (_, i) => this.errors()[`lines[${i}].item_id`] },
       { key: 'uom_id', header: t('purchase.quick.col.unit'), type: 'select', width: '110px', options: (r) => uomOptions(r.item) },
       ...lots,
+      ...sample,
       { key: 'qty', header: t('purchase.quick.col.qty'), type: 'decimal', width: '120px', precision: linePrecision, error: (_, i) => this.errors()[`lines[${i}].entered_qty`] },
       { key: 'price', header: t('purchase.quick.col.cost'), type: 'decimal', width: '130px', precision: 4, error: (_, i) => this.errors()[`lines[${i}].unit_price`] },
       { key: 'amount', header: t('purchase.quick.col.amount'), type: 'readonly', width: '130px', numeric: true, format: (r) => (r.amount ? formatMoney(r.amount) : ''), sub: baseHint },

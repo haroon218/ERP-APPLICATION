@@ -17,7 +17,11 @@
     "charges": "کرایہ اور دیگر اخراجات",
     "chargesHint": "اشیاء کی لاگت میں شامل ہوتے ہیں۔",
     "shareBy": "اخراجات کی تقسیم",
-    "share": { "value": "قیمت", "weight": "وزن", "qty": "مقدار" },
+    "share": {
+      "value": "قیمت",
+      "weight": "وزن",
+      "qty": "مقدار"
+    },
     "chargesShort": "اخراجات",
     "billTotal": "بل کا کل",
     "paidNow": "ابھی ادا",
@@ -42,7 +46,11 @@
       "amount": "رقم",
       "batch": "بیچ",
       "batchAuto": "خودکار",
-      "expiry": "میعاد ختم"
+      "expiry": "میعاد ختم",
+      "sampleQty": "نمونے کی گنتی",
+      "sampleWeight": "نمونے کا وزن",
+      "count": "ٹکڑے (اندازہ)",
+      "sampleUnit": "نمونے کا وزن {{ uom }} میں"
     },
     "err": {
       "vendor": "سپلائر چنیں۔",

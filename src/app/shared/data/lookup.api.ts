@@ -21,6 +21,8 @@ export interface ItemRef {
   has_expiry?: boolean;
   track_mode: 'qty_only' | 'dual';
   secondary_uom_code?: string | null;
+  /** Dual items: second units in one base unit (0.1 pcs per g = 10 g a piece). */
+  std_qty2_per_qty?: string | null;
   /** Units the item can be bought or sold in: 1 unit = factor × base unit. */
   uoms: ItemUom[];
   on_hand?: string;
