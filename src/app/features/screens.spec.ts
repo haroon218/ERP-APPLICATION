@@ -115,14 +115,14 @@ describe('screens render', () => {
     expect(f.nativeElement.querySelector('erp-error-state')).not.toBeNull();
   });
 
-  it('Item form: a new item shows only the six simple fields', async () => {
+  it('Item form: a new item shows only the Scenario 0 fields', async () => {
     const f = await render(ItemFormPage);
     flush('/api/v1/inventory/uoms', page([{ id: 'pcs', code: 'pcs', name: 'Piece', precision: 0 }]));
     flush('/api/v1/inventory/categories', page([]));
     await f.whenStable();
     const cards = Array.from((f.nativeElement as HTMLElement).querySelectorAll('erp-card'));
     const labelsIn = (card: Element | undefined) => Array.from(card?.querySelectorAll('erp-form-field .label') ?? []).map((e) => e.textContent?.replace('*', '').trim());
-    expect(labelsIn(cards[0])).toEqual(['Name', 'Barcode', 'Unit', 'Cost price', 'Sale price', 'Category']);
+    expect(labelsIn(cards[0])).toEqual(['Name', 'Barcode', 'Unit', 'Cost price', 'Sale price', 'Category', 'Reorder level']);
     // The only other question is the kind of item, already answered "Stock item" (kits and combos are rarer).
     expect(labelsIn(cards[1])).toEqual(['This item is a']);
     expect(cards.length).toBe(2);
@@ -147,6 +147,79 @@ describe('screens render', () => {
     expect(el.querySelector<HTMLInputElement>('input[aria-label="Cost price"]')?.disabled).toBeTrue();
     expect(el.querySelector<HTMLInputElement>('input[aria-label="Name"]')?.disabled).toBeFalse();
     expect(el.querySelector<HTMLInputElement>('input[aria-label="Name"]')?.value).toBe('Fan');
+  });
+
+  it('Item form: more than one unit lists Bag = 25 kg and adds a unit (Scenario 2)', async () => {
+    spyOn(TestBed.inject(AuthStore), 'can').and.returnValue(true);
+    const f = await render(ItemFormPage, { id: 'r1' });
+    const units = [
+      { id: 'uk', code: 'kg', name: 'Kilogram', precision: 3 },
+      { id: 'ub', code: 'bag', name: 'Bag', precision: 0 },
+      { id: 'uc', code: 'carton', name: 'Carton', precision: 0 },
+    ];
+    flush('/api/v1/inventory/uoms', page(units));
+    flush('/api/v1/inventory/categories', page([]));
+    await f.whenStable();
+    const rice = { id: 'r1', code: 'RICE', name: 'Basmati Rice', item_type: 'stockable', base_uom_id: 'uk', base_uom: 'kg', last_cost: '0', sale_price: '260.0000', features: { multi_unit: true }, status: 'active', version: 2 };
+    flush('/api/v1/inventory/items/r1', rice);
+    await f.whenStable();
+    flush('/api/v1/inventory/items/r1/form-schema', { sections: [{ key: 'basic', fields: ['name', 'barcode', 'unit', 'cost_price', 'sale_price', 'category'] }, { key: 'multi_unit', fields: ['alternate_units', 'purchase_unit', 'sales_unit'] }] });
+    await settle(f);
+    const bag = { id: 'x1', uom_id: 'ub', uom: 'bag', factor: '25.000000', purchase_default: true, sales_default: false, sale_price: null };
+    flush('/api/v1/inventory/items/r1/uoms', { items: [bag] });
+    await settle(f);
+    expect(text(f)).toContain('1 bag = 25 kg');
+    expect(text(f)).toContain('Yes, by default');
+    expect(text(f)).toContain('6,500.00 (from kg price)');
+
+    // Add a carton of 50 kg.
+    const card = f.debugElement.query((d) => d.name === 'erp-item-units').componentInstance;
+    card['uom'].set('carton');
+    card['factor'].set('50');
+    await f.whenStable();
+    const add = Array.from((f.nativeElement as HTMLElement).querySelectorAll('button')).find((b) => b.textContent?.includes('Add unit')) as HTMLButtonElement;
+    add.click();
+    const put = ctrl.expectOne((r) => r.method === 'PUT' && r.url === '/api/v1/inventory/items/r1/uoms');
+    expect(put.request.body).toEqual({ uom: 'carton', factor: '50', purchase_default: false, sales_default: false });
+    put.flush({ items: [{ ...bag, id: 'x2', uom: 'carton', uom_id: 'uc', factor: '50.000000', purchase_default: false }, bag] });
+    flush('/api/v1/inventory/items/r1', { ...rice, version: 3 });
+    await settle(f);
+    expect(text(f)).toContain('1 carton = 50 kg');
+    // The form saves on top of the new version.
+    expect(f.componentInstance['version']).toBe(3);
+  });
+
+  it('Item form: count and weight asks for the second unit before switching on', async () => {
+    spyOn(TestBed.inject(AuthStore), 'can').and.returnValue(true);
+    const f = await render(ItemFormPage, { id: 'p1' });
+    flush('/api/v1/inventory/uoms', page([{ id: 'up', code: 'pcs', name: 'Piece', precision: 0 }, { id: 'uk', code: 'kg', name: 'Kilogram', precision: 3 }]));
+    flush('/api/v1/inventory/categories', page([]));
+    await f.whenStable();
+    const fish = { id: 'p1', code: 'FISH', name: 'Pomfret', item_type: 'stockable', base_uom_id: 'up', base_uom: 'pcs', last_cost: '0', sale_price: '900.0000', features: {}, status: 'active', version: 1 };
+    flush('/api/v1/inventory/items/p1', fish);
+    await f.whenStable();
+    flush('/api/v1/inventory/items/p1/form-schema', { sections: [{ key: 'basic', fields: ['name', 'barcode', 'unit', 'cost_price', 'sale_price', 'category'] }] });
+    await settle(f);
+    const el = f.nativeElement as HTMLElement;
+    const box = Array.from(el.querySelectorAll<HTMLInputElement>('.features input[type=checkbox]')).find((b) => b.closest('label')?.textContent?.includes('Count and weight'))!;
+    box.click();
+    await settle(f);
+    // No call yet: the card asks first.
+    ctrl.expectNone((r) => r.url.includes('/features/dual_unit'));
+    expect(box.checked).toBeFalse();
+    const card = f.debugElement.query((d) => d.name === 'erp-dual-unit').componentInstance;
+    card['second'].set('kg');
+    card['std'].set('0.8');
+    await f.whenStable();
+    (Array.from(el.querySelectorAll('button')).find((b) => b.textContent?.includes('Switch on count and weight')) as HTMLButtonElement).click();
+    const put = ctrl.expectOne((r) => r.url === '/api/v1/inventory/items/p1/features/dual_unit');
+    expect(put.request.body).toEqual({ on: true, secondary_uom: 'kg', std_qty2_per_qty: '0.8' });
+    put.flush({ ...fish, track_mode: 'dual', secondary_uom_id: 'uk', std_qty2_per_qty: '0.800000', features: { dual_unit: true }, version: 2 });
+    await settle(f);
+    flush('/api/v1/inventory/items/p1/form-schema', { sections: [{ key: 'basic', fields: ['name'] }, { key: 'dual_unit', fields: ['secondary_unit', 'standard_conversion', 'count_method'] }] });
+    await settle(f);
+    expect(text(f)).toContain('usually 1 pcs ≈ 0.8 kg');
+    expect(f.componentInstance['version']).toBe(2);
   });
 
   it('Stock on hand: the stock report with the unit breakdown; hidden cost shows a dash', async () => {

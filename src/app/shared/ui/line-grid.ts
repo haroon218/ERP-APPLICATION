@@ -21,6 +21,8 @@ export interface LineColumn<R extends LineRow = LineRow> {
   options?: (row: R) => SelectOption[];
   /** Text of a readonly cell. */
   format?: (row: R) => string;
+  /** Small second line under a readonly cell, e.g. what a bag line comes to in kg. */
+  sub?: (row: R) => string;
   /** Lookup cell: server search and label. */
   search?: (query: string) => Observable<unknown[]>;
   display?: (option: unknown) => string;
@@ -133,6 +135,9 @@ export function newRowId(): number {
                     }
                     @default {
                       <span class="ro">{{ c.format ? c.format(row) : row[c.key] }}</span>
+                      @if (c.sub && c.sub(row); as note) {
+                        <span class="sub">{{ note }}</span>
+                      }
                     }
                   }
                   }
@@ -176,6 +181,13 @@ export function newRowId(): number {
     .ro {
       display: inline-block;
       padding-top: 6px;
+      font-variant-numeric: tabular-nums;
+    }
+    .sub {
+      display: block;
+      font-size: 12px;
+      color: var(--text-muted);
+      white-space: nowrap;
       font-variant-numeric: tabular-nums;
     }
     .ro.na {

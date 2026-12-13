@@ -2,6 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 import { ApiClient, Page, ReportPage } from '../../core/http/api-client';
 import { dec } from '../../shared/util/decimal';
+import { trimZeros } from '../../shared/util/doc-lines';
 
 /**
  * Item as GET /inventory/items and GET /inventory/items/{id} return it (backend `ItemDetail`).
@@ -24,6 +25,11 @@ export interface ItemDetail {
   last_cost: string;
   sale_price: string;
   reorder_level?: string | null;
+  /** qty_only, or dual when count and weight are both kept. */
+  track_mode?: string;
+  /** Dual-unit items: the second unit and how much of it one base unit usually is. */
+  secondary_uom_id?: string | null;
+  std_qty2_per_qty?: string | null;
   /** Advanced sections switched on for this item, e.g. { "lot": true }. */
   features?: Record<string, boolean> | null;
   status: string;
@@ -86,6 +92,34 @@ export interface CreateItemRequest {
   barcode?: string;
   cost_price?: string;
   category_id?: string;
+  reorder_level?: string;
+}
+
+/** GET /inventory/items/{id}/uoms row: 1 uom = factor base units. */
+export interface ItemUomRow {
+  id: string;
+  uom_id: string;
+  uom: string;
+  factor: string;
+  purchase_default: boolean;
+  sales_default: boolean;
+  sale_price: string | null;
+}
+
+/** PUT /inventory/items/{id}/uoms: adds a unit or changes it (the factor is fixed once the item has moved). */
+export interface ItemUomInput {
+  uom: string;
+  factor: string;
+  purchase_default: boolean;
+  sales_default: boolean;
+  /** Empty or zero = the base price times the factor. */
+  sale_price?: string;
+}
+
+/** Options of the dual-unit feature (count and weight). */
+export interface DualUnitInput {
+  secondary_uom: string;
+  std_qty2_per_qty: string;
 }
 
 /** PATCH /inventory/items/{id} — the fields the simple form can change. */
@@ -94,6 +128,8 @@ export interface ItemPatch {
   name?: string;
   sale_price?: string;
   category_id?: string | null;
+  /** The reorder report lists the item when stock falls to this level. */
+  reorder_level?: string;
   /** '' = back to the company setting. Refused while the item holds stock. */
   valuation_method?: string;
 }
@@ -287,8 +323,22 @@ export class ItemsApi {
   }
 
   /** opts.cost_by_lot goes with the lot feature (each batch keeps its own cost). */
-  setFeature(id: string, feature: string, on: boolean, opts: { cost_by_lot?: boolean } = {}): Observable<ItemDetail> {
+  setFeature(id: string, feature: string, on: boolean, opts: { cost_by_lot?: boolean } | DualUnitInput = {}): Observable<ItemDetail> {
     return this.api.put<ItemDetail>(`/inventory/items/${id}/features/${feature}`, { on, ...opts }, { silent: true });
+  }
+
+  /** The item's other units, largest first. */
+  units(id: string): Observable<ItemUomRow[]> {
+    return this.api.get<{ items: ItemUomRow[] | null }>(`/inventory/items/${id}/uoms`, undefined, { silent: true }).pipe(map((r) => r.items ?? []));
+  }
+
+  /** Adds or changes a unit; answers with all the item's units. */
+  setUnit(id: string, body: ItemUomInput): Observable<ItemUomRow[]> {
+    return this.api.put<{ items: ItemUomRow[] | null }>(`/inventory/items/${id}/uoms`, body, { silent: true }).pipe(map((r) => r.items ?? []));
+  }
+
+  removeUnit(id: string, uom: string): Observable<void> {
+    return this.api.delete<void>(`/inventory/items/${id}/uoms/${encodeURIComponent(uom)}`, { silent: true });
   }
 
   create(body: CreateItemRequest): Observable<ItemDetail> {
@@ -345,6 +395,13 @@ function basicFields(units: Options, categories: Options): Record<string, FormFi
     cost_price: { key: 'cost_price', label: 'Cost price', type: 'decimal', precision: 2, createOnly: true, hint: 'Later purchases update the cost.' },
     sale_price: { key: 'sale_price', label: 'Sale price', type: 'decimal', precision: 2, required: true },
     category: { key: 'category_id', label: 'Category', type: 'select', options: categories },
+    reorder_level: {
+      key: 'reorder_level',
+      label: 'Reorder level',
+      type: 'decimal',
+      precision: 3,
+      hint: 'The reorder report lists the item when stock falls to this. Empty = no alert.',
+    },
   };
 }
 
@@ -378,11 +435,26 @@ const FIELD_LABELS: Record<string, string> = {
   default_bin: 'default bin',
 };
 
-/** The simple form for a new item: name, barcode, unit, cost price, sale price, category. */
+/**
+ * What an advanced section does, shown in its card. Sections with an editor of their own (other units,
+ * count and weight) get one below the text; costing by batch lives in the Costing card.
+ */
+export const SECTION_TEXT: Record<string, string> = {
+  multi_unit: 'Units the item is bought or sold in besides its base unit. Stock is always kept in the base unit.',
+  lot: 'Each purchase records a batch number. Sales and transfers take stock from a batch, and stock reports show each batch.',
+  expiry: 'Each batch has an expiry date, entered when it is bought. Stock reports show it next to the batch.',
+  serial: 'Each piece has its own serial number, entered when it is bought and picked when it is sold.',
+  dual_unit: 'Stock is kept in two units at once, e.g. pieces and kg of fish. Each purchase records both.',
+};
+
+/** Advanced sections the item form edits in place. */
+export const SECTION_EDITORS = new Set(['multi_unit', 'dual_unit']);
+
+/** The simple form for a new item: name, barcode, unit, cost price, sale price, category, reorder level (Scenario 0). */
 export function simpleItemSchema(units: Options, categories: Options): ItemFormSchema {
   const f = basicFields(units, categories);
   return {
-    sections: [{ id: 'basic', title: 'Item', fields: [f['name'], f['barcode'], f['unit'], f['cost_price'], f['sale_price'], f['category']] }],
+    sections: [{ id: 'basic', title: 'Item', fields: [f['name'], f['barcode'], f['unit'], f['cost_price'], f['sale_price'], f['category'], f['reorder_level']] }],
     available_features: [],
   };
 }
@@ -398,17 +470,18 @@ export function toFormSchema(
   const titles = new Map(ITEM_FEATURES.map((x) => [x.key, x.label]));
   const sections: FormSection[] = wire.sections.map((s) => {
     if (s.key === 'basic') {
+      const keys = s.fields.includes('reorder_level') ? s.fields : [...s.fields, 'reorder_level'];
       return {
         id: 'basic',
         title: 'Item',
-        fields: s.fields.map((k) => basic[k] ?? { key: k, label: k.replace(/_/g, ' '), type: 'text' }),
+        fields: keys.map((k) => basic[k] ?? { key: k, label: k.replace(/_/g, ' '), type: 'text' }),
       };
     }
     return {
       id: s.key,
       title: titles.get(s.key) ?? s.key,
       fields: [],
-      note: `Covers ${s.fields.map((k) => FIELD_LABELS[k] ?? k.replace(/_/g, ' ')).join(', ')}.`,
+      note: SECTION_TEXT[s.key] ?? `Covers ${s.fields.map((k) => FIELD_LABELS[k] ?? k.replace(/_/g, ' ')).join(', ')}.`,
     };
   });
   return {
@@ -425,6 +498,7 @@ export function valuesOf(item: ItemDetail): ItemValues {
     cost_price: item.last_cost,
     sale_price: item.sale_price,
     category_id: item.category_id ?? null,
+    reorder_level: item.reorder_level ? trimZeros(item.reorder_level) : '',
   };
 }
 
@@ -437,6 +511,7 @@ export function createRequest(v: ItemValues): CreateItemRequest {
   if (str(v['barcode'])) body.barcode = str(v['barcode']);
   if (str(v['cost_price'])) body.cost_price = str(v['cost_price']);
   if (str(v['category_id'])) body.category_id = str(v['category_id']);
+  if (str(v['reorder_level'])) body.reorder_level = str(v['reorder_level']);
   return body;
 }
 
@@ -447,5 +522,6 @@ export function patchRequest(version: number, v: ItemValues): ItemPatch {
     name: str(v['name']),
     sale_price: str(v['sale_price']),
     category_id: str(v['category_id']) || null,
+    ...(str(v['reorder_level']) ? { reorder_level: str(v['reorder_level']) } : {}),
   };
 }

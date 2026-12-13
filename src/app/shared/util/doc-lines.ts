@@ -1,5 +1,5 @@
 import { ItemRef, ItemUom } from '../data/lookup.api';
-import { dec, mul, toFixed } from './decimal';
+import { dec, div, mul, toFixed } from './decimal';
 import { computeLine } from './totals';
 
 /** An item line as typed on a quick document. `_id` is a client-side key. */
@@ -85,6 +85,18 @@ export function trimZeros(v: string): string {
 export function baseQty(line: ItemLine): string {
   const factor = uomOf(line.item, line.uom_id)?.factor ?? '1';
   return trimZeros(toFixed(mul(line.qty, factor), 6));
+}
+
+/**
+ * "= 250 kg @ 200/kg" for a line entered in a bigger unit (Scenario 2: 10 Bag @ 5,000), so the user sees
+ * what reaches stock and the cost per base unit. Empty in the base unit or without a quantity.
+ */
+export function baseHint(line: ItemLine): string {
+  const u = uomOf(line.item, line.uom_id);
+  if (!line.item || !u || dec(u.factor).eq(1) || !dec(line.qty).gt(0)) return '';
+  const base = line.item.base_uom_code;
+  const per = dec(line.price).gt(0) ? ` @ ${trimZeros(toFixed(div(line.price, u.factor), 2))}/${base}` : '';
+  return `= ${baseQty(line)} ${base}${per}`;
 }
 
 /** True when the line has an item and a positive quantity. */

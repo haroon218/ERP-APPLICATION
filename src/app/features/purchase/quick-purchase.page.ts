@@ -36,6 +36,7 @@ import {
 import { dec, formatMoney, sum, toFixed, toMoneyString } from '../../shared/util/decimal';
 import {
   ItemLine,
+  baseHint,
   blankItemLine,
   defaultsFor,
   isFilled,
@@ -321,7 +322,7 @@ export class QuickPurchasePage {
       ...lots,
       { key: 'qty', header: t('purchase.quick.col.qty'), type: 'decimal', width: '120px', precision: linePrecision, error: (_, i) => this.errors()[`lines[${i}].entered_qty`] },
       { key: 'price', header: t('purchase.quick.col.cost'), type: 'decimal', width: '130px', precision: 4, error: (_, i) => this.errors()[`lines[${i}].unit_price`] },
-      { key: 'amount', header: t('purchase.quick.col.amount'), type: 'readonly', width: '130px', numeric: true, format: (r) => (r.amount ? formatMoney(r.amount) : '') },
+      { key: 'amount', header: t('purchase.quick.col.amount'), type: 'readonly', width: '130px', numeric: true, format: (r) => (r.amount ? formatMoney(r.amount) : ''), sub: baseHint },
     ];
   });
 

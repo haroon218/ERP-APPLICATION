@@ -1,6 +1,7 @@
 import { ItemRef } from '../data/lookup.api';
 import {
   ItemLine,
+  baseHint,
   baseQty,
   blankItemLine,
   defaultsFor,
@@ -66,6 +67,13 @@ describe('item units', () => {
   it('converts an entered quantity to the base unit', () => {
     expect(baseQty(line({ uom_id: 'bag', qty: '4' }))).toBe('100');
     expect(baseQty(line({ uom_id: 'kg', qty: '2.5' }))).toBe('2.5');
+  });
+
+  it('says what a bag line comes to in kg (Scenario 2: 10 Bag @ 5,000)', () => {
+    expect(baseHint(line({ uom_id: 'bag', qty: '10', price: '5000' }))).toBe('= 250 kg @ 200/kg');
+    expect(baseHint(line({ uom_id: 'bag', qty: '10', price: '' }))).toBe('= 250 kg');
+    expect(baseHint(line({ uom_id: 'kg', qty: '10', price: '200' }))).toBe('');
+    expect(baseHint(line({ uom_id: 'bag', qty: '', price: '5000' }))).toBe('');
   });
 
   it('trims trailing zeros only after a decimal point', () => {

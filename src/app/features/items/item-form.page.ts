@@ -23,6 +23,7 @@ import {
   ItemFormSchema,
   ItemValues,
   ItemsApi,
+  SECTION_TEXT,
   createRequest,
   patchRequest,
   simpleItemSchema,
@@ -30,6 +31,8 @@ import {
   valuesOf,
 } from './items.api';
 import { CostingCardComponent } from './costing-card';
+import { DualUnitComponent } from './dual-unit-card';
+import { ItemUnitsComponent } from './units-card';
 import { RecipeCardComponent } from './recipe-card';
 import { recipeKind } from './recipe.api';
 
@@ -67,6 +70,8 @@ export function validateItem(schema: ItemFormSchema, values: ItemValues, editing
     SkeletonComponent,
     RecipeCardComponent,
     CostingCardComponent,
+    ItemUnitsComponent,
+    DualUnitComponent,
   ],
   template: `
     <erp-page-header [title]="id() ? 'Edit item' : 'New item'" subtitle="Only the basics are needed. Switch on advanced options when an item needs them.">
@@ -99,6 +104,13 @@ export function validateItem(schema: ItemFormSchema, values: ItemValues, editing
             @if (section.note) {
               <p class="muted">{{ section.note }}</p>
             }
+            @if (detail(); as it) {
+              @if (section.id === 'multi_unit') {
+                <erp-item-units [item]="it" (changed)="itemChanged($event)" />
+              } @else if (section.id === 'dual_unit') {
+                <erp-dual-unit [item]="it" (changed)="featureSaved($event)" />
+              }
+            }
             @if (section.fields.length) {
               <div class="grid">
                 @for (f of section.fields; track f.key) {
@@ -121,6 +133,13 @@ export function validateItem(schema: ItemFormSchema, values: ItemValues, editing
                 }
               </div>
             }
+          </erp-card>
+        }
+
+        @if (dualSetup() && detail(); as it) {
+          <erp-card title="Count and weight">
+            <p class="muted">{{ dualText }}</p>
+            <erp-dual-unit [item]="it" (changed)="featureSaved($event)" (cancelled)="dualSetup.set(false)" />
           </erp-card>
         }
 
@@ -211,7 +230,10 @@ export class ItemFormPage {
   protected readonly saving = signal(false);
   protected readonly toggling = signal<string | null>(null);
   protected readonly editing = computed(() => !!this.id());
-  private readonly detail = signal<ItemDetail | null>(null);
+  protected readonly detail = signal<ItemDetail | null>(null);
+  /** Count and weight need a second unit before they can be switched on: this opens their setup. */
+  protected readonly dualSetup = signal(false);
+  protected readonly dualText = SECTION_TEXT['dual_unit'];
   protected readonly itemTypes = ITEM_TYPES;
   /** A saved kit or combo shows its parts. */
   /** Items that hold stock have a cost method; combos and services do not. */
@@ -295,11 +317,30 @@ export class ItemFormPage {
     this.version = item.version;
   }
 
+  /** A section card saved something on the item (a unit): keep its version so Save does not conflict. */
+  protected itemChanged(item: ItemDetail): void {
+    this.detail.set(item);
+    this.version = item.version;
+  }
+
+  /** A feature was switched on from its own card: take the item and show the sections the server now shows. */
+  protected featureSaved(item: ItemDetail): void {
+    this.itemChanged(item);
+    this.dualSetup.set(false);
+    this.schemaFor(item).subscribe({ next: (s) => this.schema.set(s), error: (e: unknown) => this.toast.problem(toProblem(e)) });
+  }
+
   /** Switches an advanced section on or off, then reloads the sections the server shows. */
   protected toggleFeature(key: string, box: HTMLInputElement): void {
     const id = this.id();
     const on = box.checked;
     if (!id || this.toggling()) return;
+    if (key === 'dual_unit' && on) {
+      // The server needs the second unit and the usual conversion first: ask for them in a card.
+      box.checked = false;
+      this.dualSetup.set(true);
+      return;
+    }
     this.toggling.set(key);
     this.api
       .setFeature(id, key, on)

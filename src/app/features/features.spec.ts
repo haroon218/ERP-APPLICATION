@@ -5,7 +5,9 @@ import { breakBulkDifference, estimateUnitCost, scaleBomQty } from './assembly/a
 import { defaultPurpose, openItemLabel, previewRows } from './credit/receive-payment.page';
 import { addMonths, defaultFirstDue, loanBody, loanSchedule } from './credit/loans.api';
 import { validateItem } from './items/item-form.page';
-import { ItemDetail, createRequest, patchRequest, simpleItemSchema, toFormSchema, valuesOf } from './items/items.api';
+import { ItemDetail, ItemUomRow, createRequest, patchRequest, simpleItemSchema, toFormSchema, valuesOf } from './items/items.api';
+import { unitBody, unitChoices, unitProblem, unitText } from './items/units-card';
+import { dualProblem, dualText } from './items/dual-unit-card';
 import { toItemRef } from '../shared/data/lookup.api';
 import { blankParty, validateParty } from './parties/parties.api';
 import { computePurchaseTotals, expiryLine, lotLine, quickPurchaseBody } from './purchase/quick-purchase.page';
@@ -157,9 +159,9 @@ describe('item form', () => {
   const cats = [{ value: 'cat1', label: 'Fans' }];
   const schema = simpleItemSchema(units, cats);
 
-  it('shows only the six simple fields for a new item, keyed as the API expects', () => {
+  it('shows only the Scenario 0 fields for a new item, keyed as the API expects', () => {
     expect(schema.sections.length).toBe(1);
-    expect(schema.sections[0].fields.map((f) => f.key)).toEqual(['name', 'barcode', 'unit', 'cost_price', 'sale_price', 'category_id']);
+    expect(schema.sections[0].fields.map((f) => f.key)).toEqual(['name', 'barcode', 'unit', 'cost_price', 'sale_price', 'category_id', 'reorder_level']);
     expect(schema.available_features).toEqual([]);
   });
 
@@ -186,9 +188,12 @@ describe('item form', () => {
       cost_price: '2800',
       category_id: 'cat1',
     });
+    // Scenario 0: reorder level 75 goes with the new item.
+    expect(createRequest({ name: 'Shampoo 200ml', unit: 'pcs', sale_price: '320', reorder_level: '75' })).toEqual({ name: 'Shampoo 200ml', unit: 'pcs', sale_price: '320', reorder_level: '75' });
   });
 
   it('patches only what the simple form can change, with the version', () => {
+    expect(patchRequest(5, { name: 'Shampoo', sale_price: '320', category_id: null, reorder_level: '75' })).toEqual({ version: 5, name: 'Shampoo', sale_price: '320', category_id: null, reorder_level: '75' });
     expect(patchRequest(4, { name: 'Fan XL', unit: 'pcs', sale_price: '3900', cost_price: '1', category_id: '' })).toEqual({
       version: 4,
       name: 'Fan XL',
@@ -199,18 +204,23 @@ describe('item form', () => {
 
   it('reads the form values from an item', () => {
     const item: ItemDetail = { id: 'i1', code: 'FAN', name: 'Fan', item_type: 'stock', category_id: 'cat1', base_uom_id: 'u1', base_uom: 'pcs', last_cost: '2800.0000', sale_price: '3500.0000', status: 'active', version: 2 };
-    expect(valuesOf(item)).toEqual({ name: 'Fan', unit: 'pcs', cost_price: '2800.0000', sale_price: '3500.0000', category_id: 'cat1' });
+    expect(valuesOf(item)).toEqual({ name: 'Fan', unit: 'pcs', cost_price: '2800.0000', sale_price: '3500.0000', category_id: 'cat1', reorder_level: '' });
+    expect(valuesOf({ ...item, reorder_level: '75.000000' })['reorder_level']).toBe('75');
   });
 
-  it('turns the server sections into the form, advanced sections as notes', () => {
+  it('turns the server sections into the form, advanced sections with what they do', () => {
     const form = toFormSchema(
       { sections: [{ key: 'basic', fields: ['name', 'barcode', 'unit', 'cost_price', 'sale_price', 'category'] }, { key: 'lot', fields: ['lot_tracking', 'cost_by_lot'] }] },
       units,
       cats,
       { lot: true },
     );
-    expect(form.sections[0].fields.map((f) => f.key)).toEqual(['name', 'barcode', 'unit', 'cost_price', 'sale_price', 'category_id']);
-    expect(form.sections[1]).toEqual(jasmine.objectContaining({ id: 'lot', title: 'Batches (lots)', fields: [], note: 'Covers batch tracking, cost by batch.' }));
+    expect(form.sections[0].fields.map((f) => f.key)).toEqual(['name', 'barcode', 'unit', 'cost_price', 'sale_price', 'category_id', 'reorder_level']);
+    expect(form.sections[1]).toEqual(jasmine.objectContaining({ id: 'lot', title: 'Batches (lots)', fields: [] }));
+    expect(form.sections[1].note).toContain('batch number');
+    // A section the web has no editor for yet still says what it covers.
+    const bins = toFormSchema({ sections: [{ key: 'bins', fields: ['default_bin'] }] }, units, cats, { bins: true });
+    expect(bins.sections[0].note).toBe('Covers default bin.');
     expect(form.available_features.find((f) => f.key === 'lot')?.enabled).toBeTrue();
     expect(form.available_features.find((f) => f.key === 'expiry')?.enabled).toBeFalse();
     expect(form.available_features.length).toBe(8);
@@ -219,6 +229,40 @@ describe('item form', () => {
   it('shows an unknown basic field as text rather than dropping it', () => {
     const form = toFormSchema({ sections: [{ key: 'basic', fields: ['name', 'hs_code'] }] }, units, cats, null);
     expect(form.sections[0].fields[1]).toEqual({ key: 'hs_code', label: 'hs code', type: 'text' });
+  });
+});
+
+describe('item units (Scenario 2) and count and weight', () => {
+  const kg: ItemUomRow = { id: 'x1', uom_id: 'ub', uom: 'bag', factor: '25.000000', purchase_default: true, sales_default: false, sale_price: null };
+  const all = [
+    { id: 'uk', code: 'kg', name: 'Kilogram', precision: 3 },
+    { id: 'ub', code: 'bag', name: 'Bag', precision: 0 },
+    { id: 'uc', code: 'carton', name: 'Carton', precision: 0 },
+  ];
+
+  it('offers units other than the base unit and the ones the item has', () => {
+    expect(unitChoices(all, 'kg', [kg])).toEqual([{ value: 'carton', label: 'Carton (carton)' }]);
+  });
+
+  it('needs a unit and a positive size', () => {
+    expect(unitProblem({ uom: null, factor: '25' })).toBe('Choose the unit.');
+    expect(unitProblem({ uom: 'bag', factor: '' })).toContain('how many');
+    expect(unitProblem({ uom: 'bag', factor: '0' })).toContain('how many');
+    expect(unitProblem({ uom: 'bag', factor: '25' })).toBeNull();
+  });
+
+  it('sends Bag = 25 kg as the purchase default, leaving an empty price out', () => {
+    expect(unitBody({ uom: 'bag', factor: '25', buy: true, sell: false, price: '' })).toEqual({ uom: 'bag', factor: '25', purchase_default: true, sales_default: false });
+    expect(unitBody({ uom: 'bag', factor: '25', buy: false, sell: true, price: '6400' })).toEqual({ uom: 'bag', factor: '25', purchase_default: false, sales_default: true, sale_price: '6400' });
+    expect(unitText(kg, 'kg')).toBe('1 bag = 25 kg');
+  });
+
+  it('needs a different second unit and a usual conversion for count and weight', () => {
+    expect(dualProblem({ secondary_uom: null, std: '0.8' }, 'pcs')).toBe('Choose the second unit.');
+    expect(dualProblem({ secondary_uom: 'pcs', std: '0.8' }, 'pcs')).toContain('differ');
+    expect(dualProblem({ secondary_uom: 'kg', std: '' }, 'pcs')).toContain('usually');
+    expect(dualProblem({ secondary_uom: 'kg', std: '0.8' }, 'pcs')).toBeNull();
+    expect(dualText('pcs', 'kg', '0.800000')).toBe('1 pcs ≈ 0.8 kg');
   });
 });
 

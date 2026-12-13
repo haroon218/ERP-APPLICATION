@@ -12,7 +12,7 @@ import {
   SkeletonComponent,
 } from '../../shared/ui';
 import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
-import { HIDDEN, dec, formatMoney, formatQty, moneyOrDash, sum, toFixed } from '../../shared/util/decimal';
+import { HIDDEN, dec, formatMoney, formatQty, moneyOrDash, percent, sum, toFixed } from '../../shared/util/decimal';
 import { listState, loadState } from '../../shared/util/load';
 import { statusLabel } from '../../shared/util/status';
 import { ItemDetail, ItemStory, ItemsApi, StockDetailRow, StockMove, storySections } from './items.api';
@@ -42,6 +42,8 @@ export function storyTiles(st: ItemStory, seeCost: boolean, seeProfit: boolean):
     {
       label: 'Profit',
       value: seeCost && seeProfit ? formatMoney(t.profit) : HIDDEN,
+      // Scenario 0: 2,100 on 9,600 of sales is 21.88%.
+      ...(seeCost && seeProfit && dec(t.revenue).gt(0) ? { note: `${percent(t.profit, t.revenue)}% of sales` } : {}),
       tone: seeCost && seeProfit ? (profit.gt(0) ? 'pos' : profit.lt(0) ? 'neg' : undefined) : undefined,
     },
     { label: 'Left now', value: formatQty(t.left_qty, 6, uom), note: seeCost ? `worth ${formatMoney(t.left_value)}` : undefined },

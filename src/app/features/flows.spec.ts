@@ -290,7 +290,9 @@ describe('leave, stock, story and report helpers', () => {
     expect(hidden.find((t) => t.label === 'Bought')?.note).toBeUndefined();
     expect(hidden.find((t) => t.label === 'Sales')?.value).toBe('21,000.00');
     const seen = storyTiles({ ...st, totals: { ...st.totals, profit: '-50' } }, true, true);
-    expect(seen.find((t) => t.label === 'Profit')).toEqual({ label: 'Profit', value: '-50.00', tone: 'neg' });
+    expect(seen.find((t) => t.label === 'Profit')).toEqual({ label: 'Profit', value: '-50.00', note: '-0.24% of sales', tone: 'neg' });
+    // Scenario 0: profit 2,100 on sales 9,600.
+    expect(storyTiles({ ...st, totals: { ...st.totals, revenue: '9600', profit: '2100' } }, true, true).find((t) => t.label === 'Profit')?.note).toBe('21.88% of sales');
     expect(storySections(st)).toEqual([]);
   });
 
