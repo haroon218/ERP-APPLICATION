@@ -22,6 +22,7 @@ import { ReportsPage } from './reports/reports.page';
 import { PartyListPage } from './parties/party-list.page';
 import { QuickPurchasePage } from './purchase/quick-purchase.page';
 import { QuickSalePage } from './sales/quick-sale.page';
+import { ApprovalPage } from './sales/approval.page';
 
 /** List body as the API sends it: { items, next_cursor? } with next_cursor left out on the last page. */
 const page = <T>(items: T[]): { items: T[] } => ({ items });
@@ -340,5 +341,38 @@ describe('screens render', () => {
     await f.whenStable();
     expect(c['difference']()).toEqual({ sign: 1, text: '0.5' });
     expect(text(f)).toContain('0.5 kg is not accounted for');
+  });
+
+  it('On Approval: lists goods out and settles kept 1, returned 2 (Scenario 6)', async () => {
+    spyOn(TestBed.inject(AuthStore), 'can').and.returnValue(true);
+    const f = await render(ApprovalPage);
+    flush('/api/v1/warehouses', WAREHOUSES);
+    await settle(f);
+    flush('/api/v1/sales/on-approval', page([
+      { approval_note_id: 'n1', doc_no: 'APR-000001', doc_date: '2026-03-01T00:00:00Z', return_by: '2026-03-08T00:00:00Z', customer_id: 'sara', customer_name: 'Sara', item_id: 'nk', item_name: 'Necklace', qty: '3.000000', sale_value: '5400.00' },
+    ]));
+    await settle(f);
+    expect(text(f)).toContain('Give goods on approval');
+    expect(text(f)).toContain('3 × Necklace');
+    expect(text(f)).toContain('5,400.00');
+    expect(text(f)).toContain('Late');
+    const c = f.componentInstance;
+    c['open'](c['out']()[0]);
+    flush('/api/v1/sales/approval-notes/n1', { id: 'n1', doc_no: 'APR-000001', status: 'issued', customer_id: 'sara', lines: [{ id: 'l1', item_id: 'nk', lot_id: '', qty: '3', qty_kept: '0', qty_returned: '0', unit_price: '1800' }] });
+    await settle(f);
+    expect(text(f)).toContain('Settle APR-000001 · Sara');
+    c['setSettle'](0, { kept: '1', returned: '2' });
+    await f.whenStable();
+    expect(c['kept']()).toBe('1800.00');
+    expect(c['onAccount']()).toBe('1800.00');
+    c['settle']();
+    const req = ctrl.expectOne('/api/v1/sales/approval-notes/n1/settle');
+    expect(req.request.body.lines).toEqual([{ line_id: 'l1', kept: '1', returned: '2' }]);
+    req.flush({ id: 'n1', doc_no: 'APR-000001', status: 'closed', customer_id: 'sara', lines: [], invoice: { doc_no: 'INV-000002', total: '1800', paid_amount: '0' } });
+    await settle(f);
+    expect(c['settling']()).toBeNull();
+    flush('/api/v1/sales/on-approval', page([]));
+    await settle(f);
+    expect(text(f)).toContain('Nothing is out on approval');
   });
 });

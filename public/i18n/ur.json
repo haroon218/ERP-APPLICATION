@@ -100,7 +100,8 @@
       "posRegisters": "POS رجسٹرز",
       "rolesPermissions": "رولز اور اجازتیں",
       "writeOff": "نقصان درج کریں",
-      "unpack": "کٹ کھولیں"
+      "unpack": "کٹ کھولیں",
+      "onApproval": "منظوری پر مال"
     }
   },
   "supervisor": {

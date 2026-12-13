@@ -49,6 +49,7 @@ import {
   uomOf,
   uomOptions,
 } from '../../shared/util/doc-lines';
+import { addDays } from '../../shared/util/dates';
 import { today } from '../../shared/util/load';
 import { LineInput, computeSaleTotals, creditCheck } from '../../shared/util/totals';
 import { opt } from '../../shared/util/body';
@@ -73,11 +74,7 @@ export function saleLineInputs(lines: ItemLine[]): LineInput[] {
     );
 }
 
-/** YYYY-MM-DD plus `days`. */
-export function addDays(date: string, days: number): string {
-  const d = new Date(Date.UTC(+date.slice(0, 4), +date.slice(5, 7) - 1, +date.slice(8, 10) + days));
-  return d.toISOString().slice(0, 10);
-}
+export { addDays } from '../../shared/util/dates';
 
 /** Sale warnings the screen explains (keys under sales.quick.warning). */
 const CREDIT_WARNINGS = ['credit_limit_exceeded', 'credit_overdue'];

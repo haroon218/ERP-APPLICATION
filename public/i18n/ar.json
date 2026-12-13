@@ -100,7 +100,8 @@
       "posRegisters": "صناديق نقاط البيع",
       "rolesPermissions": "الأدوار والصلاحيات",
       "writeOff": "شطب المخزون",
-      "unpack": "فك المجموعة"
+      "unpack": "فك المجموعة",
+      "onApproval": "بضاعة تحت التجربة"
     }
   },
   "supervisor": {

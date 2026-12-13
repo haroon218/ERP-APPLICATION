@@ -12,6 +12,7 @@ import { addDays, saleLineInputs } from './sales/quick-sale.page';
 import { lossReasons, writeOffBody } from './items/write-off.api';
 import { unpackBody, unpackSummary } from './assembly/unpack.page';
 import { blankPart, laborOf, recipeBody, recipeCost, recipeKind } from './items/recipe.api';
+import { ApprovalNote, OnApprovalRow, approvalBody, keptValue, outNotes, overdue, settleBody, settleProblem, settleRows, stillOut } from './sales/approval.api';
 
 const fan: ItemRef = {
   id: 'fan',
@@ -347,5 +348,63 @@ describe('Kit and combo parts (Scenarios 1, 4)', () => {
   it('reads the labor per unit of a saved recipe', () => {
     expect(laborOf(null)).toBe('');
     expect(laborOf({ charges: [{ type: 'labor', description: 'Labor', amount_per_unit: '40.0000' }] } as never)).toBe('40.00');
+  });
+});
+
+describe('On Approval (Scenario 6)', () => {
+  const necklace: ItemRef = { ...fan, id: 'nk', code: 'NK', name: 'Necklace', sale_price: '1800.0000' };
+
+  it('gives 3 necklaces to Sara at 1,800, the price sent as typed', () => {
+    const body = approvalBody({
+      customerId: 'sara',
+      warehouseId: 'wh',
+      date: '2026-03-01',
+      returnBy: '2026-03-08',
+      notes: '  ',
+      lines: [{ ...blankItemLine(), item: necklace, uom_id: 'pcs', qty: '3', price: '1800' }, blankItemLine()],
+    });
+    expect(body).toEqual({ customer_id: 'sara', warehouse_id: 'wh', date: '2026-03-01', return_by: '2026-03-08', lines: [{ item_id: 'nk', qty: '3', uom_id: 'pcs', unit_price: '1800.0000' }] });
+  });
+
+  it('lists Sara: 3 Necklace, 5,400 at sale price, one row per note', () => {
+    const row = (item: string, name: string, qty: string, value: string): OnApprovalRow => ({
+      approval_note_id: 'n1', doc_no: 'APR-000001', doc_date: '2026-03-01T00:00:00Z', return_by: '2026-03-08T00:00:00Z',
+      customer_id: 'sara', customer_name: 'Sara', item_id: item, item_name: name, qty, sale_value: value,
+    });
+    const notes = outNotes([row('nk', 'Necklace', '3.000000', '5400.00'), row('rg', 'Ring', '1.000000', '900.00')]);
+    expect(notes.length).toBe(1);
+    expect(notes[0].items).toEqual([{ itemId: 'nk', name: 'Necklace', qty: '3' }, { itemId: 'rg', name: 'Ring', qty: '1' }]);
+    expect(notes[0].value).toBe('6300.00');
+    expect(overdue(notes[0].returnBy, '2026-03-08')).toBeFalse();
+    expect(overdue(notes[0].returnBy, '2026-03-09')).toBeTrue();
+    expect(overdue(null, '2030-01-01')).toBeFalse();
+  });
+
+  it('settles kept 1, returned 2: a 1,800 invoice on credit', () => {
+    const note: ApprovalNote = {
+      id: 'n1', doc_no: 'APR-000001', status: 'issued', customer_id: 'sara',
+      lines: [
+        { id: 'l1', item_id: 'nk', lot_id: '', qty: '3.000000', qty_kept: '0', qty_returned: '0', unit_price: '1800.000000' },
+        { id: 'l2', item_id: 'rg', lot_id: '', qty: '1.000000', qty_kept: '1.000000', qty_returned: '0', unit_price: '900' },
+      ],
+    };
+    const rows = settleRows(note, { nk: 'Necklace' });
+    expect(rows.map((r) => [r.lineId, r.name, r.out])).toEqual([['l1', 'Necklace', '3']]);
+    expect(settleProblem(rows)).toBe('Enter what was kept or returned.');
+    const typed = [{ ...rows[0], kept: '1', returned: '2' }];
+    expect(stillOut(typed[0])).toBe('0');
+    expect(settleProblem(typed)).toBe('');
+    expect(keptValue(typed)).toBe('1800.00');
+    expect(settleBody('2026-03-05', typed, '', 'cash', false)).toEqual({ date: '2026-03-05', lines: [{ line_id: 'l1', kept: '1', returned: '2' }] });
+    expect(settleProblem([{ ...rows[0], kept: '2', returned: '2' }])).toBe('Only 3 of Necklace is with the customer.');
+  });
+
+  it('takes money paid now up to the kept value, and none when all came back', () => {
+    const row = { lineId: 'l1', name: 'Necklace', out: '3', price: '1800', kept: '1', returned: '2' };
+    expect(settleBody('2026-03-05', [row], '2000', 'cash', true)).toEqual({
+      date: '2026-03-05', lines: [{ line_id: 'l1', kept: '1', returned: '2' }], payments: [{ method: 'cash', amount: '1800.0000' }], override_credit: true,
+    });
+    const back = { ...row, kept: '', returned: '3' };
+    expect(settleBody('2026-03-05', [back], '500', 'cash', false).payments).toBeUndefined();
   });
 });

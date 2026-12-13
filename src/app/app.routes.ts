@@ -75,6 +75,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/sales/quick-sale.page').then((m) => m.QuickSalePage),
       },
       {
+        path: 'sales/approval',
+        title: 'On Approval',
+        canActivate: [permissionGuard('sales.approval_note.view', 'sales.approval_note.post')],
+        loadComponent: () => import('./features/sales/approval.page').then((m) => m.ApprovalPage),
+      },
+      {
         path: 'credit/receive',
         title: 'Receive Payment',
         canActivate: [permissionGuard('acct.receipt.post')],

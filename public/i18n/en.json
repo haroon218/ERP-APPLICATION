@@ -100,7 +100,8 @@
       "posRegisters": "POS Registers",
       "rolesPermissions": "Roles & Permissions",
       "writeOff": "Write Off",
-      "unpack": "Unpack"
+      "unpack": "Unpack",
+      "onApproval": "On Approval"
     }
   },
   "supervisor": {
