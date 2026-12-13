@@ -99,7 +99,8 @@
       "users": "المستخدمون",
       "posRegisters": "صناديق نقاط البيع",
       "rolesPermissions": "الأدوار والصلاحيات",
-      "writeOff": "شطب المخزون"
+      "writeOff": "شطب المخزون",
+      "unpack": "فك المجموعة"
     }
   },
   "supervisor": {

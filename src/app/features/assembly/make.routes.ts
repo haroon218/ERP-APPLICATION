@@ -11,6 +11,12 @@ export const MAKE_ROUTES: Routes = [
     loadComponent: () => import('./assembly.page').then((m) => m.AssemblyPage),
   },
   {
+    path: 'unpack',
+    title: 'Unpack',
+    canActivate: [permissionGuard('mfg.assembly.create')],
+    loadComponent: () => import('./unpack.page').then((m) => m.UnpackPage),
+  },
+  {
     path: 'break-bulk',
     title: 'Break Bulk',
     canActivate: [permissionGuard('mfg.assembly.create')],

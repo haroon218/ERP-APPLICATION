@@ -77,6 +77,16 @@ export interface BreakBulkRequest {
   notes?: string;
 }
 
+/** POST /mfg/unpacks body (UnpackInput). An empty labor_mode uses the company setting. */
+export interface UnpackRequest {
+  warehouse_id: string;
+  date: string;
+  item_id: string;
+  qty: string;
+  labor_mode?: 'loss' | 'spread';
+  notes?: string;
+}
+
 /** engine.Result */
 export interface TransformResult {
   id: string;
@@ -147,6 +157,10 @@ export class AssemblyApi {
 
   mix(body: MixRequest, idempotencyKey: string): Observable<TransformResult> {
     return this.api.post<TransformResult>('/mfg/mixes', clean(body), { silent: true, idempotencyKey });
+  }
+
+  unpack(body: UnpackRequest, idempotencyKey: string): Observable<TransformResult> {
+    return this.api.post<TransformResult>('/mfg/unpacks', clean(body), { silent: true, idempotencyKey });
   }
 
   breakBulk(body: BreakBulkRequest, idempotencyKey: string): Observable<TransformResult> {

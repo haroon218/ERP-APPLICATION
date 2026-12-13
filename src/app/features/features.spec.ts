@@ -10,6 +10,7 @@ import { blankParty, validateParty } from './parties/parties.api';
 import { computePurchaseTotals, expiryLine, lotLine, quickPurchaseBody } from './purchase/quick-purchase.page';
 import { addDays, saleLineInputs } from './sales/quick-sale.page';
 import { lossReasons, writeOffBody } from './items/write-off.api';
+import { unpackBody, unpackSummary } from './assembly/unpack.page';
 
 const fan: ItemRef = {
   id: 'fan',
@@ -278,6 +279,36 @@ describe('Write Off (Scenario 8)', () => {
       ['box', '5', undefined],
       ['cream', '2', 'FC-01'],
       ['cream', '1', undefined],
+    ]);
+  });
+});
+
+describe('Unpack (Scenario 5)', () => {
+  const giftSet: ItemRef = { ...fan, id: 'set', code: 'SET', name: 'Bridal Gift Set', item_type: 'kit' };
+
+  it('leaves the labor mode out when the company setting applies', () => {
+    expect(unpackBody('w', '2026-12-13', giftSet, '1', 'company', ' ')).toEqual({
+      warehouse_id: 'w', date: '2026-12-13T00:00:00Z', item_id: 'set', qty: '1', labor_mode: undefined, notes: undefined,
+    });
+    expect(unpackBody('w', '2026-12-13', giftSet, '1', 'spread', 'customer changed mind').labor_mode).toBe('spread');
+  });
+
+  it('names the parts that came back with their share of the kit cost', () => {
+    const s = unpackSummary(
+      {
+        id: 'u', doc_no: 'UNP-1', kind: 'unpack', journal_id: 'j', input_cost: '2300.0000', charge_cost: '0',
+        output_cost: '2260.0000', waste_cost: '0', loss_cost: '40.0000', yield_pct: '100', inputs: [],
+        outputs: [
+          { item_id: 'neck', lot_id: '', qty: '1.000000', qty2: '0', is_waste: false, unit_cost: '1200', cost: '1200.0000' },
+          { item_id: 'box', lot_id: '', qty: '1.000000', qty2: '0', is_waste: false, unit_cost: '50', cost: '50.0000' },
+        ],
+      },
+      { neck: 'Necklace' },
+    );
+    expect(s.loss).toBe('40.0000');
+    expect(s.lines).toEqual([
+      { name: 'Necklace', qty: '1', cost: '1200.0000' },
+      { name: 'box', qty: '1', cost: '50.0000' },
     ]);
   });
 });

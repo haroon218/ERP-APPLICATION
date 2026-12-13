@@ -99,7 +99,8 @@
       "users": "صارفین",
       "posRegisters": "POS رجسٹرز",
       "rolesPermissions": "رولز اور اجازتیں",
-      "writeOff": "نقصان درج کریں"
+      "writeOff": "نقصان درج کریں",
+      "unpack": "کٹ کھولیں"
     }
   },
   "supervisor": {

@@ -44,6 +44,7 @@ export const NAV: NavGroup[] = [
     label: 'Make',
     items: [
       { label: 'Assembly', route: '/make/assembly', permission: 'mfg.assembly.create', keywords: 'kit pack gift set recipe' },
+      { label: 'Unpack', route: '/make/unpack', permission: 'mfg.assembly.create', keywords: 'open kit gift set parts dismantle disassemble' },
       { label: 'Break Bulk', route: '/make/break-bulk', permission: 'mfg.assembly.create', keywords: 'sort grade waste yield' },
       { label: 'Work Orders', route: '/make/work-orders', permission: 'mfg.work_order.view', keywords: 'production manufacturing wip' },
       { label: 'Costing Card', route: '/make/costing', permission: 'mfg.costing.view', keywords: 'recipe cost margin' },

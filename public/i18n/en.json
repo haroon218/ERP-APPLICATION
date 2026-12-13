@@ -99,7 +99,8 @@
       "users": "Users",
       "posRegisters": "POS Registers",
       "rolesPermissions": "Roles & Permissions",
-      "writeOff": "Write Off"
+      "writeOff": "Write Off",
+      "unpack": "Unpack"
     }
   },
   "supervisor": {
