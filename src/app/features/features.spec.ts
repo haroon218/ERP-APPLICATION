@@ -2,7 +2,8 @@ import { ItemRef } from '../shared/data/lookup.api';
 import { blankItemLine } from '../shared/util/doc-lines';
 import { computeSaleTotals } from '../shared/util/totals';
 import { breakBulkDifference, estimateUnitCost, scaleBomQty } from './assembly/assembly.api';
-import { previewRows } from './credit/receive-payment.page';
+import { defaultPurpose, openItemLabel, previewRows } from './credit/receive-payment.page';
+import { addMonths, defaultFirstDue, loanBody, loanSchedule } from './credit/loans.api';
 import { validateItem } from './items/item-form.page';
 import { ItemDetail, createRequest, patchRequest, simpleItemSchema, toFormSchema, valuesOf } from './items/items.api';
 import { toItemRef } from '../shared/data/lookup.api';
@@ -406,5 +407,46 @@ describe('On Approval (Scenario 6)', () => {
     });
     const back = { ...row, kept: '', returned: '3' };
     expect(settleBody('2026-03-05', [back], '500', 'cash', false).payments).toBeUndefined();
+  });
+});
+
+describe('Lend Cash and loan repayment (Scenario 7)', () => {
+  it('plans 10,000 in 4 monthly installments of 2,500, month ends kept', () => {
+    expect(loanSchedule('10000', 4, 'monthly', '2027-01-31')).toEqual([
+      { no: 1, due: '2027-01-31', amount: '2500.00' },
+      { no: 2, due: '2027-02-28', amount: '2500.00' },
+      { no: 3, due: '2027-03-31', amount: '2500.00' },
+      { no: 4, due: '2027-04-30', amount: '2500.00' },
+    ]);
+  });
+
+  it('cuts each part to 2 decimals and gives the rest to the last, as the server', () => {
+    expect(loanSchedule('100', 3, 'weekly', '2027-01-01').map((p) => [p.due, p.amount])).toEqual([
+      ['2027-01-01', '33.33'],
+      ['2027-01-08', '33.33'],
+      ['2027-01-15', '33.34'],
+    ]);
+    expect(loanSchedule('', 3, 'monthly', '2027-01-01')).toEqual([]);
+    expect(addMonths('2028-01-31', 1)).toBe('2028-02-29');
+    expect(defaultFirstDue('2026-12-01', 'monthly')).toBe('2027-01-01');
+    expect(defaultFirstDue('2026-12-01', 'weekly')).toBe('2026-12-08');
+  });
+
+  it('sends the loan with at least one installment', () => {
+    expect(loanBody({ customerId: 'bilal', date: '2026-12-01', amount: '10000', method: 'cash', installments: '4', frequency: 'monthly', firstDue: '2026-12-31', notes: ' ' })).toEqual({
+      party_id: 'bilal', date: '2026-12-01', principal: '10000.0000', method: 'cash', installments: 4, frequency: 'monthly', first_due: '2026-12-31',
+    });
+    expect(loanBody({ customerId: 'b', date: '2026-12-01', amount: '5', method: 'bank', installments: '', frequency: 'weekly', firstDue: '', notes: '' }).installments).toBe(1);
+  });
+
+  it('starts Receive Payment on loan repayment when only a loan is owed', () => {
+    const base = { party_id: 'p', balance: '0', loan_balance: '5000', overdue: '0', unused_credit: '0', credit_limit: '0', available_credit: '0', open_items: [], loan_items: [] };
+    const bill = { id: 'b', doc_no: 'SI-1', doc_date: '2026-12-01', due_date: '2026-12-31', amount: '100', open_amount: '100' };
+    expect(defaultPurpose(base)).toBe('loan');
+    expect(defaultPurpose({ ...base, open_items: [bill] })).toBe('bills');
+    expect(defaultPurpose({ ...base, loan_balance: '0' })).toBe('bills');
+    expect(defaultPurpose(null)).toBe('bills');
+    expect(openItemLabel({ ...bill, doc_no: 'LN-000001', installment_no: 2 })).toBe('LN-000001 · 2');
+    expect(openItemLabel(bill)).toBe('SI-1');
   });
 });

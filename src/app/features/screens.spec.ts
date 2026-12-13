@@ -284,6 +284,36 @@ describe('screens render', () => {
     expect(c['remaining']()).toBe('4000.00');
   });
 
+  it('Receive Payment: a customer who owes only a loan repays an installment (Scenario 7)', async () => {
+    const f = await render(ReceivePaymentPage);
+    const c = f.componentInstance;
+    c['customer'].set({ id: 'p1', code: 'C-2', name: 'Bilal', is_customer: true, is_vendor: false });
+    await f.whenStable();
+    flush('/api/v1/sales/customers/p1/outstanding', {
+      ...OUTSTANDING,
+      balance: '0.0000',
+      loan_balance: '5000.0000',
+      open_items: [],
+      loan_items: [
+        { id: 'i3', doc_no: 'LN-000001', doc_date: '2026-12-01T00:00:00Z', due_date: '2027-03-31T00:00:00Z', amount: '2500.0000', open_amount: '2500.0000', installment_no: 3 },
+        { id: 'i4', doc_no: 'LN-000001', doc_date: '2026-12-01T00:00:00Z', due_date: '2027-04-30T00:00:00Z', amount: '2500.0000', open_amount: '2500.0000', installment_no: 4 },
+      ],
+    });
+    c['amount'].set('2500');
+    await settle(f);
+    expect(c['purpose']()).toBe('loan');
+    expect(text(f)).toContain('Loan installments');
+    const rows = Array.from((f.nativeElement as HTMLElement).querySelectorAll('tbody tr')).map((tr) => tr.textContent ?? '');
+    expect(rows[0]).toContain('LN-000001 · 3');
+    expect(c['remaining']()).toBe('2500.00');
+    c['save']();
+    const req = ctrl.expectOne('/api/v1/sales/loan-repayments');
+    expect(req.request.body).toEqual({ party_id: 'p1', date: c['docDate'](), method: 'cash', amount: '2500.0000' });
+    req.flush({ id: 'r1', doc_no: 'RCT-000009', journal_id: 'j', allocations: [], unallocated_amount: '0', party_balance: '2500.0000' });
+    await settle(f);
+    expect(c['customer']()).toBeNull();
+  });
+
   it('Khata: tiles, open bills and the ledger', async () => {
     const f = await render(KhataPage, { id: 'p1' });
     flush('/api/v1/core/parties/p1', { id: 'p1', code: 'C-1', name: 'Ali Traders', is_customer: true, is_vendor: false });

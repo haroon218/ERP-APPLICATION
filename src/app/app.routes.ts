@@ -81,6 +81,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/sales/approval.page').then((m) => m.ApprovalPage),
       },
       {
+        path: 'credit/lend',
+        title: 'Lend Cash',
+        canActivate: [permissionGuard('sales.loan.post')],
+        loadComponent: () => import('./features/credit/lend-cash.page').then((m) => m.LendCashPage),
+      },
+      {
         path: 'credit/receive',
         title: 'Receive Payment',
         canActivate: [permissionGuard('acct.receipt.post')],

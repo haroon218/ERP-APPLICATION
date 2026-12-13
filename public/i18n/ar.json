@@ -101,7 +101,8 @@
       "rolesPermissions": "الأدوار والصلاحيات",
       "writeOff": "شطب المخزون",
       "unpack": "فك المجموعة",
-      "onApproval": "بضاعة تحت التجربة"
+      "onApproval": "بضاعة تحت التجربة",
+      "lendCash": "إقراض نقدي"
     }
   },
   "supervisor": {

@@ -32,12 +32,26 @@ import {
 } from '../../shared/util/allocation';
 import { dec, formatMoney, sum, toFixed, toMoneyString } from '../../shared/util/decimal';
 import { loadState, today } from '../../shared/util/load';
-import { CreditApi, ReceiptRequest } from './credit.api';
+import { CreditApi, CreditSummary, ReceiptRequest } from './credit.api';
+
+export type ReceiptPurpose = 'bills' | 'loan';
+
+/** Bills by default; a customer who owes only a loan starts on loan repayment. */
+export function defaultPurpose(s: CreditSummary | null): ReceiptPurpose {
+  if (!s) return 'bills';
+  const owesLoan = dec(s.loan_balance || '0').gt(0);
+  return owesLoan && !s.open_items.some((i) => dec(i.open_amount).gt(0)) ? 'loan' : 'bills';
+}
+
+/** "LN-000001 · 3" for an installment, the bill number otherwise. */
+export function openItemLabel(i: OpenItem): string {
+  return i.installment_no ? `${i.doc_no} · ${i.installment_no}` : i.doc_no;
+}
 
 export { previewRows } from '../../shared/util/allocation';
 export type { PreviewRow } from '../../shared/util/allocation';
 
-/** Receive Payment: money from a customer clears the oldest bills first (Scenario 6). */
+/** Receive Payment: money from a customer clears the oldest bills first, or repays cash lent (Scenario 7). */
 @Component({
   selector: 'erp-receive-payment-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -92,6 +106,11 @@ export type { PreviewRow } from '../../shared/util/allocation';
                 [ariaLabel]="'credit.receive.customer' | transloco"
               />
             </erp-form-field>
+            @if (hasLoan()) {
+              <erp-form-field [label]="'credit.receive.purpose' | transloco">
+                <erp-select [options]="purposes()" [value]="purpose()" (valueChange)="setPurpose($event)" [ariaLabel]="'credit.receive.purpose' | transloco" />
+              </erp-form-field>
+            }
             <erp-form-field [label]="'credit.receive.amount' | transloco" [required]="true" [error]="errors()['amount']">
               <erp-decimal-input #amountBox [(value)]="amount" [precision]="2" [invalid]="!!errors()['amount']" [ariaLabel]="'credit.receive.amount' | transloco" (enter)="save()" />
             </erp-form-field>
@@ -107,25 +126,29 @@ export type { PreviewRow } from '../../shared/util/allocation';
           </div>
         </erp-card>
 
-        <erp-card [title]="'credit.receive.openBills' | transloco" [flush]="true">
+        <erp-card [title]="(loan() ? 'credit.receive.loanItems' : 'credit.receive.openBills') | transloco" [flush]="true">
           <div card-actions>
             @if (items().length) {
-              <label class="chk"><input type="checkbox" [checked]="manual()" (change)="setManual($any($event.target).checked)" /> {{ 'credit.receive.chooseBills' | transloco }}</label>
+              <label class="chk"><input type="checkbox" [checked]="manual()" (change)="setManual($any($event.target).checked)" /> {{ (loan() ? 'credit.receive.chooseInstallments' : 'credit.receive.chooseBills') | transloco }}</label>
             }
           </div>
           @if (!customer()) {
-            <erp-empty-state icon="👤" [title]="'credit.receive.chooseCustomer' | transloco" [message]="'credit.receive.chooseCustomerText' | transloco" />
+            <erp-empty-state [title]="'credit.receive.chooseCustomer' | transloco" [message]="'credit.receive.chooseCustomerText' | transloco" />
           } @else if (open.error(); as err) {
             <erp-error-state [problem]="err" (retry)="loadOpen()" />
           } @else if (open.loading()) {
             <div class="pad"><erp-skeleton [lines]="4" height="24px" /></div>
           } @else if (!items().length) {
-            <erp-empty-state icon="✅" [title]="'credit.receive.nothingOwed' | transloco" [message]="'credit.receive.nothingOwedText' | transloco" />
+            @if (loan()) {
+              <erp-empty-state [title]="'credit.receive.noLoanDue' | transloco" [message]="'credit.receive.noLoanDueText' | transloco" />
+            } @else {
+              <erp-empty-state [title]="'credit.receive.nothingOwed' | transloco" [message]="'credit.receive.nothingOwedText' | transloco" />
+            }
           } @else {
             <table class="erp-table">
               <thead>
                 <tr>
-                  <th>{{ 'credit.receive.col.bill' | transloco }}</th>
+                  <th>{{ (loan() ? 'credit.receive.col.installment' : 'credit.receive.col.bill') | transloco }}</th>
                   <th>{{ 'credit.receive.col.date' | transloco }}</th>
                   <th>{{ 'credit.receive.col.due' | transloco }}</th>
                   <th class="num">{{ 'credit.receive.col.open' | transloco }}</th>
@@ -136,7 +159,7 @@ export type { PreviewRow } from '../../shared/util/allocation';
               <tbody>
                 @for (r of rows(); track r.item.id) {
                   <tr [class.paid]="r.left === '0.00'">
-                    <td>{{ r.item.doc_no }}</td>
+                    <td>{{ itemLabel(r.item) }}</td>
                     <td>{{ r.item.doc_date }}</td>
                     <td>
                       {{ r.item.due_date }}
@@ -167,17 +190,17 @@ export type { PreviewRow } from '../../shared/util/allocation';
       <erp-card [title]="'credit.receive.result' | transloco">
         <div class="doc-stack">
           <dl class="totals">
-            <dt>{{ 'credit.receive.owesNow' | transloco }}</dt>
+            <dt>{{ (loan() ? 'credit.receive.loanOwed' : 'credit.receive.owesNow') | transloco }}</dt>
             <dd>{{ owed() | money }}</dd>
             <dt>{{ 'credit.receive.thisPayment' | transloco }}</dt>
             <dd>{{ amount() || '0' | money }}</dd>
-            <dt>{{ 'credit.receive.clears' | transloco }}</dt>
+            <dt>{{ (loan() ? 'credit.receive.clearsLoan' : 'credit.receive.clears') | transloco }}</dt>
             <dd>{{ allocated() | money }}</dd>
             @if (hasAdvance()) {
               <dt>{{ 'credit.receive.advance' | transloco }}</dt>
               <dd>{{ unallocated() | money }}</dd>
             }
-            <dt class="grand">{{ 'credit.receive.stillOwed' | transloco }}</dt>
+            <dt class="grand">{{ (loan() ? 'credit.receive.loanLeft' : 'credit.receive.stillOwed') | transloco }}</dt>
             <dd class="grand">{{ remaining() | money }}</dd>
           </dl>
           @if (customer(); as c) {
@@ -233,8 +256,23 @@ export class ReceivePaymentPage {
   protected readonly manual = signal(false);
   protected readonly manualAmounts = signal<Record<string, string>>({});
 
-  protected readonly open = loadState<OpenItem[]>();
-  protected readonly items = computed(() => this.open.data() ?? []);
+  protected readonly open = loadState<CreditSummary>();
+  protected readonly purpose = signal<ReceiptPurpose>('bills');
+  protected readonly loan = computed(() => this.purpose() === 'loan');
+  protected readonly hasLoan = computed(() => dec(this.open.data()?.loan_balance || '0').gt(0));
+  protected readonly purposes = computed(() => {
+    const t = this.t();
+    return [
+      { value: 'bills' as ReceiptPurpose, label: t('credit.receive.purposeBills') },
+      { value: 'loan' as ReceiptPurpose, label: t('credit.receive.purposeLoan') },
+    ];
+  });
+  protected readonly items = computed(() => {
+    const s = this.open.data();
+    if (!s) return [];
+    return this.loan() ? s.loan_items : s.open_items;
+  });
+  protected readonly itemLabel = openItemLabel;
   protected readonly saving = signal(false);
   protected readonly saveError = signal<ProblemDetails | null>(null);
   protected readonly errors = signal<Record<string, string>>({});
@@ -284,7 +322,16 @@ export class ReceivePaymentPage {
       this.open.set(null);
       return;
     }
-    this.open.run(this.api.openItems(c.id), () => setTimeout(() => this.amountBox()?.focus()));
+    this.open.run(this.api.summary(c.id), (s) => {
+      this.purpose.set(defaultPurpose(s));
+      setTimeout(() => this.amountBox()?.focus());
+    });
+  }
+
+  protected setPurpose(p: ReceiptPurpose | null): void {
+    this.purpose.set(p ?? 'bills');
+    this.manual.set(false);
+    this.manualAmounts.set({});
   }
 
   /** Switching to manual starts from the oldest-first suggestion. */
@@ -311,6 +358,7 @@ export class ReceivePaymentPage {
     if (!this.customer()) errors['customer_id'] = t('credit.receive.err.customer');
     if (this.amount() === '' || dec(this.amount()).lte(0)) errors['amount'] = t('credit.receive.err.amount');
     if (!this.method()) errors['method'] = t('credit.receive.err.method');
+    if (this.loan() && !errors['amount'] && dec(this.amount()).gt(dec(this.owed()))) errors['amount'] = t('credit.receive.loanNowOwes', { name: this.customer()?.name ?? '', amount: formatMoney(this.owed()) });
     if (this.manual()) {
       const p = allocationProblem(this.items(), this.allocations(), this.amount());
       if (p) errors['allocations'] = t(`credit.allocation.${p.code}`, { no: p.doc_no ?? '' });
@@ -336,11 +384,20 @@ export class ReceivePaymentPage {
       // Without allocations the server clears the oldest bills first, as the preview shows.
       allocations: this.manual() ? this.allocations() : undefined,
     };
+    const loan = this.loan();
+    const call = loan
+      ? this.api.repayLoan({ party_id: body.customer_id, date: body.date, method: body.method, amount: body.amount, reference: body.reference, allocations: body.allocations }, this.idempotencyKey)
+      : this.api.receive(body, this.idempotencyKey);
     this.saving.set(true);
-    this.api.receive(body, this.idempotencyKey).subscribe({
+    call.subscribe({
       next: (res) => {
         const t = this.t();
-        this.toast.success(t('credit.receive.saved', { no: res.doc_no }), t('credit.receive.nowOwes', { name: this.customer()!.name, amount: formatMoney(res.party_balance) }));
+        const name = this.customer()!.name;
+        if (loan) {
+          this.toast.success(t('credit.receive.loanSaved', { no: res.doc_no }), t('credit.receive.loanNowOwes', { name, amount: formatMoney(res.party_balance) }));
+        } else {
+          this.toast.success(t('credit.receive.saved', { no: res.doc_no }), t('credit.receive.nowOwes', { name, amount: formatMoney(res.party_balance) }));
+        }
         this.reset();
       },
       error: (e: unknown) => {

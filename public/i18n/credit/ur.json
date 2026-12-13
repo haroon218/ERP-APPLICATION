@@ -36,13 +36,26 @@
       "due": "آخری تاریخ",
       "open": "کھلا",
       "pays": "یہ ادائیگی ادا کرتی ہے",
-      "left": "باقی"
+      "left": "باقی",
+      "installment": "قسط"
     },
     "err": {
       "customer": "گاہک چنیں۔",
       "amount": "وصول شدہ رقم لکھیں۔",
       "method": "چنیں کہ رقم کیسے ادا ہوئی۔"
-    }
+    },
+    "purpose": "یہ ادائیگی کس کے لیے ہے",
+    "purposeBills": "بل (کھاتہ)",
+    "purposeLoan": "قرض کی واپسی",
+    "loanItems": "قرض کی قسطیں",
+    "loanOwed": "اب قرض باقی",
+    "clearsLoan": "قسطیں ادا",
+    "loanLeft": "بعد میں قرض باقی",
+    "noLoanDue": "کوئی قسط باقی نہیں",
+    "noLoanDueText": "قرض پورا واپس ہو چکا ہے۔",
+    "loanSaved": "قرض کی واپسی {{ no }} محفوظ ہو گئی",
+    "loanNowOwes": "{{ name }} پر ابھی {{ amount }} قرض باقی ہے۔",
+    "chooseInstallments": "قسطیں خود چنیں"
   },
   "allocation": {
     "not_open": "ایک تقسیم ایسے بل کی طرف ہے جو اب کھلا نہیں۔",

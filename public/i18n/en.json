@@ -101,7 +101,8 @@
       "rolesPermissions": "Roles & Permissions",
       "writeOff": "Write Off",
       "unpack": "Unpack",
-      "onApproval": "On Approval"
+      "onApproval": "On Approval",
+      "lendCash": "Lend Cash"
     }
   },
   "supervisor": {

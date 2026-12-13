@@ -101,7 +101,8 @@
       "rolesPermissions": "رولز اور اجازتیں",
       "writeOff": "نقصان درج کریں",
       "unpack": "کٹ کھولیں",
-      "onApproval": "منظوری پر مال"
+      "onApproval": "منظوری پر مال",
+      "lendCash": "نقد قرض دیں"
     }
   },
   "supervisor": {

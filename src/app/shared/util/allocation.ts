@@ -8,6 +8,8 @@ export interface OpenItem {
   due_date: string;
   amount: string;
   open_amount: string;
+  /** Installment of a loan or an installment plan; installments of one loan share its doc_no. */
+  installment_no?: number;
 }
 
 export interface Allocation {

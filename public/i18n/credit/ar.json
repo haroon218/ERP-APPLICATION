@@ -36,13 +36,26 @@
       "due": "الاستحقاق",
       "open": "المفتوح",
       "pays": "تسدده هذه الدفعة",
-      "left": "المتبقي"
+      "left": "المتبقي",
+      "installment": "القسط"
     },
     "err": {
       "customer": "اختر العميل.",
       "amount": "أدخل المبلغ المستلم.",
       "method": "اختر طريقة الدفع."
-    }
+    },
+    "purpose": "هذه الدفعة مقابل",
+    "purposeBills": "الفواتير",
+    "purposeLoan": "سداد قرض",
+    "loanItems": "أقساط القرض",
+    "loanOwed": "القرض المستحق الآن",
+    "clearsLoan": "تسدد أقساطاً",
+    "loanLeft": "المتبقي من القرض بعدها",
+    "noLoanDue": "لا يوجد قسط مفتوح",
+    "noLoanDueText": "تم سداد القرض بالكامل.",
+    "loanSaved": "تم حفظ سداد القرض {{ no }}",
+    "loanNowOwes": "على {{ name }} {{ amount }} من القرض.",
+    "chooseInstallments": "اختيار الأقساط بنفسي"
   },
   "allocation": {
     "not_open": "أحد التخصيصات يشير إلى فاتورة لم تعد مفتوحة.",

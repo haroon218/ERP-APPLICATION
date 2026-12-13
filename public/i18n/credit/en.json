@@ -36,13 +36,26 @@
       "due": "Due",
       "open": "Open",
       "pays": "This payment pays",
-      "left": "Left"
+      "left": "Left",
+      "installment": "Installment"
     },
     "err": {
       "customer": "Choose the customer.",
       "amount": "Enter the amount received.",
       "method": "Choose how the money was paid."
-    }
+    },
+    "purpose": "This payment is for",
+    "purposeBills": "Bills (khata)",
+    "purposeLoan": "Loan repayment",
+    "loanItems": "Loan installments",
+    "loanOwed": "Loan owed now",
+    "clearsLoan": "Clears installments",
+    "loanLeft": "Loan left after",
+    "noLoanDue": "No installment is open",
+    "noLoanDueText": "The loan is repaid in full.",
+    "loanSaved": "Loan repayment {{ no }} saved",
+    "loanNowOwes": "{{ name }} still owes {{ amount }} of the loan.",
+    "chooseInstallments": "Choose installments myself"
   },
   "allocation": {
     "not_open": "An allocation points at a bill that is no longer open.",

@@ -27,6 +27,7 @@ export const NAV: NavGroup[] = [
       { label: 'Quick Sale', route: '/sales/quick', permission: 'sales.quick_sale.post', keywords: 'invoice sell bill' },
       { label: 'On Approval', route: '/sales/approval', permission: ['sales.approval_note.view', 'sales.approval_note.post'], keywords: 'approval trial take home decide return keep' },
       { label: 'Receive Payment', route: '/credit/receive', permission: 'acct.receipt.post', keywords: 'khata collect' },
+      { label: 'Lend Cash', route: '/credit/lend', permission: 'sales.loan.post', keywords: 'loan advance borrow qarz installment' },
       { label: 'Customers', route: '/parties/customers', permission: 'core.party.view', keywords: 'khata udhaar credit' },
     ],
   },

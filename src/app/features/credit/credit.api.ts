@@ -64,11 +64,27 @@ export interface CreditSummary {
   credit_limit: string;
   available_credit: string;
   open_items: OpenItem[];
+  /** Unpaid installments of cash lent to the customer, oldest due first. */
+  loan_items: OpenItem[];
 }
 
-interface WireOutstanding extends Omit<CreditSummary, 'open_items'> {
+interface WireOutstanding extends Omit<CreditSummary, 'open_items' | 'loan_items'> {
   open_items: OpenItem[] | null;
+  loan_items?: OpenItem[] | null;
 }
+
+/** POST /sales/loan-repayments (sales LoanRepaymentInput). Allocations left out = oldest installment first. */
+export interface LoanRepaymentRequest {
+  party_id: string;
+  date: string;
+  method: PaymentMethod;
+  amount: string;
+  reference?: string;
+  allocations?: Allocation[];
+}
+
+const plainDates = (items: OpenItem[] | null | undefined): OpenItem[] =>
+  (items ?? []).map((i) => ({ ...i, doc_date: dateOnly(i.doc_date), due_date: dateOnly(i.due_date) }));
 
 @Injectable({ providedIn: 'root' })
 export class CreditApi {
@@ -81,10 +97,7 @@ export class CreditApi {
   /** Balance, credit position and open bills of a customer. */
   summary(customerId: string): Observable<CreditSummary> {
     return this.api.get<WireOutstanding>(`/sales/customers/${customerId}/outstanding`, undefined, { silent: true }).pipe(
-      map((o) => ({
-        ...o,
-        open_items: (o.open_items ?? []).map((i) => ({ ...i, doc_date: dateOnly(i.doc_date), due_date: dateOnly(i.due_date) })),
-      })),
+      map((o) => ({ ...o, open_items: plainDates(o.open_items), loan_items: plainDates(o.loan_items) })),
     );
   }
 
@@ -98,5 +111,10 @@ export class CreditApi {
 
   receive(body: ReceiptRequest, idempotencyKey: string): Observable<ReceiptResult> {
     return this.api.post<ReceiptResult>('/sales/receipts', clean(body), { silent: true, idempotencyKey });
+  }
+
+  /** Dr Cash/Bank, Cr Loans Receivable; never revenue (Scenario 7). */
+  repayLoan(body: LoanRepaymentRequest, idempotencyKey: string): Observable<ReceiptResult> {
+    return this.api.post<ReceiptResult>('/sales/loan-repayments', clean(body), { silent: true, idempotencyKey });
   }
 }
