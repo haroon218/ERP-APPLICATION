@@ -211,7 +211,7 @@ export function activeGroup(groups: NavGroup[], url: string): string | null {
     </div>
     <erp-command-palette [(open)]="palette" />
   `,
-  styleUrl: './shell.css',
+  styleUrls: ['./shell.css', './topbar.css'],
 })
 export class ShellComponent {
   protected readonly auth = inject(AuthStore);

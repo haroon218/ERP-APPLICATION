@@ -1,0 +1,223 @@
+/* Top bar, menus and the super admin strip of the shell (shell.css holds the layout and the sidebar). */
+.main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.operator {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex: none;
+  padding: 6px var(--sp-4);
+  background: var(--text);
+  color: var(--surface);
+  font-size: 13px;
+}
+.operator strong {
+  padding: 1px 8px;
+  border: 1px solid color-mix(in srgb, var(--surface) 40%, transparent);
+  border-radius: var(--r-full);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+.operator span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.operator button {
+  margin-inline-start: auto;
+  flex: none;
+  border: 1px solid color-mix(in srgb, var(--surface) 45%, transparent);
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  padding: 3px 10px;
+  border-radius: var(--r-md);
+  cursor: pointer;
+}
+.operator button:hover {
+  background: color-mix(in srgb, var(--surface) 12%, transparent);
+}
+.topbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  height: var(--topbar-h);
+  padding: 0 var(--sp-3);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex: none;
+}
+.ctx {
+  display: flex;
+  gap: var(--sp-2);
+}
+.ctx select {
+  width: auto;
+  max-width: 200px;
+}
+.search {
+  flex: 1;
+  max-width: 400px;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  color: var(--text-muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+.search:hover {
+  border-color: var(--border-strong);
+}
+.search kbd {
+  margin-inline-start: auto;
+  font-family: inherit;
+  font-size: 11px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  padding: 0 5px;
+  background: var(--surface);
+}
+.right {
+  margin-inline-start: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.icon-btn {
+  position: relative;
+  display: grid;
+  place-items: center;
+  border: 0;
+  background: none;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--r-md);
+  cursor: pointer;
+  color: var(--text-muted);
+}
+.icon-btn:hover,
+.user:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.dot {
+  position: absolute;
+  top: 3px;
+  inset-inline-end: 3px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: var(--r-full);
+  background: var(--danger);
+  color: #fff;
+  font-size: 10px;
+  line-height: 15px;
+  text-align: center;
+}
+.menu {
+  position: relative;
+}
+.user {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  border: 0;
+  background: none;
+  height: 34px;
+  padding: 0 var(--sp-2);
+  border-radius: var(--r-md);
+  cursor: pointer;
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+}
+.dropdown {
+  position: absolute;
+  z-index: 60;
+  inset-inline-end: 0;
+  top: calc(100% + 4px);
+  min-width: 200px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  box-shadow: var(--shadow-2);
+  padding: var(--sp-1);
+}
+.dropdown.wide {
+  width: 320px;
+  max-height: 360px;
+  overflow: auto;
+}
+.dropdown button {
+  display: grid;
+  width: 100%;
+  text-align: start;
+  border: 0;
+  background: none;
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  color: var(--text);
+  font: inherit;
+}
+.dropdown button:hover {
+  background: var(--surface-2);
+}
+.notif span {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+.notif.unread {
+  border-inline-start: 3px solid var(--brand-500);
+}
+.none {
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  color: var(--text-muted);
+  font-size: 12px;
+}
+main {
+  flex: 1;
+  overflow: auto;
+  padding: var(--sp-5) var(--sp-6);
+  outline: none;
+}
+.lang {
+  inline-size: auto;
+}
