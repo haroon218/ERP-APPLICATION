@@ -111,7 +111,13 @@
       "returns": "واپسی",
       "expenses": "اخراجات",
       "tables": "میزیں",
-      "serialNumbers": "سیریل نمبر"
+      "serialNumbers": "سیریل نمبر",
+      "bankAndCash": "بینک اور نقد",
+      "cheques": "چیک",
+      "journalEntries": "جرنل اندراجات",
+      "financialStatements": "مالی گوشوارے",
+      "chartOfAccounts": "کھاتوں کا چارٹ",
+      "periodsAndYearEnd": "مدتیں اور سال کا اختتام"
     }
   },
   "supervisor": {

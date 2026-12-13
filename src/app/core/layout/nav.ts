@@ -84,6 +84,12 @@ export const NAV: NavGroup[] = [
     label: 'Accounts',
     items: [
       { label: 'Expenses', route: '/accounts/expenses', permission: ['acct.expense.view', 'acct.expense.create'], keywords: 'rent electricity bill fuel spend kharcha voucher' },
+      { label: 'Bank and Cash', route: '/accounts/bank', permission: 'acct.bank_account.view', keywords: 'bank cash book register reconciliation statement wallet' },
+      { label: 'Cheques', route: '/accounts/cheques', permission: 'acct.cheque.view', keywords: 'cheque check pdc post dated bounce deposit' },
+      { label: 'Journal Entries', route: '/accounts/journals', permission: 'acct.journal.view', keywords: 'journal voucher jv entry opening balances' },
+      { label: 'Financial Statements', route: '/accounts/statements', permission: 'reports.acct.view', keywords: 'trial balance profit loss balance sheet ledger cash book' },
+      { label: 'Chart of Accounts', route: '/accounts/chart', permission: 'acct.account.view', keywords: 'accounts coa ledger heads' },
+      { label: 'Periods and Year End', route: '/accounts/periods', permission: 'core.fiscal_period.view', keywords: 'close month lock year end closing fiscal' },
     ],
   },
   {

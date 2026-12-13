@@ -1,0 +1,164 @@
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { AuthStore } from '../../core/auth/auth.store';
+import { ProblemDetails, toProblem } from '../../core/errors/problem';
+import { ToastService } from '../../core/notify/toast.service';
+import { MoneyPipe } from '../../shared/pipes/format.pipes';
+import {
+  ButtonComponent,
+  CardComponent,
+  DialogComponent,
+  ErrorStateComponent,
+  FactsComponent,
+  FormFieldComponent,
+  InputComponent,
+  PageHeaderComponent,
+  ProblemNoteComponent,
+  SkeletonComponent,
+} from '../../shared/ui';
+import { dateOnly } from '../../shared/util/dates';
+import { formatMoney } from '../../shared/util/decimal';
+import { loadState, today } from '../../shared/util/load';
+import { JournalDetail, LedgerApi, journalSource } from './ledger.api';
+
+/** One journal with its lines. A journal typed by hand can be reversed; the reversal keeps both visible. */
+@Component({
+  selector: 'erp-journal-detail-page',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [
+    RouterLink,
+    MoneyPipe,
+    ButtonComponent,
+    CardComponent,
+    DialogComponent,
+    ErrorStateComponent,
+    FactsComponent,
+    FormFieldComponent,
+    InputComponent,
+    PageHeaderComponent,
+    ProblemNoteComponent,
+    SkeletonComponent,
+  ],
+  template: `
+    @if (j.error(); as err) {
+      <erp-page-header title="Journal" />
+      <erp-error-state [problem]="err" (retry)="load()" />
+    } @else if (!j.data()) {
+      <erp-page-header title="Journal" />
+      <erp-card><erp-skeleton [lines]="5" height="32px" /></erp-card>
+    } @else {
+      @let v = j.data()!;
+      <erp-page-header [title]="'Journal ' + v.doc_no" [subtitle]="source()">
+        <a erp-button routerLink="/accounts/journals">All journals</a>
+        @if (reversible()) {
+          <button erp-button variant="danger" type="button" (click)="open.set(true)">Reverse</button>
+        }
+      </erp-page-header>
+      <div class="doc-stack">
+        <erp-problem-note [problem]="error()" />
+        @if (v.reversed_by) {
+          <div class="note note-danger">Reversed. <a [routerLink]="['/accounts/journals', v.reversed_by]">Open the reversal</a></div>
+        }
+        @if (v.reverses_journal_id) {
+          <div class="note">This reverses <a [routerLink]="['/accounts/journals', v.reverses_journal_id]">an earlier journal</a>.</div>
+        }
+        <erp-card><erp-facts [facts]="facts()" /></erp-card>
+        <erp-card title="Lines" [flush]="true">
+          <table class="erp-table">
+            <thead>
+              <tr><th>#</th><th>Account</th><th>Customer or vendor</th><th>Note</th><th class="num">Debit</th><th class="num">Credit</th></tr>
+            </thead>
+            <tbody>
+              @for (l of v.lines; track l.line_no) {
+                <tr>
+                  <td>{{ l.line_no }}</td>
+                  <td>{{ l.account_name }} <span class="muted">{{ l.account_code }}</span></td>
+                  <td>{{ l.party_name ?? '' }}</td>
+                  <td>{{ l.memo ?? '' }}</td>
+                  <td class="num">{{ l.debit === '0' ? '' : (l.debit | money) }}</td>
+                  <td class="num">{{ l.credit === '0' ? '' : (l.credit | money) }}</td>
+                </tr>
+              }
+            </tbody>
+            <tfoot>
+              <tr><th colspan="4">Total</th><th class="num">{{ v.total | money }}</th><th class="num">{{ v.total | money }}</th></tr>
+            </tfoot>
+          </table>
+        </erp-card>
+      </div>
+    }
+
+    <erp-dialog title="Reverse this journal?" [(visible)]="open">
+      <p>A new journal with every debit and credit swapped is posted. Both stay in the books.</p>
+      <erp-form-field label="Date of the reversal" [required]="true">
+        <erp-input type="date" [(value)]="date" ariaLabel="Reversal date" />
+      </erp-form-field>
+      <erp-form-field label="Reason">
+        <erp-input [(value)]="memo" ariaLabel="Reason" />
+      </erp-form-field>
+      <div dialog-footer>
+        <button erp-button type="button" (click)="open.set(false)">Go back</button>
+        <button erp-button variant="danger" type="button" [disabled]="!date()" [loading]="busy()" (click)="reverse()">Reverse</button>
+      </div>
+    </erp-dialog>
+  `,
+})
+export class JournalDetailPage {
+  private readonly api = inject(LedgerApi);
+  private readonly toast = inject(ToastService);
+  private readonly canReverse = inject(AuthStore).can('acct.journal.reverse');
+
+  readonly id = input.required<string>();
+
+  protected readonly j = loadState<JournalDetail>();
+  protected readonly open = signal(false);
+  protected readonly date = signal(today());
+  protected readonly memo = signal('');
+  protected readonly busy = signal(false);
+  protected readonly error = signal<ProblemDetails | null>(null);
+  protected readonly source = computed(() => (this.j.data() ? journalSource(this.j.data()!) : ''));
+  protected readonly reversible = computed(() => {
+    const v = this.j.data();
+    return !!v && this.canReverse && v.source_type === 'acct.manual_journal' && (v.kind === 'manual' || v.kind === 'opening') && !v.reversed_by;
+  });
+  protected readonly facts = computed<[string, string][]>(() => {
+    const v = this.j.data();
+    if (!v) return [];
+    const f: [string, string][] = [
+      ['Date', dateOnly(v.doc_date)],
+      ['From', this.source()],
+      ['Amount', formatMoney(v.total)],
+    ];
+    if (v.memo) f.push(['Note', v.memo]);
+    return f;
+  });
+
+  constructor() {
+    effect(() => {
+      this.id();
+      this.load();
+    });
+  }
+
+  protected load(): void {
+    this.j.run(this.api.journal(this.id()));
+  }
+
+  protected reverse(): void {
+    this.busy.set(true);
+    this.error.set(null);
+    this.api.reverseJournal(this.id(), this.date(), this.memo().trim()).subscribe({
+      next: (r) => {
+        this.busy.set(false);
+        this.open.set(false);
+        this.toast.success(`Reversed by ${r.doc_no}`);
+        this.load();
+      },
+      error: (e: unknown) => {
+        this.busy.set(false);
+        this.open.set(false);
+        this.error.set(toProblem(e));
+      },
+    });
+  }
+}

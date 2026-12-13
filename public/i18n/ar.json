@@ -111,7 +111,13 @@
       "returns": "المرتجعات",
       "expenses": "المصروفات",
       "tables": "الطاولات",
-      "serialNumbers": "الأرقام التسلسلية"
+      "serialNumbers": "الأرقام التسلسلية",
+      "bankAndCash": "البنك والنقد",
+      "cheques": "الشيكات",
+      "journalEntries": "قيود اليومية",
+      "financialStatements": "القوائم المالية",
+      "chartOfAccounts": "دليل الحسابات",
+      "periodsAndYearEnd": "الفترات وإقفال السنة"
     }
   },
   "supervisor": {

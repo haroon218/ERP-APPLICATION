@@ -111,7 +111,13 @@
       "returns": "Returns",
       "expenses": "Expenses",
       "tables": "Tables",
-      "serialNumbers": "Serial numbers"
+      "serialNumbers": "Serial numbers",
+      "bankAndCash": "Bank and Cash",
+      "cheques": "Cheques",
+      "journalEntries": "Journal Entries",
+      "financialStatements": "Financial Statements",
+      "chartOfAccounts": "Chart of Accounts",
+      "periodsAndYearEnd": "Periods and Year End"
     }
   },
   "supervisor": {
