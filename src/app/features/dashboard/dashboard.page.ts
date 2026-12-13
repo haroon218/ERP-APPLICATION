@@ -3,6 +3,7 @@ import { RouterLink } from '@angular/router';
 import { Observable, map } from 'rxjs';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
+import { CanDirective } from '../../core/permissions/can.directive';
 import { LanguageService } from '../../core/i18n/language.service';
 import { ThemeService } from '../../core/theme/theme.service';
 import { CHART_COLORS, ChartComponent } from '../../shared/ui/chart';
@@ -64,7 +65,7 @@ function monthRange(offset: number): { from: string; to: string; label: string }
 @Component({
   selector: 'erp-dashboard-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, MoneyPipe, ChartComponent, BadgeComponent, ButtonComponent, CardComponent, EmptyStateComponent, ErrorStateComponent, PageHeaderComponent, SkeletonComponent],
+  imports: [RouterLink, CanDirective, MoneyPipe, ChartComponent, BadgeComponent, ButtonComponent, CardComponent, EmptyStateComponent, ErrorStateComponent, PageHeaderComponent, SkeletonComponent],
   template: `
     <erp-page-header title="Dashboard" [subtitle]="range().label">
       <button erp-button size="sm" type="button" (click)="offset.set(offset() - 1)" aria-label="Previous month">‹</button>
@@ -84,8 +85,8 @@ function monthRange(offset: number): { from: string; to: string; label: string }
       @if (isEmpty()) {
         <erp-card>
           <erp-empty-state icon="🚀" title="No activity this month yet" message="Buy some stock or make your first sale and the numbers appear here.">
-            <a erp-button variant="primary" routerLink="/purchase/quick">Quick Purchase</a>
-            <a erp-button routerLink="/sales/quick">Quick Sale</a>
+            <a *erpCan="'purchase.quick_purchase.create'" erp-button variant="primary" routerLink="/purchase/quick">Quick Purchase</a>
+            <a *erpCan="'sales.quick_sale.post'" erp-button routerLink="/sales/quick">Quick Sale</a>
           </erp-empty-state>
         </erp-card>
       } @else {

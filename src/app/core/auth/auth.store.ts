@@ -1,6 +1,6 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { Observable, catchError, finalize, map, of, shareReplay, tap, throwError } from 'rxjs';
+import { Observable, catchError, finalize, map, of, shareReplay, switchMap, tap, throwError } from 'rxjs';
 import { ApiClient } from '../http/api-client';
 
 export interface BranchRef {
@@ -36,8 +36,13 @@ export interface Me {
   companies: CompanyAccess[];
   /** The company named by X-Company-Id on the /auth/me call, if any. */
   company_id?: string | null;
-  /** Permission codes "module.resource.action". "*" means everything (owner). */
+  /** Permission codes "module.resource.action". "*" means everything (owner) except the denied ones. */
   permissions: string[];
+  /**
+   * Taken away even from "*" in the active company: modules the platform switched off for it, and
+   * platform-only permissions such as creating a company (ADR-0032).
+   */
+  denied_permissions?: string[];
   scope?: AccessScope;
   /** Tenant feature flags, if the API sends them. */
   features?: string[];
@@ -76,12 +81,14 @@ export class AuthStore {
   readonly me = this.meSignal.asReadonly();
   readonly isAuthenticated = computed(() => this.token() !== null && this.meSignal() !== null);
   readonly permissions = computed(() => new Set(this.meSignal()?.permissions ?? []));
+  private readonly denied = computed(() => new Set(this.meSignal()?.denied_permissions ?? []));
 
   accessToken(): string | null {
     return this.token();
   }
 
   can(permission: string): boolean {
+    if (this.denied().has(permission)) return false;
     const p = this.permissions();
     return p.has('*') || p.has(permission);
   }
@@ -150,8 +157,17 @@ export class AuthStore {
     return this.refreshInFlight;
   }
 
+  /**
+   * Loads GET /auth/me. Without X-Company-Id the API answers for the whole tenant (all the user's
+   * roles, no module switch applied). Once the companies are known the context interceptor sends
+   * the active one, so a tenant-level answer is followed by a second call that gives the active
+   * company's permissions. If that call fails the tenant-level answer stays.
+   */
   loadMe(): Observable<Me> {
-    return this.api.get<Me>('/auth/me', undefined, { silent: true }).pipe(tap((me) => this.meSignal.set(me)));
+    const fetch = (): Observable<Me> => this.api.get<Me>('/auth/me', undefined, { silent: true }).pipe(tap((me) => this.meSignal.set(me)));
+    return fetch().pipe(
+      switchMap((me) => (me.company_id || !me.companies?.length ? of(me) : fetch().pipe(catchError(() => of(me))))),
+    );
   }
 
   /** Revokes the refresh token on the server (if there is one), then drops the session locally. */

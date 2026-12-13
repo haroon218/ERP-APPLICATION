@@ -224,6 +224,22 @@ describe('navigation', () => {
     expect(visibleNav(() => true).flatMap((g) => g.items).length).toBe(items.length);
   });
 
+  it('hides the areas of modules switched off for the company, even from the owner', () => {
+    // /auth/me denies every permission of POS, WMS, assembly, manufacturing, HR and payroll.
+    const off = ['pos.', 'wms.', 'mfg.', 'hr.', 'payroll.', 'reports.pos.', 'reports.wms.', 'reports.mfg.', 'reports.hr.'];
+    const groups = visibleNav((p) => !off.some((prefix) => p.startsWith(prefix)));
+    const labels = groups.map((g) => g.label);
+    for (const gone of ['Make', 'Warehouse', 'People', 'Payroll']) expect(labels).not.toContain(gone);
+    const routes = groups.flatMap((g) => g.items.map((i) => i.route));
+    for (const gone of ['/pos', '/m', '/make/assembly', '/make/work-orders', '/warehouse/tasks', '/people/employees', '/payroll/runs']) {
+      expect(routes).not.toContain(gone);
+    }
+    // The always-on areas stay: quick flows, stock (with transfers), settings, reports.
+    for (const kept of ['/sales/quick', '/purchase/quick', '/credit/receive', '/items', '/warehouse/transfers', '/settings/companies', '/reports']) {
+      expect(routes).toContain(kept);
+    }
+  });
+
   it('returns every entry for an empty palette query', () => {
     expect(searchNav(items, '  ').length).toBe(items.length);
   });
