@@ -2,6 +2,7 @@ import { EnvironmentProviders, importProvidersFrom } from '@angular/core';
 import { TranslocoTestingModule } from '@jsverse/transloco';
 import en from '../../../../public/i18n/en.json';
 import creditEn from '../../../../public/i18n/credit/en.json';
+import platformEn from '../../../../public/i18n/platform/en.json';
 import posEn from '../../../../public/i18n/pos/en.json';
 import purchaseEn from '../../../../public/i18n/purchase/en.json';
 import rosterEn from '../../../../public/i18n/roster/en.json';
@@ -20,6 +21,7 @@ export function provideI18nTesting(): EnvironmentProviders {
       langs: {
         en,
         'credit/en': creditEn,
+        'platform/en': platformEn,
         'pos/en': posEn,
         'purchase/en': purchaseEn,
         'roster/en': rosterEn,

@@ -17,6 +17,7 @@ import {
   authInterceptor,
   contextInterceptor,
   idempotencyInterceptor,
+  platformInterceptor,
   problemInterceptor,
 } from './core/http/interceptors';
 
@@ -25,9 +26,10 @@ export const appConfig: ApplicationConfig = {
     provideBrowserGlobalErrorListeners(),
     provideZonelessChangeDetection(),
     provideRouter(routes, withComponentInputBinding(), withInMemoryScrolling({ scrollPositionRestoration: 'top' })),
-    // Order matters: problem wraps everything; auth retries after refresh inside it.
+    // Order matters: problem wraps everything; auth retries after refresh inside it. Operator
+    // console calls get the platform token and skip the company auth and context.
     provideHttpClient(
-      withInterceptors([problemInterceptor, authInterceptor, contextInterceptor, idempotencyInterceptor]),
+      withInterceptors([problemInterceptor, platformInterceptor, authInterceptor, contextInterceptor, idempotencyInterceptor]),
     ),
     provideAnimationsAsync(),
     providePrimeNG({

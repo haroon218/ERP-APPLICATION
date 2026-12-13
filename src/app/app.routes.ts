@@ -10,6 +10,13 @@ export const routes: Routes = [
     loadComponent: () => import('./features/auth/login.page').then((m) => m.LoginPage),
   },
   {
+    // Operator console (platform super admin): company accounts and their modules. Outside the
+    // company shell, with its own sign-in and session (PlatformSessionStore).
+    path: 'platform',
+    providers: [provideTranslocoScope('platform')],
+    loadChildren: () => import('./features/platform/platform.routes').then((m) => m.PLATFORM_ROUTES),
+  },
+  {
     // The register runs full screen, outside the back-office shell, in its own lazy bundle (docs/10).
     path: 'pos',
     title: 'Point of sale',

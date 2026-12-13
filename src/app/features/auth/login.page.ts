@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ProblemDetails, fieldErrors, toProblem } from '../../core/errors/problem';
 import { ButtonComponent, FormFieldComponent, InputComponent } from '../../shared/ui';
@@ -9,7 +9,7 @@ const TENANT_KEY = 'erp.tenant';
 @Component({
   selector: 'erp-login-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonComponent, FormFieldComponent, InputComponent],
+  imports: [RouterLink, ButtonComponent, FormFieldComponent, InputComponent],
   template: `
     <main>
       <form (submit)="submit($event)" novalidate>
@@ -33,6 +33,7 @@ const TENANT_KEY = 'erp.tenant';
           <erp-input type="password" [(value)]="password" autocomplete="current-password" [invalid]="!!errors()['password']" ariaLabel="Password" (enter)="submit()" />
         </erp-form-field>
         <button erp-button variant="primary" size="lg" type="submit" [loading]="busy()">Sign in</button>
+        <a class="platform" routerLink="/platform">Platform admin</a>
       </form>
     </main>
   `,
@@ -70,6 +71,11 @@ const TENANT_KEY = 'erp.tenant';
       background: var(--danger-bg);
       color: var(--danger);
       border-radius: var(--r-md);
+    }
+    .platform {
+      justify-self: center;
+      font-size: 12px;
+      color: var(--text-muted);
     }
   `,
 })
