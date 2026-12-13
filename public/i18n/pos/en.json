@@ -297,5 +297,8 @@
     "optional": "Optional",
     "required": "{{group}}: pick at least {{n}}.",
     "tooMany": "{{group}}: pick no more than {{n}}."
+  },
+  "deals": {
+    "closed": "{{item}} is not on sale now."
   }
 }

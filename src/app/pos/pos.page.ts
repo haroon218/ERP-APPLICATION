@@ -53,6 +53,10 @@ import {
   MenuGroup,
   PosMenu,
   choiceProblem,
+  dealOpen,
+  dropChoice,
+  startChoices,
+  timesPicked,
   lineChoices,
   lineFromLookup,
   menuGroupsFor,
@@ -387,6 +391,11 @@ export class PosPage {
 
   private add(item: Parameters<typeof addToCart>[1], qty = '1'): void {
     if (this.last()) this.last.set(null);
+    const deal = this.menu()?.deals?.[item.item_id];
+    if (deal && !dealOpen(deal)) {
+      this.message.set({ tone: 'warning', key: 'pos.deals.closed', params: { item: item.name } });
+      return;
+    }
     const groups = menuGroupsFor(this.menu(), item.item_id);
     if (groups.length) {
       // A dish with choices is always its own line, and the choices are asked at once.
@@ -410,12 +419,8 @@ export class PosPage {
   private askChoices(key: number, groups: MenuGroup[], chosen: string[], note: string, fresh: boolean): void {
     this.choiceFor = { key, fresh };
     this.choiceGroups.set(groups);
-    // A one-choice required group starts on its first option (Regular), so a plain order is one tap.
-    const start = [...chosen];
-    for (const g of groups) {
-      if (fresh && g.min_choices === 1 && g.max_choices === 1 && !g.options.some((o) => start.includes(o.id))) start.push(g.options[0].id);
-    }
-    this.chosen.set(start);
+    // What needs no thought is filled in (Regular; a deal's only side), so a plain order is one tap.
+    this.chosen.set(fresh ? startChoices(groups) : [...chosen]);
     this.choiceNote.set(note);
     this.choiceError.set(null);
     this.modal.set('choices');
@@ -435,6 +440,16 @@ export class PosPage {
 
   protected choiceTaken(optionId: string): boolean {
     return this.chosen().includes(optionId);
+  }
+
+  protected timesPicked(optionId: string): number {
+    return timesPicked(this.chosen(), optionId);
+  }
+
+  /** The − on a deal slot: one fewer of that item. */
+  protected dropPick(optionId: string): void {
+    this.chosen.set(dropChoice(this.chosen(), optionId));
+    this.choiceError.set(null);
   }
 
   protected applyChoices(): void {

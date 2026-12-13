@@ -133,7 +133,8 @@
       "requisitions": "طلبات الشراء الداخلية",
       "priceRequests": "طلبات عروض الأسعار",
       "purchaseReturns": "مرتجعات المشتريات",
-      "menuChoices": "خيارات القائمة"
+      "menuChoices": "خيارات القائمة",
+      "deals": "العروض"
     }
   },
   "supervisor": {

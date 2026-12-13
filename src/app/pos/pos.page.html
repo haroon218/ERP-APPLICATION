@@ -308,12 +308,18 @@
               </legend>
               <div class="choice-grid">
                 @for (o of g.options; track o.id) {
-                  <button type="button" class="pos-btn choice" [class.primary]="choiceTaken(o.id)" [attr.aria-pressed]="choiceTaken(o.id)" (click)="pickChoice(o.id)">
-                    <span>{{ o.name }}</span>
-                    @if (o.price !== '0' && o.price !== '0.0000') {
-                      <span class="small">+{{ money(o.price) }}</span>
+                  <div class="choice-cell">
+                    <button type="button" class="pos-btn choice" [class.primary]="choiceTaken(o.id)" [attr.aria-pressed]="choiceTaken(o.id)" (click)="pickChoice(o.id)">
+                      <span>{{ o.name }}</span>
+                      @if (o.price !== '0' && o.price !== '0.0000') {
+                        <span class="small">+{{ money(o.price) }}</span>
+                      }
+                    </button>
+                    @if (g.kind === 'slot' && g.max_choices !== 1 && timesPicked(o.id) > 0) {
+                      <span class="pick-count" [attr.aria-label]="o.name + ' × ' + timesPicked(o.id)">{{ timesPicked(o.id) }}</span>
+                      <button type="button" class="pick-less" [attr.aria-label]="'pos.less' | transloco" (click)="dropPick(o.id)">−</button>
                     }
-                  </button>
+                  </div>
                 }
               </div>
             </fieldset>

@@ -405,6 +405,8 @@ export interface MenuOption {
 export interface MenuGroup {
   id: string;
   name: string;
+  /** choice: menu choices (R1); slot: a part of a deal (R2), where the same item may be picked more than once. */
+  kind?: 'choice' | 'slot';
   min_choices: number;
   /** 0 = any number. */
   max_choices: number;
@@ -413,10 +415,38 @@ export interface MenuGroup {
   item_ids?: string[];
 }
 
-/** GET /inventory/menu: the active groups and, per item, its groups in order. */
+/** When a deal may be sold (inventory.DealWindow): days are bits, Monday = 1 … Sunday = 64. */
+export interface DealWindow {
+  days: number;
+  from_time: string;
+  to_time: string;
+  valid_from: string;
+  valid_to: string;
+  is_active: boolean;
+}
+
+/** GET /inventory/menu: the active groups and, per item, its groups in order; deals with their hours. */
 export interface PosMenu {
   groups: MenuGroup[];
   items: Record<string, string[]>;
+  deals?: Record<string, DealWindow>;
+}
+
+/** Whether a deal may be sold at this moment (the till's clock; the server checks again). */
+export function dealOpen(w: DealWindow | undefined, now: Date = new Date()): boolean {
+  if (!w) return true;
+  if (!w.is_active) return false;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  if (w.valid_from && day < w.valid_from) return false;
+  if (w.valid_to && day > w.valid_to) return false;
+  const isoDow = ((now.getDay() + 6) % 7) + 1; // Monday = 1
+  if (!(w.days & (1 << (isoDow - 1)))) return false;
+  if (w.from_time && w.to_time) {
+    const t = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    return w.from_time < w.to_time ? t >= w.from_time && t < w.to_time : t >= w.from_time || t < w.to_time;
+  }
+  return true;
 }
 
 /** The active groups an item asks for, each with its active options. */
@@ -433,17 +463,35 @@ export function menuGroupsFor(menu: PosMenu | null, itemId: string): MenuGroup[]
 /** A group whose rule the choice breaks: fewer than its minimum or more than its maximum. */
 export function choiceProblem(groups: MenuGroup[], chosen: string[]): { group: string; kind: 'required' | 'tooMany'; n: number } | null {
   for (const g of groups) {
-    const n = g.options.filter((o) => chosen.includes(o.id)).length;
+    const n = pickedIn(g, chosen);
     if (n < g.min_choices) return { group: g.name, kind: 'required', n: g.min_choices };
     if (g.max_choices > 0 && n > g.max_choices) return { group: g.name, kind: 'tooMany', n: g.max_choices };
   }
   return null;
 }
 
-/** Taps an option: a one-choice group swaps, others toggle (no more than the maximum). */
+/** How many picks a group has (a deal slot may hold the same item twice). */
+export function pickedIn(g: MenuGroup, chosen: string[]): number {
+  return chosen.filter((id) => g.options.some((o) => o.id === id)).length;
+}
+
+/** How many times an option is picked. */
+export function timesPicked(chosen: string[], optionId: string): number {
+  return chosen.filter((id) => id === optionId).length;
+}
+
+/**
+ * Taps an option: a one-choice group swaps, others toggle (no more than the maximum). In a deal slot a tap
+ * adds one more of the item while the slot has room, and a full one-pick slot swaps.
+ */
 export function toggleChoice(groups: MenuGroup[], chosen: string[], optionId: string): string[] {
   const g = groups.find((x) => x.options.some((o) => o.id === optionId));
   if (!g) return chosen;
+  if (g.kind === 'slot') {
+    const inGroup = g.options.map((o) => o.id);
+    if (g.max_choices === 1) return [...chosen.filter((x) => !inGroup.includes(x)), optionId];
+    return g.max_choices > 0 && pickedIn(g, chosen) >= g.max_choices ? chosen : [...chosen, optionId];
+  }
   if (chosen.includes(optionId)) return chosen.filter((x) => x !== optionId);
   const inGroup = g.options.map((o) => o.id);
   if (g.max_choices === 1) return [...chosen.filter((x) => !inGroup.includes(x)), optionId];
@@ -451,14 +499,36 @@ export function toggleChoice(groups: MenuGroup[], chosen: string[], optionId: st
   return [...chosen, optionId];
 }
 
-/** Puts the choices on a line: ids in menu order, names, the price they add to one unit, and the note. */
+/** Takes one pick of an option off (the − on a deal slot). */
+export function dropChoice(chosen: string[], optionId: string): string[] {
+  const i = chosen.lastIndexOf(optionId);
+  return i < 0 ? chosen : [...chosen.slice(0, i), ...chosen.slice(i + 1)];
+}
+
+/** Fills what needs no thought: a deal slot with one item, and a required one-pick group (its first option). */
+export function startChoices(groups: MenuGroup[]): string[] {
+  const out: string[] = [];
+  for (const g of groups) {
+    if (g.kind === 'slot' && g.options.length === 1) for (let i = 0; i < Math.max(1, g.min_choices); i++) out.push(g.options[0].id);
+    else if (g.kind !== 'slot' && g.min_choices === 1 && g.max_choices === 1) out.push(g.options[0].id);
+  }
+  return out;
+}
+
+/** Puts the choices on a line: ids in menu order (repeats kept), names, the price they add to one unit, and the note. */
 export function withChoices(l: CartLine, groups: MenuGroup[], chosen: string[], note: string): CartLine {
-  const opts = groups.flatMap((g) => g.options).filter((o) => chosen.includes(o.id));
+  const opts = groups.flatMap((g) => g.options.flatMap((o) => Array.from({ length: timesPicked(chosen, o.id) }, () => o)));
   const extra = sum(opts.map((o) => o.price || '0'));
+  const names: string[] = [];
+  for (const o of opts) {
+    const n = timesPicked(chosen, o.id);
+    const label = n > 1 ? `${n}× ${o.name}` : o.name;
+    if (!names.includes(label)) names.push(label);
+  }
   return {
     ...l,
     modifiers: opts.length ? opts.map((o) => o.id) : undefined,
-    mod_label: opts.length ? opts.map((o) => o.name).join(', ') : undefined,
+    mod_label: opts.length ? names.join(', ') : undefined,
     mod_price: extra.gt(0) ? toFixed(extra, 4) : undefined,
     note: note.trim() || undefined,
   };

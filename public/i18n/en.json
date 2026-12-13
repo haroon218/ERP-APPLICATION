@@ -133,7 +133,8 @@
       "requisitions": "Requisitions",
       "priceRequests": "Price Requests",
       "purchaseReturns": "Purchase Returns",
-      "menuChoices": "Menu Choices"
+      "menuChoices": "Menu Choices",
+      "deals": "Deals"
     }
   },
   "supervisor": {
