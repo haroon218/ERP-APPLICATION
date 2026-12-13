@@ -37,7 +37,10 @@
       "unit": "Unit",
       "qty": "Qty",
       "cost": "Cost",
-      "amount": "Amount"
+      "amount": "Amount",
+      "batch": "Batch",
+      "batchAuto": "Auto",
+      "expiry": "Expiry"
     },
     "err": {
       "vendor": "Choose the vendor.",
@@ -47,7 +50,8 @@
       "qty": "Enter a quantity.",
       "cost": "Enter the cost.",
       "overpaid": "Paid now is more than the bill total.",
-      "method": "Choose how the vendor was paid."
+      "method": "Choose how the vendor was paid.",
+      "expiry": "Enter the expiry date of this batch."
     }
   }
 }

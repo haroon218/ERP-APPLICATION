@@ -7,8 +7,9 @@ import { validateItem } from './items/item-form.page';
 import { ItemDetail, createRequest, patchRequest, simpleItemSchema, toFormSchema, valuesOf } from './items/items.api';
 import { toItemRef } from '../shared/data/lookup.api';
 import { blankParty, validateParty } from './parties/parties.api';
-import { computePurchaseTotals } from './purchase/quick-purchase.page';
+import { computePurchaseTotals, expiryLine, lotLine, quickPurchaseBody } from './purchase/quick-purchase.page';
 import { addDays, saleLineInputs } from './sales/quick-sale.page';
+import { lossReasons, writeOffBody } from './items/write-off.api';
 
 const fan: ItemRef = {
   id: 'fan',
@@ -71,6 +72,36 @@ describe('Quick Purchase totals', () => {
 
   it('is fully payable when nothing is paid', () => {
     expect(computePurchaseTotals(['100.10', '200.20'], '', '').payable).toBe('300.30');
+  });
+});
+
+describe('Quick Purchase batches (pharmacy template)', () => {
+  const panadol: ItemRef = { ...fan, id: 'pan', code: 'PAN', name: 'Panadol', tracking: 'lot', has_expiry: true };
+  const syringe: ItemRef = { ...fan, id: 'syr', code: 'SYR', name: 'Syringe', tracking: 'lot', has_expiry: false };
+  const form = (lines: ReturnType<typeof blankItemLine>[]) => ({
+    vendorId: 'v', docDate: '2026-12-13', warehouseId: 'w', vendorRef: '', lines, charges: '', paidNow: '', method: 'cash' as const, payRef: '', dueDate: '',
+  });
+
+  it('asks for a batch only on batch items and an expiry only where the item keeps one', () => {
+    const line = (item: ItemRef) => ({ ...blankItemLine(), item });
+    expect([lotLine(line(panadol)), expiryLine(line(panadol))]).toEqual([true, true]);
+    expect([lotLine(line(syringe)), expiryLine(line(syringe))]).toEqual([true, false]);
+    expect([lotLine(line(fan)), expiryLine(line(fan))]).toEqual([false, false]);
+  });
+
+  it('sends batch and expiry for batch lines and leaves them out elsewhere', () => {
+    const body = quickPurchaseBody(
+      form([
+        { ...blankItemLine(), item: panadol, qty: '10', price: '50', lot_no: ' B-2401 ', expiry_date: '2027-12-31' },
+        { ...blankItemLine(), item: syringe, qty: '5', price: '20' },
+        { ...blankItemLine(), item: fan, qty: '1', price: '2800', lot_no: 'ignored' },
+      ]),
+    );
+    expect(body.lines.map((l) => [l.lot_no, l.expiry_date])).toEqual([
+      ['B-2401', '2027-12-31'],
+      [undefined, undefined],
+      [undefined, undefined],
+    ]);
   });
 });
 
@@ -209,5 +240,44 @@ describe('party form', () => {
     const p = { ...blankParty('customer'), name: 'Ali Traders', email: 'not-an-email', credit_days: 400 };
     expect(Object.keys(validateParty(p))).toEqual(['email', 'credit_days']);
     expect(validateParty({ ...p, email: 'ali@example.test', credit_days: 30 })).toEqual({});
+  });
+});
+
+describe('Write Off (Scenario 8)', () => {
+  const cream: ItemRef = { ...fan, id: 'cream', code: 'FC', name: 'Face Cream', tracking: 'lot', has_expiry: true };
+  const box: ItemRef = { ...fan, id: 'box', code: 'GB', name: 'Gift Box' };
+
+  it('offers only reasons that take stock out', () => {
+    const all = [
+      { id: '1', code: 'DAMAGED', name: 'Damaged', kind: 'damage', account_role: 'loss_damage' },
+      { id: '2', code: 'EXPIRED', name: 'Expired', kind: 'expiry', account_role: 'loss_expiry' },
+      { id: '3', code: 'FOUND', name: 'Found', kind: 'found', account_role: 'inventory_gain' },
+      { id: '4', code: 'CORRECTION', name: 'Correction', kind: 'correction', account_role: 'inventory_gain' },
+    ];
+    expect(lossReasons(all).map((r) => r.code)).toEqual(['DAMAGED', 'EXPIRED']);
+  });
+
+  it('sends the reason and lines, a batch only for batch items, and drops empty lines', () => {
+    const body = writeOffBody({
+      warehouseId: 'w',
+      date: '2026-12-13',
+      reason: 'DAMAGED',
+      notes: ' crushed in storage ',
+      lines: [
+        { ...blankItemLine(), item: box, qty: '5', lot_no: 'ignored' },
+        { ...blankItemLine(), item: cream, qty: '2', lot_no: ' FC-01 ' },
+        { ...blankItemLine(), item: cream, qty: '1' },
+        { ...blankItemLine(), item: box, qty: '' },
+        blankItemLine(),
+      ],
+    });
+    expect(body.date).toBe('2026-12-13T00:00:00Z');
+    expect(body.reason_code).toBe('DAMAGED');
+    expect(body.notes).toBe('crushed in storage');
+    expect(body.lines.map((l) => [l.item_id, l.qty, l.lot_no])).toEqual([
+      ['box', '5', undefined],
+      ['cream', '2', 'FC-01'],
+      ['cream', '1', undefined],
+    ]);
   });
 });

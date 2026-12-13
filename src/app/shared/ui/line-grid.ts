@@ -13,7 +13,7 @@ export interface LineRow {
 export interface LineColumn<R extends LineRow = LineRow> {
   key: string;
   header: string;
-  type: 'lookup' | 'decimal' | 'select' | 'text' | 'readonly';
+  type: 'lookup' | 'decimal' | 'select' | 'text' | 'date' | 'readonly';
   width?: string;
   /** Decimals for a decimal cell; may depend on the row (unit precision). */
   precision?: number | ((row: R) => number);
@@ -27,6 +27,8 @@ export interface LineColumn<R extends LineRow = LineRow> {
   detail?: (option: unknown) => string;
   placeholder?: string;
   numeric?: boolean;
+  /** False shows the cell as not applicable to the row (a dash); missing means always editable. */
+  enabled?: (row: R) => boolean;
   /** Per-cell error message for inline validation. */
   error?: (row: R, index: number) => string | null | undefined;
 }
@@ -63,6 +65,9 @@ export function newRowId(): number {
               <td class="idx">{{ r + 1 }}</td>
               @for (c of columns(); track c.key; let ci = $index) {
                 <td [attr.data-cell]="r + '-' + ci" [class.num]="c.numeric || c.type === 'decimal'">
+                  @if (c.enabled && !c.enabled(row)) {
+                    <span class="ro na" aria-hidden="true">–</span>
+                  } @else {
                   @switch (c.type) {
                     @case ('lookup') {
                       <erp-autocomplete
@@ -114,9 +119,22 @@ export function newRowId(): number {
                         (keydown.enter)="next(r, ci)"
                       />
                     }
+                    @case ('date') {
+                      <input
+                        class="erp-control compact"
+                        type="date"
+                        [attr.aria-label]="c.header + ' row ' + (r + 1)"
+                        [attr.aria-invalid]="!!cellError(c, row, r)"
+                        [class.invalid]="!!cellError(c, row, r)"
+                        [value]="$any(row[c.key]) ?? ''"
+                        (input)="set(r, c.key, $any($event.target).value)"
+                        (keydown.enter)="next(r, ci)"
+                      />
+                    }
                     @default {
                       <span class="ro">{{ c.format ? c.format(row) : row[c.key] }}</span>
                     }
+                  }
                   }
                   @if (cellError(c, row, r); as msg) {
                     <p class="err" role="alert">{{ msg }}</p>
@@ -159,6 +177,9 @@ export function newRowId(): number {
       display: inline-block;
       padding-top: 6px;
       font-variant-numeric: tabular-nums;
+    }
+    .ro.na {
+      color: var(--text-muted);
     }
     .del {
       border: 0;

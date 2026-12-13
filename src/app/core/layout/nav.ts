@@ -55,6 +55,7 @@ export const NAV: NavGroup[] = [
     items: [
       { label: 'Items', route: '/items', permission: 'inventory.item.view', keywords: 'products' },
       { label: 'Stock on Hand', route: '/inventory/stock', permission: 'reports.inventory.view', keywords: 'balance valuation' },
+      { label: 'Write Off', route: '/inventory/write-off', permission: 'inventory.adjustment.write_off', keywords: 'loss damage damaged expired expiry theft missing waste' },
       // Stock moves between warehouses with or without the WMS module, so it is not under Warehouse.
       { label: 'Transfers', route: '/warehouse/transfers', permission: 'inventory.transfer.view', keywords: 'move warehouse' },
     ],

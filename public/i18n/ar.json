@@ -98,7 +98,8 @@
       "warehouses": "المستودعات",
       "users": "المستخدمون",
       "posRegisters": "صناديق نقاط البيع",
-      "rolesPermissions": "الأدوار والصلاحيات"
+      "rolesPermissions": "الأدوار والصلاحيات",
+      "writeOff": "شطب المخزون"
     }
   },
   "supervisor": {

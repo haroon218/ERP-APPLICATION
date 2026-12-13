@@ -17,6 +17,8 @@ export interface ItemRef {
   sale_price: string;
   last_cost: string;
   tracking: 'none' | 'lot' | 'serial';
+  /** Lot items only: each lot carries an expiry date, so a receipt must give one. */
+  has_expiry?: boolean;
   track_mode: 'qty_only' | 'dual';
   secondary_uom_code?: string | null;
   /** Units the item can be bought or sold in: 1 unit = factor × base unit. */

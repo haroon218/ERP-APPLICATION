@@ -98,7 +98,8 @@
       "warehouses": "Warehouses",
       "users": "Users",
       "posRegisters": "POS Registers",
-      "rolesPermissions": "Roles & Permissions"
+      "rolesPermissions": "Roles & Permissions",
+      "writeOff": "Write Off"
     }
   },
   "supervisor": {

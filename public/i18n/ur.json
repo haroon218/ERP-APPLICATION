@@ -98,7 +98,8 @@
       "warehouses": "گودام",
       "users": "صارفین",
       "posRegisters": "POS رجسٹرز",
-      "rolesPermissions": "رولز اور اجازتیں"
+      "rolesPermissions": "رولز اور اجازتیں",
+      "writeOff": "نقصان درج کریں"
     }
   },
   "supervisor": {

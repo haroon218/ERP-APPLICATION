@@ -54,6 +54,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/items/stock.page').then((m) => m.StockPage),
       },
       {
+        path: 'inventory/write-off',
+        title: 'Write off',
+        canActivate: [permissionGuard('inventory.adjustment.write_off')],
+        loadComponent: () => import('./features/items/write-off.page').then((m) => m.WriteOffPage),
+      },
+      {
         path: 'parties',
         canActivate: [permissionGuard('core.party.view')],
         loadChildren: () => import('./features/parties/parties.routes').then((m) => m.PARTY_ROUTES),

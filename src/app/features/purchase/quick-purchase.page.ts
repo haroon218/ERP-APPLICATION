@@ -97,11 +97,30 @@ export function quickPurchaseBody(f: QuickPurchaseForm): QuickPurchaseRequest {
       .filter((l) => l.item)
       .map((l) => {
         const u = lineUnit(l);
-        return { item_id: l.item!.id, entered_qty: l.qty, entered_uom_id: u.id, uom: u.code, unit_price: toMoneyString(l.price) };
+        const lot = l.item!.tracking === 'lot';
+        return {
+          item_id: l.item!.id,
+          entered_qty: l.qty,
+          entered_uom_id: u.id,
+          uom: u.code,
+          unit_price: toMoneyString(l.price),
+          lot_no: lot ? opt(String(l['lot_no'] ?? '').trim()) : undefined,
+          expiry_date: lot ? opt(String(l['expiry_date'] ?? '')) : undefined,
+        };
       }),
     charges: dec(f.charges).gt(0) ? [{ charge_type: 'freight', amount: toMoneyString(f.charges), alloc_method: 'value' }] : undefined,
     payment: dec(f.paidNow).gt(0) ? { method: f.method, amount: toMoneyString(f.paidNow), reference: opt(f.payRef) } : undefined,
   };
+}
+
+/** True when a line's item keeps stock by batch; then the line takes a batch number and maybe an expiry date. */
+export function lotLine(l: ItemLine): boolean {
+  return l.item?.tracking === 'lot';
+}
+
+/** True when a line's item needs an expiry date on every receipt. */
+export function expiryLine(l: ItemLine): boolean {
+  return lotLine(l) && !!l.item?.has_expiry;
 }
 
 /** Quick Purchase: one screen for bill + stock in + optional payment (Scenario 1). */
@@ -285,11 +304,21 @@ export class QuickPurchasePage {
   protected readonly hasPayment = computed(() => dec(this.paidNow()).gt(0));
   protected readonly owes = computed(() => dec(this.totals().payable).gt(0));
 
+  /** Batch and expiry columns appear only when a line needs them (pharmacy, food), so a plain shop sees five columns. */
+  private readonly batches = computed(() => this.rows().some(lotLine));
+
   protected readonly columns = computed<LineColumn<ItemLine>[]>(() => {
     const t = this.t();
+    const lots: LineColumn<ItemLine>[] = this.batches()
+      ? [
+          { key: 'lot_no', header: t('purchase.quick.col.batch'), type: 'text', width: '130px', placeholder: t('purchase.quick.col.batchAuto'), enabled: lotLine, error: (_, i) => this.errors()[`lines[${i}].lot_no`] },
+          { key: 'expiry_date', header: t('purchase.quick.col.expiry'), type: 'date', width: '150px', enabled: expiryLine, error: (_, i) => this.errors()[`lines[${i}].expiry_date`] },
+        ]
+      : [];
     return [
       { key: 'item', header: t('purchase.quick.col.item'), type: 'lookup', search: this.lookups.searchItems, display: itemLabel, detail: itemDetail, placeholder: t('purchase.quick.col.itemPlaceholder'), error: (_, i) => this.errors()[`lines[${i}].item_id`] },
       { key: 'uom_id', header: t('purchase.quick.col.unit'), type: 'select', width: '110px', options: (r) => uomOptions(r.item) },
+      ...lots,
       { key: 'qty', header: t('purchase.quick.col.qty'), type: 'decimal', width: '120px', precision: linePrecision, error: (_, i) => this.errors()[`lines[${i}].entered_qty`] },
       { key: 'price', header: t('purchase.quick.col.cost'), type: 'decimal', width: '130px', precision: 4, error: (_, i) => this.errors()[`lines[${i}].unit_price`] },
       { key: 'amount', header: t('purchase.quick.col.amount'), type: 'readonly', width: '130px', numeric: true, format: (r) => (r.amount ? formatMoney(r.amount) : '') },
@@ -347,6 +376,7 @@ export class QuickPurchasePage {
       if (!l.item) return;
       if (l.qty === '' || dec(l.qty).lte(0)) errors[`lines[${i}].entered_qty`] = tr('purchase.quick.err.qty');
       if (l.price === '') errors[`lines[${i}].unit_price`] = tr('purchase.quick.err.cost');
+      if (expiryLine(l) && !l['expiry_date']) errors[`lines[${i}].expiry_date`] = tr('purchase.quick.err.expiry');
     });
     const t = this.totals();
     if (dec(t.paid).gt(dec(t.total))) errors['payment.amount'] = tr('purchase.quick.err.overpaid');
