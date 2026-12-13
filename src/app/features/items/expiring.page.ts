@@ -1,0 +1,116 @@
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { ContextStore } from '../../core/context/context.store';
+import { ApiClient } from '../../core/http/api-client';
+import { MoneyPipe } from '../../shared/pipes/format.pipes';
+import { ButtonComponent, CardComponent, PageHeaderComponent, SelectComponent } from '../../shared/ui';
+import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
+import { sum, toFixed } from '../../shared/util/decimal';
+import { listState } from '../../shared/util/load';
+
+/** A row of the stock.expiry report (reports/stock.go ExpiryRow). */
+export interface ExpiryRow {
+  lot_id: string;
+  lot_no: string;
+  item_id: string;
+  code: string;
+  name: string;
+  warehouse_name: string;
+  expiry_date: string;
+  /** Negative when already expired. */
+  days_left: number;
+  status: 'expired' | 'expiring';
+  base_uom_code: string;
+  qty: string;
+  value: string | null;
+}
+
+/** "Expired 3 days ago", "Expires today", "12 days left". */
+export function daysText(days: number): string {
+  if (days < 0) return `Expired ${-days} ${-days === 1 ? 'day' : 'days'} ago`;
+  if (days === 0) return 'Expires today';
+  return `${days} ${days === 1 ? 'day' : 'days'} left`;
+}
+
+/** Value at cost of the expired batches: what a write-off will cost. */
+export function expiredValue(rows: ExpiryRow[]): string {
+  return toFixed(sum(rows.filter((r) => r.days_left < 0).map((r) => r.value ?? '0')), 2);
+}
+
+/** Stock → Expiring: batches that run out of date soon, first to expire first (pharmacy, food). */
+@Component({
+  selector: 'erp-expiring-page',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [RouterLink, MoneyPipe, ButtonComponent, CardComponent, PageHeaderComponent, SelectComponent, DataGridComponent],
+  template: `
+    <erp-page-header title="Expiring stock" subtitle="Batches past or near their expiry date. Sell the near ones first; expired ones cannot be sold.">
+      <a erp-button routerLink="/inventory/write-off">Write off expired</a>
+    </erp-page-header>
+    <erp-card [flush]="true">
+      <div class="bar">
+        <erp-select [options]="windows" [value]="days()" (valueChange)="days.set($event ?? '90')" ariaLabel="Expiring within" />
+      </div>
+      @if (list.rows().length) {
+        <p class="sum muted">
+          {{ list.rows().length }} {{ list.rows().length === 1 ? 'batch' : 'batches' }} · {{ expiredCount() }} expired, worth <strong>{{ expired() | money }}</strong>
+        </p>
+      }
+      <erp-data-grid
+        [columns]="columns"
+        [rows]="list.rows()"
+        [loading]="list.loading()"
+        [error]="list.error()"
+        [hasMore]="list.hasMore()"
+        emptyTitle="Nothing expires in this window"
+        emptyMessage="Batch items bought with an expiry date show here as their date comes close."
+        (loadMore)="list.more()"
+        (retry)="list.reload()"
+      />
+    </erp-card>
+  `,
+  styles: `
+    .bar {
+      max-width: 280px;
+      padding: var(--sp-3);
+    }
+    .sum {
+      margin: 0;
+      padding: 0 var(--sp-3) var(--sp-2);
+      font-size: 13px;
+    }
+  `,
+})
+export class ExpiringPage {
+  private readonly api = inject(ApiClient);
+  private readonly ctx = inject(ContextStore);
+
+  protected readonly windows = [
+    { value: '30', label: 'Within 30 days' },
+    { value: '90', label: 'Within 90 days' },
+    { value: '180', label: 'Within 6 months' },
+  ];
+  protected readonly days = signal('90');
+  protected readonly list = listState<ExpiryRow>((cursor) =>
+    this.api.report<ExpiryRow>('/reports/run/stock.expiry', { days: this.days(), cursor, limit: 100 }, { silent: true }),
+  );
+  protected readonly expired = computed(() => expiredValue(this.list.rows()));
+  protected readonly expiredCount = computed(() => this.list.rows().filter((r) => r.days_left < 0).length);
+
+  protected readonly columns: GridColumn<ExpiryRow>[] = [
+    { field: 'name', header: 'Item', format: (r) => `${r.name} (${r.code})` },
+    { field: 'lot_no', header: 'Batch', width: '130px' },
+    { field: 'expiry_date', header: 'Expiry', type: 'date', width: '120px' },
+    { field: 'days_left', header: 'When', type: 'badge', width: '170px', format: (r) => daysText(r.days_left), tone: (r) => (r.days_left < 0 ? 'danger' : r.days_left <= 30 ? 'warning' : 'neutral') },
+    { field: 'qty', header: 'On hand', type: 'qty', width: '110px', format: (r) => `${r.qty} ${r.base_uom_code}` },
+    { field: 'value', header: 'Value', type: 'money', width: '120px' },
+    { field: 'warehouse_name', header: 'Warehouse', width: '160px' },
+  ];
+
+  constructor() {
+    effect(() => {
+      this.days();
+      this.ctx.companyId();
+      this.list.reload();
+    });
+  }
+}

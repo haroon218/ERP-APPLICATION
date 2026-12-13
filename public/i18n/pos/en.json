@@ -256,5 +256,9 @@
   "weighed": "{{ kg }} kg @ {{ price }}/kg",
   "weightLabel": "Weight on the scale (kg)",
   "kgPriceLabel": "Price per kg",
-  "weightHint": "With a weight the line is charged by the kg; leave it empty to sell by count."
+  "weightHint": "With a weight the line is charged by the kg; leave it empty to sell by count.",
+  "batchLine": "Batch {{ lot }} · exp {{ date }}",
+  "nearExpiry": "expires in {{ days }} days",
+  "batchLabel": "Batch",
+  "batchAuto": "First to expire (automatic)"
 }

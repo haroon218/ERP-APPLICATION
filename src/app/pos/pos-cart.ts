@@ -1,5 +1,5 @@
 import { DecimalLike, dec, mul, sum, toFixed, toMoneyString, toQtyString } from '../shared/util/decimal';
-import { LookupResult, SaleInput, SaleLineInput, TenderInput, TenderMethod } from './pos.api';
+import { LookupLot, LookupResult, SaleInput, SaleLineInput, TenderInput, TenderMethod } from './pos.api';
 
 /**
  * Register logic with no Angular in it: cart lines, totals, tenders, change and the sale body.
@@ -31,7 +31,25 @@ export interface CartLine {
   secondary_uom?: string;
   kg_price?: string;
   weight?: string;
+  /** Batch items (pharmacy): the batches on hand, first to expire first, and the one chosen (empty = automatic). */
+  lots?: LookupLot[];
+  lot_id?: string;
 }
+
+/** Days a batch item has before it expires (counted to the batch the line sells), or null. */
+export function daysToExpiry(l: CartLine, today: string): number | null {
+  const lot = lineLot(l);
+  if (!lot?.expiry_date) return null;
+  return Math.round((Date.parse(lot.expiry_date) - Date.parse(today)) / 86_400_000);
+}
+
+/** The batch a line sells: the chosen one, else the first to expire (what the server takes). */
+export function lineLot(l: CartLine): LookupLot | undefined {
+  return l.lots?.find((x) => x.lot_id === l.lot_id) ?? l.lots?.[0];
+}
+
+/** Within this many days a batch shows the near-expiry warning. */
+export const NEAR_EXPIRY_DAYS = 90;
 
 /** A count-and-weight item whose second measure is a weight: it may be sold by the scale. */
 export function weighable(l: CartLine): boolean {
@@ -94,6 +112,7 @@ export function lineFromLookup(r: LookupResult, qty: string = '1'): CartLine {
     discount: '0',
     secondary_uom: r.track_mode === 'dual' ? r.secondary_uom || undefined : undefined,
     kg_price: r.track_mode === 'dual' && dec(r.kg_price || '0').gt(0) ? r.kg_price : undefined,
+    lots: r.lots?.length ? r.lots : undefined,
   };
 }
 
@@ -104,7 +123,7 @@ export function rekey(lines: CartLine[]): CartLine[] {
 
 /** Adds a scanned item: the same item in the same unit gets more quantity, otherwise a new line. */
 export function addToCart(lines: CartLine[], r: LookupResult, qty: string = '1'): { lines: CartLine[]; key: number } {
-  const same = lines.find((l) => l.item_id === r.item_id && l.uom_id === r.uom_id && !l.amount && !l.weight);
+  const same = lines.find((l) => l.item_id === r.item_id && l.uom_id === r.uom_id && !l.amount && !l.weight && !l.lot_id);
   if (same) {
     const next = lines.map((l) => (l === same ? { ...l, qty: trimZeros(toFixed(dec(l.qty).plus(dec(qty)), 6)) } : l));
     return { lines: next, key: same.key };
@@ -252,6 +271,7 @@ export function saleBody(o: {
           qty: toQtyString(l.qty),
           unit_price: toMoneyString(l.price),
           discount: dec(l.discount).gt(0) ? toMoneyString(l.discount) : undefined,
+          ...(l.lot_id ? { lot_id: l.lot_id } : {}),
         },
   );
   const tenders: TenderInput[] = o.tenders

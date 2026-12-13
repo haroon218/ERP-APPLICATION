@@ -105,6 +105,13 @@
                         @if (l.amount) {
                           · {{ 'pos.byAmount' | transloco }}
                         }
+                        @if (lineLot(l); as lot) {
+                          · {{ 'pos.batchLine' | transloco: { lot: lot.lot_no, date: lot.expiry_date || '—' } }}
+                          @let days = expiresIn(l);
+                          @if (days !== null && days <= nearExpiry) {
+                            · <span class="warn">{{ 'pos.nearExpiry' | transloco: { days: days } }}</span>
+                          }
+                        }
                         @if (l.weight) {
                           · {{ 'pos.weighed' | transloco: { kg: l.weight, price: money(l.kg_price || '0') } }}
                         }
@@ -271,6 +278,17 @@
               <erp-decimal-input [(value)]="kgPriceValue" [precision]="2" inputId="pos-kg-price" (enter)="applyQty()" />
             </label>
             <p class="muted small">{{ 'pos.weightHint' | transloco }}</p>
+          }
+          @if (l.lots?.length && !byAmount()) {
+            <label class="pos-field" for="pos-lot">
+              <span>{{ 'pos.batchLabel' | transloco }}</span>
+              <select id="pos-lot" class="pos-input" [value]="lotValue()" (change)="lotValue.set($any($event.target).value)">
+                <option value="">{{ 'pos.batchAuto' | transloco }}</option>
+                @for (b of l.lots; track b.lot_id) {
+                  <option [value]="b.lot_id">{{ b.lot_no }} · {{ b.expiry_date || '—' }} · {{ b.qty }}</option>
+                }
+              </select>
+            </label>
           }
           <p class="muted small">{{ 'pos.unitFixed' | transloco: { uom: l.uom } }}</p>
           <button type="button" class="pos-btn primary" (click)="applyQty()">{{ 'pos.apply' | transloco }}</button>

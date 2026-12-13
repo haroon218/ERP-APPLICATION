@@ -54,6 +54,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/items/stock.page').then((m) => m.StockPage),
       },
       {
+        path: 'inventory/expiring',
+        title: 'Expiring stock',
+        canActivate: [permissionGuard('reports.inventory.view')],
+        loadComponent: () => import('./features/items/expiring.page').then((m) => m.ExpiringPage),
+      },
+      {
         path: 'inventory/write-off',
         title: 'Write off',
         canActivate: [permissionGuard('inventory.adjustment.write_off')],

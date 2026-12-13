@@ -16,6 +16,7 @@ import { costMethodOptions } from './items/costing-card';
 import { lossReasons, writeOffBody } from './items/write-off.api';
 import { unpackBody, unpackSummary } from './assembly/unpack.page';
 import { combineBody, madeText } from './assembly/mix.page';
+import { daysText, expiredValue } from './items/expiring.page';
 import { breakBulkBody } from './assembly/break-bulk.page';
 import { clean } from '../shared/util/body';
 import { blankPart, laborOf, recipeBody, recipeCost, recipeKind } from './items/recipe.api';
@@ -579,5 +580,13 @@ describe('Costing and batches (Scenario 3)', () => {
     expect(costMethodOptions('fifo')[0]).toEqual({ value: '', label: 'Company setting (First in, first out (FIFO))' });
     expect(costMethodOptions(null)[0].label).toBe('Company setting');
     expect(costMethodOptions('wavg').map((o) => o.value)).toEqual(['', 'wavg', 'fifo', 'fefo']);
+  });
+});
+
+describe('Stock → Expiring (pharmacy)', () => {
+  it('says how long a batch has and what the expired ones are worth', () => {
+    expect([daysText(-3), daysText(-1), daysText(0), daysText(1), daysText(40)]).toEqual(['Expired 3 days ago', 'Expired 1 day ago', 'Expires today', '1 day left', '40 days left']);
+    const row = (days: number, value: string | null) => ({ days_left: days, value }) as never;
+    expect(expiredValue([row(-2, '120.5000'), row(-1, null), row(10, '999.0000')])).toBe('120.50');
   });
 });

@@ -40,6 +40,9 @@ import {
   payState,
   rekey,
   setLine,
+  NEAR_EXPIRY_DAYS,
+  daysToExpiry,
+  lineLot,
   uuidv7,
   weighable,
 } from './pos-cart';
@@ -146,6 +149,13 @@ export class PosPage {
   protected readonly weightValue = signal('');
   protected readonly kgPriceValue = signal('');
   protected readonly weighable = weighable;
+  protected readonly lineLot = lineLot;
+  /** Batch chosen in the quantity dialog ('' = first to expire). */
+  protected readonly lotValue = signal('');
+  protected readonly nearExpiry = NEAR_EXPIRY_DAYS;
+  protected expiresIn(l: CartLine): number | null {
+    return daysToExpiry(l, new Date().toISOString().slice(0, 10));
+  }
 
   // Permissions (the server checks them again)
   protected readonly canOpenShift = computed(() => this.auth.can(POS_PERMS.openShift));
@@ -427,6 +437,7 @@ export class PosPage {
     this.qtyValue.set(l.amount ?? l.qty);
     this.weightValue.set(l.weight ?? '');
     this.kgPriceValue.set(l.kg_price ?? '');
+    this.lotValue.set(l.lot_id ?? '');
     this.modal.set('qty');
   }
 
@@ -435,13 +446,14 @@ export class PosPage {
     const v = this.qtyValue();
     if (!l || !dec(v).gt(0)) return;
     const w = this.weightValue();
+    const lot = l.lots?.length ? { lot_id: this.lotValue() || undefined } : {};
     if (weighable(l) && !this.byAmount() && dec(w || '0').gt(0)) {
       if (!dec(this.kgPriceValue() || '0').gt(0)) return;
       this.lines.set(setLine(this.lines(), l.key, { qty: v, weight: w, kg_price: this.kgPriceValue(), amount: undefined, discount: '0' }));
       this.modal.set(null);
       return;
     }
-    this.lines.set(setLine(this.lines(), l.key, this.byAmount() ? { amount: v, discount: '0', weight: undefined } : { qty: v, amount: undefined, weight: undefined }));
+    this.lines.set(setLine(this.lines(), l.key, this.byAmount() ? { amount: v, discount: '0', weight: undefined } : { qty: v, amount: undefined, weight: undefined, ...lot }));
     this.modal.set(null);
   }
 

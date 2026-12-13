@@ -49,6 +49,15 @@ export interface LookupResult {
   secondary_uom?: string;
   /** Sale price of one kg of the second measure; "0" when the item has none. */
   kg_price?: string;
+  /** Batches the till may sell now, first to expire first; expired ones never come (pharmacy). */
+  lots?: LookupLot[];
+}
+
+export interface LookupLot {
+  lot_id: string;
+  lot_no: string;
+  expiry_date: string | null;
+  qty: string;
 }
 
 /** pos.Shift */
@@ -169,6 +178,8 @@ export interface SaleLineInput {
   /** Sell by amount: the money asked for; the server works out the quantity. */
   amount?: string;
   discount?: string;
+  /** The batch the pharmacist chose; left out, the server takes the first to expire. */
+  lot_id?: string;
   /** Sold by the weight on the scale: price_basis qty2, qty2 in price_uom, unit_price per price_uom. */
   price_basis?: 'qty2';
   price_uom?: string;
