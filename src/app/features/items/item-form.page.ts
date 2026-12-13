@@ -34,6 +34,7 @@ import { CostingCardComponent } from './costing-card';
 import { DualUnitComponent } from './dual-unit-card';
 import { ItemUnitsComponent } from './units-card';
 import { RecipeCardComponent } from './recipe-card';
+import { VariantsCardComponent } from './variants-card';
 import { recipeKind } from './recipe.api';
 
 /** Validates values against the schema. Returns messages keyed by field. */
@@ -69,6 +70,7 @@ export function validateItem(schema: ItemFormSchema, values: ItemValues, editing
     SelectComponent,
     SkeletonComponent,
     RecipeCardComponent,
+    VariantsCardComponent,
     CostingCardComponent,
     ItemUnitsComponent,
     DualUnitComponent,
@@ -157,6 +159,10 @@ export function validateItem(schema: ItemFormSchema, values: ItemValues, editing
           <erp-recipe-card [item]="it" />
         }
 
+        @if (variantItem(); as it) {
+          <erp-item-variants [item]="it" />
+        }
+
         @if (stockItem(); as it) {
           <erp-costing-card [item]="it" (changed)="costingChanged($event)" />
         }
@@ -240,6 +246,11 @@ export class ItemFormPage {
   protected readonly stockItem = computed(() => {
     const d = this.detail();
     return d && (d.item_type === 'stockable' || d.item_type === 'stock' || d.item_type === 'kit') ? d : null;
+  });
+  /** An item with sizes and colours switched on (not itself a variant) lists and makes its variants. */
+  protected readonly variantItem = computed(() => {
+    const d = this.detail();
+    return d && d.features?.['variants'] && !d.template_id ? d : null;
   });
   protected readonly recipeItem = computed(() => {
     const d = this.detail();

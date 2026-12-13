@@ -32,6 +32,8 @@ export interface ItemDetail {
   std_qty2_per_qty?: string | null;
   /** Advanced sections switched on for this item, e.g. { "lot": true }. */
   features?: Record<string, boolean> | null;
+  /** Set on a size/colour variant: the item it was made from. */
+  template_id?: string | null;
   status: string;
   version: number;
   /** Not in the item record today; shown when a stock-aware list sends it. */
@@ -39,6 +41,12 @@ export interface ItemDetail {
 }
 
 export type ItemRow = ItemDetail;
+
+/** POST /inventory/items/{id}/variants. Overrides are keyed by the combination, e.g. "M/Black". */
+export interface VariantInput {
+  axes: { attribute: string; values: string[] }[];
+  overrides: Record<string, { code?: string; barcode?: string; sale_price?: string }>;
+}
 
 /** One field the item form can show. `key` is the property sent to the API. */
 export interface FormField {
@@ -327,6 +335,16 @@ export class ItemsApi {
     return this.api.put<ItemDetail>(`/inventory/items/${id}/features/${feature}`, { on, ...opts }, { silent: true });
   }
 
+  /** Sizes and colours made from this item. */
+  variants(id: string): Observable<ItemDetail[]> {
+    return this.api.get<{ items: ItemDetail[] | null }>(`/inventory/items/${id}/variants`, undefined, { silent: true }).pipe(map((r) => r.items ?? []));
+  }
+
+  /** Makes the missing combinations; answers with all the variants. */
+  makeVariants(id: string, body: VariantInput): Observable<ItemDetail[]> {
+    return this.api.post<{ items: ItemDetail[] | null }>(`/inventory/items/${id}/variants`, body, { silent: true }).pipe(map((r) => r.items ?? []));
+  }
+
   /** The item's other units, largest first. */
   units(id: string): Observable<ItemUomRow[]> {
     return this.api.get<{ items: ItemUomRow[] | null }>(`/inventory/items/${id}/uoms`, undefined, { silent: true }).pipe(map((r) => r.items ?? []));
@@ -413,7 +431,7 @@ export const ITEM_FEATURES: Omit<FeatureOption, 'enabled'>[] = [
   { key: 'serial', label: 'Serial numbers', description: 'One number per piece, e.g. phones and machines.' },
   { key: 'dual_unit', label: 'Count and weight', description: 'Keep both, e.g. pieces and kg of fish.' },
   { key: 'recipe', label: 'Made from other items', description: 'A recipe for assembly and its costing.' },
-  { key: 'variants', label: 'Sizes and colours', description: 'One item with variants.' },
+  { key: 'variants', label: 'Sizes and colours', description: 'Each size and colour gets its own code, barcode, price and stock.' },
   { key: 'bins', label: 'Shelf locations', description: 'A default bin in the warehouse.' },
 ];
 

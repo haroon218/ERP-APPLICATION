@@ -18,6 +18,7 @@ import { unpackBody, unpackSummary } from './assembly/unpack.page';
 import { combineBody, madeText } from './assembly/mix.page';
 import { daysText, expiredValue } from './items/expiring.page';
 import { warrantyText } from './items/serials.page';
+import { axisValues, variantBody, variantCombos } from './items/variants-card';
 import { breakBulkBody } from './assembly/break-bulk.page';
 import { clean } from '../shared/util/body';
 import { blankPart, laborOf, recipeBody, recipeCost, recipeKind } from './items/recipe.api';
@@ -610,5 +611,17 @@ describe('Stock → Serial numbers (electronics)', () => {
     expect(warrantyText('2026-12-14', '2026-12-13')).toBe('Under warranty, 1 day left');
     expect(warrantyText('2026-12-01', '2026-12-13')).toBe('Warranty ended');
     expect(warrantyText('2027-12-13T00:00:00Z', '2026-12-13')).toBe('Under warranty, 365 days left');
+  });
+});
+
+describe('Item → Sizes and colours (apparel)', () => {
+  it('makes every size × colour combination and sends only the barcodes and prices given', () => {
+    expect(axisValues(' S, M ,, S,L ')).toEqual(['S', 'M', 'L']);
+    expect(variantCombos('', '')).toEqual([]);
+    expect(variantCombos('S, M', '')).toEqual([['S'], ['M']]);
+    expect(variantCombos('S, M', 'Black, White')).toEqual([['S', 'Black'], ['S', 'White'], ['M', 'Black'], ['M', 'White']]);
+    const body = variantBody('S, M', 'Black', { 'M/Black': { barcode: ' 111 ', price: '1500' }, 'S/Black': { barcode: ' ' }, 'L/Red': { barcode: '9' } });
+    expect(body.axes).toEqual([{ attribute: 'size', values: ['S', 'M'] }, { attribute: 'colour', values: ['Black'] }]);
+    expect(body.overrides).toEqual({ 'M/Black': { barcode: '111', sale_price: '1500' } });
   });
 });
