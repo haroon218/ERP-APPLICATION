@@ -132,7 +132,8 @@
       "commissions": "العمولات",
       "requisitions": "طلبات الشراء الداخلية",
       "priceRequests": "طلبات عروض الأسعار",
-      "purchaseReturns": "مرتجعات المشتريات"
+      "purchaseReturns": "مرتجعات المشتريات",
+      "menuChoices": "خيارات القائمة"
     }
   },
   "supervisor": {

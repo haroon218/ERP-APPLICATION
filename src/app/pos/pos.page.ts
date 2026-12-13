@@ -50,6 +50,15 @@ import {
   markSent,
   withServiceCharge,
   serialsMissing,
+  MenuGroup,
+  PosMenu,
+  choiceProblem,
+  lineChoices,
+  lineFromLookup,
+  menuGroupsFor,
+  toggleChoice,
+  unitPrice,
+  withChoices,
 } from './pos-cart';
 import { PosModalComponent } from './pos-modal';
 import { PosCashComponent, PosHeldComponent, PosReceiptsComponent, PosReturnComponent, PosSyncPanelComponent } from './pos-panels';
@@ -61,7 +70,7 @@ import { PosOpenShiftComponent, PosTerminalPickComponent } from './pos-setup';
 import { LocalReceipt, OutboxEntry, PosSync } from './pos-sync.service';
 import { CashKind, Denomination, LookupResult, POS_PERMS, PosApi, PosTable, ReturnRequest, ShiftReport, Terminal } from './pos.api';
 
-type Modal = 'tables' | 'pay' | 'held' | 'hold' | 'customer' | 'search' | 'discount' | 'qty' | 'receipts' | 'return' | 'cash' | 'report' | 'close' | 'sync';
+type Modal = 'choices' | 'tables' | 'pay' | 'held' | 'hold' | 'customer' | 'search' | 'discount' | 'qty' | 'receipts' | 'return' | 'cash' | 'report' | 'close' | 'sync';
 
 interface Message {
   tone: 'info' | 'success' | 'warning' | 'danger';
@@ -171,6 +180,20 @@ export class PosPage {
   private kots = 0;
   private serviceItem: LookupResult | null = null;
   protected readonly unsent = computed(() => kitchenLines(this.lines()).length);
+  // Menu choices (R1, ADR-0038): sizes, toppings and add-ons asked when a dish is rung up.
+  protected readonly menu = signal<PosMenu | null>(null);
+  protected readonly choiceGroups = signal<MenuGroup[]>([]);
+  protected readonly chosen = signal<string[]>([]);
+  protected readonly choiceNote = signal('');
+  protected readonly choiceError = signal<{ key: string; params: Record<string, unknown> } | null>(null);
+  /** The line the dialog is for, and whether it was just added (closing the dialog then takes it off). */
+  private choiceFor: { key: number; fresh: boolean } | null = null;
+  protected readonly lineChoices = lineChoices;
+  protected readonly unitPrice = unitPrice;
+  protected readonly canChoose = computed(() => {
+    const l = this.selected();
+    return !!l && !l.amount && !dec(l.sent || '0').gt(0) && menuGroupsFor(this.menu(), l.item_id).length > 0;
+  });
 
   protected expiresIn(l: CartLine): number | null {
     return daysToExpiry(l, new Date().toISOString().slice(0, 10));
@@ -209,7 +232,10 @@ export class PosPage {
       if (!this.modal() && !this.supervisor.pending() && this.reg.shift()) queueMicrotask(() => this.focusScan());
     });
     effect(() => {
-      if (this.reg.shift()?.id) void this.loadTables();
+      if (this.reg.shift()?.id) {
+        void this.loadTables();
+        void this.reg.menu().then((m) => this.menu.set(m));
+      }
     });
     const ignoreWhilePin = (fn: () => void) => () => {
       if (!this.supervisor.pending()) fn();
@@ -224,6 +250,7 @@ export class PosPage {
       { combo: 'f9', description: 'Quantity', handler: ignoreWhilePin(() => this.openQty()) },
       { combo: 'f10', description: 'Pay', handler: ignoreWhilePin(() => this.openPay()) },
       { combo: 'f12', description: 'Exact cash and finish', handler: ignoreWhilePin(() => void this.exactCash()) },
+      { combo: 'alt+c', description: 'Menu choices', handler: ignoreWhilePin(() => this.openChoices()) },
       { combo: 'alt+t', description: 'Tables', handler: ignoreWhilePin(() => void this.openTables()) },
       { combo: 'alt+k', description: 'Send to kitchen', handler: ignoreWhilePin(() => void this.sendToKitchen()) },
       { combo: 'alt+r', description: 'Return', handler: ignoreWhilePin(() => this.openReturn()) },
@@ -360,11 +387,68 @@ export class PosPage {
 
   private add(item: Parameters<typeof addToCart>[1], qty = '1'): void {
     if (this.last()) this.last.set(null);
+    const groups = menuGroupsFor(this.menu(), item.item_id);
+    if (groups.length) {
+      // A dish with choices is always its own line, and the choices are asked at once.
+      const line = lineFromLookup(item, qty);
+      this.lines.set([...this.lines(), line]);
+      this.selectedKey.set(line.key);
+      this.message.set(null);
+      this.confirmClear.set(false);
+      this.askChoices(line.key, groups, [], '', true);
+      return;
+    }
     const { lines, key } = addToCart(this.lines(), item, qty);
     this.lines.set(lines);
     this.selectedKey.set(key);
     this.message.set(null);
     this.confirmClear.set(false);
+  }
+
+  // ---------- menu choices ----------
+
+  private askChoices(key: number, groups: MenuGroup[], chosen: string[], note: string, fresh: boolean): void {
+    this.choiceFor = { key, fresh };
+    this.choiceGroups.set(groups);
+    // A one-choice required group starts on its first option (Regular), so a plain order is one tap.
+    const start = [...chosen];
+    for (const g of groups) {
+      if (fresh && g.min_choices === 1 && g.max_choices === 1 && !g.options.some((o) => start.includes(o.id))) start.push(g.options[0].id);
+    }
+    this.chosen.set(start);
+    this.choiceNote.set(note);
+    this.choiceError.set(null);
+    this.modal.set('choices');
+  }
+
+  /** Alt+C: change the choices of the selected dish (not once the kitchen has it). */
+  protected openChoices(): void {
+    const l = this.selected();
+    if (!l || this.modal() || !this.canChoose()) return;
+    this.askChoices(l.key, menuGroupsFor(this.menu(), l.item_id), l.modifiers ?? [], l.note ?? '', false);
+  }
+
+  protected pickChoice(optionId: string): void {
+    this.chosen.set(toggleChoice(this.choiceGroups(), this.chosen(), optionId));
+    this.choiceError.set(null);
+  }
+
+  protected choiceTaken(optionId: string): boolean {
+    return this.chosen().includes(optionId);
+  }
+
+  protected applyChoices(): void {
+    const f = this.choiceFor;
+    const l = f && this.lines().find((x) => x.key === f.key);
+    if (!f || !l) return this.closeModal();
+    const bad = choiceProblem(this.choiceGroups(), this.chosen());
+    if (bad) {
+      this.choiceError.set({ key: bad.kind === 'required' ? 'pos.choices.required' : 'pos.choices.tooMany', params: { group: bad.group, n: bad.n } });
+      return;
+    }
+    this.lines.set(this.lines().map((x) => (x.key === f.key ? withChoices(x, this.choiceGroups(), this.chosen(), this.choiceNote()) : x)));
+    this.choiceFor = null;
+    this.modal.set(null);
   }
 
   protected select(key: number): void {
@@ -908,6 +992,12 @@ export class PosPage {
   }
 
   protected closeModal(): void {
+    // Closing the choices of a dish just rung up takes the dish off again.
+    if (this.modal() === 'choices' && this.choiceFor?.fresh) {
+      const key = this.choiceFor.key;
+      this.lines.set(this.lines().filter((l) => l.key !== key));
+    }
+    this.choiceFor = null;
     this.modal.set(null);
     this.problem.set(null);
   }

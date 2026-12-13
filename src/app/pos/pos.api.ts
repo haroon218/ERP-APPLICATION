@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 import { ApiClient } from '../core/http/api-client';
+import type { PosMenu } from './pos-cart';
 
 /**
  * POS API (backend/internal/modules/pos/http.go, mounted at /api/v1/pos). Money and quantities are
@@ -191,6 +192,9 @@ export interface SaleLineInput {
   price_basis?: 'qty2';
   price_uom?: string;
   qty2?: string;
+  /** Menu choices (option ids) and the cook's note (R1, ADR-0038). */
+  modifiers?: string[];
+  note?: string;
 }
 
 export interface TenderInput {
@@ -474,6 +478,11 @@ export class PosApi {
   }
 
   /** Dining tables in use (restaurant); none means the register is not in table mode. */
+  /** Menu choices (sizes, toppings, add-ons) and which items ask for them. */
+  menu(): Observable<PosMenu> {
+    return this.api.get<PosMenu>('/inventory/menu', undefined, silent);
+  }
+
   tables(): Observable<PosTable[]> {
     return this.api.list<PosTable>('/pos/tables', undefined, silent).pipe(map((p) => p.data));
   }

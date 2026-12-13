@@ -286,5 +286,16 @@
   "serialNeeded": "يحتاج رقم IMEI / تسلسلي (F9)",
   "serialLine": "IMEI {{ serials }}",
   "serialLabel": "أرقام IMEI / التسلسلية (واحد لكل وحدة)",
-  "serialsMissing": "{{ item }}: امسح رقم IMEI / التسلسلي لكل وحدة (F9)."
+  "serialsMissing": "{{ item }}: امسح رقم IMEI / التسلسلي لكل وحدة (F9).",
+  "choices": {
+    "button": "الخيارات",
+    "title": "خيارات {{item}}",
+    "note": "ملاحظة للمطبخ",
+    "pickExactly": "اختر {{n}}",
+    "pickAtLeast": "اختر {{n}} على الأقل",
+    "pickUpTo": "اختر حتى {{n}}",
+    "optional": "اختياري",
+    "required": "{{group}}: اختر {{n}} على الأقل.",
+    "tooMany": "{{group}}: لا تختر أكثر من {{n}}."
+  }
 }

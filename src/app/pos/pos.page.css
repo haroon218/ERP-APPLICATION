@@ -189,3 +189,10 @@
 .table-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
 .table-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 84px; text-align: start; }
 .table-tile.busy { border-color: #b54708; background: #fffaeb; }
+
+/* Menu choices (R1) */
+.choices { color: var(--color-primary, #2563eb); font-weight: 600; }
+.choice-group { border: 1px solid var(--color-border, #e5e7eb); border-radius: 8px; padding: var(--sp-2, 8px) var(--sp-3, 12px); margin: 0; }
+.choice-group legend { display: flex; gap: 8px; align-items: baseline; padding: 0 4px; }
+.choice-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
+.pos-btn.choice { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 56px; gap: 2px; }

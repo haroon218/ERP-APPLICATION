@@ -100,6 +100,9 @@
                     <td>{{ i + 1 }}</td>
                     <td>
                       <strong>{{ l.name }}</strong>
+                      @if (lineChoices(l); as ch) {
+                        <div class="choices small">{{ ch }}</div>
+                      }
                       <div class="muted small">
                         {{ l.code }}
                         @if (l.amount) {
@@ -131,7 +134,7 @@
                       </div>
                     </td>
                     <td class="num">{{ qty(l) }} {{ l.uom }}</td>
-                    <td class="num">{{ money(l.price) }}</td>
+                    <td class="num">{{ money(unitPrice(l)) }}</td>
                     <td class="num">{{ l.amount ? '' : money(l.discount) }}</td>
                     <td class="num strong">{{ money(lineTotal(l)) }}</td>
                     <td class="row-actions">
@@ -187,6 +190,9 @@
           <button type="button" class="pos-btn" (click)="openHeld()">{{ 'pos.held.button' | transloco }} <kbd>F7</kbd></button>
           <button type="button" class="pos-btn" [disabled]="!selected() || !!selected()?.amount" (click)="openDiscount()">{{ 'pos.discount' | transloco }} <kbd>F8</kbd></button>
           <button type="button" class="pos-btn" [disabled]="!selected()" (click)="openQty()">{{ 'pos.qty' | transloco }} <kbd>F9</kbd></button>
+          @if (menu()?.groups?.length) {
+            <button type="button" class="pos-btn" [disabled]="!canChoose()" (click)="openChoices()">{{ 'pos.choices.button' | transloco }} <kbd>Alt+C</kbd></button>
+          }
           <button type="button" class="pos-btn" [disabled]="lines().length === 0" (click)="exactCash()">{{ 'pos.exactCash' | transloco }} <kbd>F12</kbd></button>
           <button type="button" class="pos-btn" (click)="newSale()">{{ 'pos.newSale' | transloco }} <kbd>F1</kbd></button>
           <button type="button" class="pos-btn" (click)="openReceipts()">{{ 'pos.receipts.button' | transloco }} <kbd>Alt+V</kbd></button>
@@ -280,13 +286,59 @@
       </pos-modal>
     }
   }
+  @case ('choices') {
+    @if (selected(); as l) {
+      <pos-modal [heading]="'pos.choices.title' | transloco: { item: l.name }" width="640px" (closed)="closeModal()">
+        <div class="stack">
+          @for (g of choiceGroups(); track g.id) {
+            <fieldset class="choice-group">
+              <legend>
+                <strong>{{ g.name }}</strong>
+                <span class="muted small">
+                  @if (g.min_choices > 0 && g.max_choices === g.min_choices) {
+                    {{ 'pos.choices.pickExactly' | transloco: { n: g.min_choices } }}
+                  } @else if (g.min_choices > 0) {
+                    {{ 'pos.choices.pickAtLeast' | transloco: { n: g.min_choices } }}
+                  } @else if (g.max_choices > 0) {
+                    {{ 'pos.choices.pickUpTo' | transloco: { n: g.max_choices } }}
+                  } @else {
+                    {{ 'pos.choices.optional' | transloco }}
+                  }
+                </span>
+              </legend>
+              <div class="choice-grid">
+                @for (o of g.options; track o.id) {
+                  <button type="button" class="pos-btn choice" [class.primary]="choiceTaken(o.id)" [attr.aria-pressed]="choiceTaken(o.id)" (click)="pickChoice(o.id)">
+                    <span>{{ o.name }}</span>
+                    @if (o.price !== '0' && o.price !== '0.0000') {
+                      <span class="small">+{{ money(o.price) }}</span>
+                    }
+                  </button>
+                }
+              </div>
+            </fieldset>
+          }
+          <label class="pos-field" for="pos-note">
+            <span>{{ 'pos.choices.note' | transloco }}</span>
+            <input id="pos-note" class="pos-input" type="text" maxlength="200" [value]="choiceNote()" (input)="choiceNote.set($any($event.target).value)" (keydown.enter)="applyChoices()" />
+          </label>
+          @if (choiceError(); as e) {
+            <p class="warn" role="alert">{{ e.key | transloco: e.params }}</p>
+          }
+          <button type="button" class="pos-btn primary" (click)="applyChoices()">{{ 'pos.apply' | transloco }}</button>
+        </div>
+      </pos-modal>
+    }
+  }
   @case ('qty') {
     @if (selected(); as l) {
       <pos-modal [heading]="'pos.qtyTitle' | transloco: { item: l.name }" (closed)="closeModal()">
         <div class="stack">
           <div class="pos-row">
             <button type="button" class="pos-btn" [class.primary]="!byAmount()" (click)="byAmount.set(false)">{{ 'pos.qtyIn' | transloco: { uom: l.uom } }}</button>
-            <button type="button" class="pos-btn" [class.primary]="byAmount()" (click)="byAmount.set(true)">{{ 'pos.byAmount' | transloco }}</button>
+            @if (!l.modifiers?.length) {
+              <button type="button" class="pos-btn" [class.primary]="byAmount()" (click)="byAmount.set(true)">{{ 'pos.byAmount' | transloco }}</button>
+            }
           </div>
           <erp-decimal-input [(value)]="qtyValue" [precision]="byAmount() ? 2 : 3" inputId="pos-qty" (enter)="applyQty()" />
           @if (byAmount()) {

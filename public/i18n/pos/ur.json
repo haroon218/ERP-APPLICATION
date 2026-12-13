@@ -286,5 +286,16 @@
   "serialNeeded": "IMEI / سیریل چاہیے (F9)",
   "serialLine": "IMEI {{ serials }}",
   "serialLabel": "IMEI / سیریل نمبر (ہر یونٹ کا ایک)",
-  "serialsMissing": "{{ item }}: ہر یونٹ کا IMEI / سیریل اسکین کریں (F9)۔"
+  "serialsMissing": "{{ item }}: ہر یونٹ کا IMEI / سیریل اسکین کریں (F9)۔",
+  "choices": {
+    "button": "انتخاب",
+    "title": "{{item}} کے انتخاب",
+    "note": "کچن کے لیے نوٹ",
+    "pickExactly": "{{n}} چنیں",
+    "pickAtLeast": "کم از کم {{n}} چنیں",
+    "pickUpTo": "زیادہ سے زیادہ {{n}} چنیں",
+    "optional": "اختیاری",
+    "required": "{{group}}: کم از کم {{n}} چنیں۔",
+    "tooMany": "{{group}}: {{n}} سے زیادہ نہ چنیں۔"
+  }
 }

@@ -40,6 +40,11 @@ export interface CartLine {
   /** Serial items (electronics): the item needs an IMEI per unit; `serials` are the ones scanned. */
   serial_item?: boolean;
   serials?: string[];
+  /** Menu choices (R1, ADR-0038): option ids, their names for the screen and kitchen, the price they add per unit, and the cook's note. */
+  modifiers?: string[];
+  mod_label?: string;
+  mod_price?: string;
+  note?: string;
 }
 
 /** Days a batch item has before it expires (counted to the batch the line sells), or null. */
@@ -134,7 +139,7 @@ export function rekey(lines: CartLine[]): CartLine[] {
 
 /** Adds a scanned item: the same item in the same unit gets more quantity, otherwise a new line. */
 export function addToCart(lines: CartLine[], r: LookupResult, qty: string = '1'): { lines: CartLine[]; key: number } {
-  const same = lines.find((l) => l.item_id === r.item_id && l.uom_id === r.uom_id && !l.amount && !l.weight && !l.lot_id && !l.serial_item);
+  const same = lines.find((l) => l.item_id === r.item_id && l.uom_id === r.uom_id && !l.amount && !l.weight && !l.lot_id && !l.serial_item && !l.modifiers?.length && !l.note);
   if (same) {
     const next = lines.map((l) => (l === same ? { ...l, qty: trimZeros(toFixed(dec(l.qty).plus(dec(qty)), 6)) } : l));
     return { lines: next, key: same.key };
@@ -146,7 +151,12 @@ export function addToCart(lines: CartLine[], r: LookupResult, qty: string = '1')
 /** Line value before its discount. */
 export function lineGross(l: CartLine): string {
   if (l.weight) return toFixed(mul(l.weight, l.kg_price || '0'), 2);
-  return l.amount ? toFixed(l.amount, 2) : toFixed(mul(l.qty, l.price), 2);
+  return l.amount ? toFixed(l.amount, 2) : toFixed(mul(l.qty, unitPrice(l)), 2);
+}
+
+/** Price of one unit with its menu choices. */
+export function unitPrice(l: CartLine): string {
+  return l.mod_price ? toFixed(dec(l.price).plus(dec(l.mod_price)), 4) : l.price;
 }
 
 /** What the customer pays for the line. */
@@ -284,6 +294,8 @@ export function saleBody(o: {
           discount: dec(l.discount).gt(0) ? toMoneyString(l.discount) : undefined,
           ...(l.lot_id ? { lot_id: l.lot_id } : {}),
           ...(l.serials?.length ? { serials: l.serials } : {}),
+          ...(l.modifiers?.length ? { modifiers: l.modifiers } : {}),
+          ...(l.note?.trim() ? { note: l.note.trim() } : {}),
         },
   );
   const tenders: TenderInput[] = o.tenders
@@ -342,13 +354,15 @@ export interface KitchenLine {
   name: string;
   qty: string;
   uom: string;
+  /** Choices and the cook's note, printed under the dish. */
+  detail?: string;
 }
 
 /** What the kitchen has not seen yet: each line's quantity over what was sent (no prices). */
 export function kitchenLines(lines: CartLine[]): KitchenLine[] {
   return lines
     .filter((l) => !l.service && !l.amount)
-    .map((l) => ({ name: l.name, qty: trimZeros(toFixed(dec(l.qty).minus(dec(l.sent || '0')), 6)), uom: l.uom }))
+    .map((l) => ({ name: l.name, qty: trimZeros(toFixed(dec(l.qty).minus(dec(l.sent || '0')), 6)), uom: l.uom, ...(lineChoices(l) ? { detail: lineChoices(l) } : {}) }))
     .filter((k) => dec(k.qty).gt(0));
 }
 
@@ -372,4 +386,85 @@ export function withServiceCharge(lines: CartLine[], pct: DecimalLike, svc: Look
 /** A serial line is ready when it has one IMEI per unit. */
 export function serialsMissing(l: CartLine): boolean {
   return !!l.serial_item && String(l.serials?.length ?? 0) !== trimZeros(toFixed(dec(l.qty).times(dec(l.factor || '1')), 6));
+}
+
+// ---------- menu choices (R1, ADR-0038) ----------
+
+export interface MenuOption {
+  id: string;
+  name: string;
+  sort: number;
+  price: string;
+  /** A stock item the option sells (extra cheese); the all-zero id when it is a price or an instruction only. */
+  item_id: string;
+  item_name?: string;
+  qty: string;
+  is_active: boolean;
+}
+
+export interface MenuGroup {
+  id: string;
+  name: string;
+  min_choices: number;
+  /** 0 = any number. */
+  max_choices: number;
+  is_active: boolean;
+  options: MenuOption[];
+  item_ids?: string[];
+}
+
+/** GET /inventory/menu: the active groups and, per item, its groups in order. */
+export interface PosMenu {
+  groups: MenuGroup[];
+  items: Record<string, string[]>;
+}
+
+/** The active groups an item asks for, each with its active options. */
+export function menuGroupsFor(menu: PosMenu | null, itemId: string): MenuGroup[] {
+  if (!menu) return [];
+  const byId = new Map(menu.groups.map((g) => [g.id, g]));
+  return (menu.items[itemId] ?? [])
+    .map((id) => byId.get(id))
+    .filter((g): g is MenuGroup => !!g && g.is_active)
+    .map((g) => ({ ...g, options: g.options.filter((o) => o.is_active) }))
+    .filter((g) => g.options.length > 0);
+}
+
+/** A group whose rule the choice breaks: fewer than its minimum or more than its maximum. */
+export function choiceProblem(groups: MenuGroup[], chosen: string[]): { group: string; kind: 'required' | 'tooMany'; n: number } | null {
+  for (const g of groups) {
+    const n = g.options.filter((o) => chosen.includes(o.id)).length;
+    if (n < g.min_choices) return { group: g.name, kind: 'required', n: g.min_choices };
+    if (g.max_choices > 0 && n > g.max_choices) return { group: g.name, kind: 'tooMany', n: g.max_choices };
+  }
+  return null;
+}
+
+/** Taps an option: a one-choice group swaps, others toggle (no more than the maximum). */
+export function toggleChoice(groups: MenuGroup[], chosen: string[], optionId: string): string[] {
+  const g = groups.find((x) => x.options.some((o) => o.id === optionId));
+  if (!g) return chosen;
+  if (chosen.includes(optionId)) return chosen.filter((x) => x !== optionId);
+  const inGroup = g.options.map((o) => o.id);
+  if (g.max_choices === 1) return [...chosen.filter((x) => !inGroup.includes(x)), optionId];
+  if (g.max_choices > 0 && chosen.filter((x) => inGroup.includes(x)).length >= g.max_choices) return chosen;
+  return [...chosen, optionId];
+}
+
+/** Puts the choices on a line: ids in menu order, names, the price they add to one unit, and the note. */
+export function withChoices(l: CartLine, groups: MenuGroup[], chosen: string[], note: string): CartLine {
+  const opts = groups.flatMap((g) => g.options).filter((o) => chosen.includes(o.id));
+  const extra = sum(opts.map((o) => o.price || '0'));
+  return {
+    ...l,
+    modifiers: opts.length ? opts.map((o) => o.id) : undefined,
+    mod_label: opts.length ? opts.map((o) => o.name).join(', ') : undefined,
+    mod_price: extra.gt(0) ? toFixed(extra, 4) : undefined,
+    note: note.trim() || undefined,
+  };
+}
+
+/** "Large, Extra cheese · well done": what the line shows and the kitchen reads. */
+export function lineChoices(l: CartLine): string {
+  return [l.mod_label, l.note].filter(Boolean).join(' · ');
 }

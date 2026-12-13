@@ -13,6 +13,7 @@ import {
   offlineReceiptNo,
   saleBody,
   uuidv7,
+  PosMenu,
 } from './pos-cart';
 import { POS_STORE_FACTORY, PosStore } from './pos-db';
 import { LocalReceipt, PosSync, isNetworkProblem } from './pos-sync.service';
@@ -167,6 +168,17 @@ export class PosRegister {
     for (const k of new Set([code, r.barcode, r.code].filter(Boolean))) {
       this.items.set(k, r);
       await this.store?.put('catalog', k, r);
+    }
+  }
+
+  /** Menu choices (R1): fetched when online and kept for offline use. */
+  async menu(): Promise<PosMenu | null> {
+    try {
+      const m = await firstValueFrom(this.api.menu());
+      await this.store?.put('meta', 'menu', m);
+      return m;
+    } catch {
+      return (await this.store?.get<PosMenu>('meta', 'menu')) ?? null;
     }
   }
 

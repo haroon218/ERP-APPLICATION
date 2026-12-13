@@ -286,5 +286,16 @@
   "serialNeeded": "needs IMEI / serial (F9)",
   "serialLine": "IMEI {{ serials }}",
   "serialLabel": "IMEI / serial numbers (one per unit)",
-  "serialsMissing": "{{ item }}: scan the IMEI / serial of each unit (F9)."
+  "serialsMissing": "{{ item }}: scan the IMEI / serial of each unit (F9).",
+  "choices": {
+    "button": "Choices",
+    "title": "Choices for {{item}}",
+    "note": "Note for the kitchen",
+    "pickExactly": "Pick {{n}}",
+    "pickAtLeast": "Pick at least {{n}}",
+    "pickUpTo": "Pick up to {{n}}",
+    "optional": "Optional",
+    "required": "{{group}}: pick at least {{n}}.",
+    "tooMany": "{{group}}: pick no more than {{n}}."
+  }
 }

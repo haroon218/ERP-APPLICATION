@@ -132,7 +132,8 @@
       "commissions": "کمیشن",
       "requisitions": "خریداری کی درخواستیں",
       "priceRequests": "قیمت کی درخواستیں",
-      "purchaseReturns": "خریداری کی واپسی"
+      "purchaseReturns": "خریداری کی واپسی",
+      "menuChoices": "مینو کے انتخاب"
     }
   },
   "supervisor": {

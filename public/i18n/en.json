@@ -132,7 +132,8 @@
       "commissions": "Commissions",
       "requisitions": "Requisitions",
       "priceRequests": "Price Requests",
-      "purchaseReturns": "Purchase Returns"
+      "purchaseReturns": "Purchase Returns",
+      "menuChoices": "Menu Choices"
     }
   },
   "supervisor": {

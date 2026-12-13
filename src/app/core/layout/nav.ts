@@ -136,6 +136,7 @@ export const NAV: NavGroup[] = [
       { label: 'Roles & Permissions', route: '/settings/roles', permission: 'core.role.view', keywords: 'access menu sidebar what each role sees' },
       { label: 'POS Registers', route: '/settings/pos-registers', permission: 'pos.register.manage', keywords: 'till terminal counter cashier receipt printer' },
       { label: 'Tables', route: '/settings/tables', permission: 'pos.table.manage', keywords: 'restaurant dining table kitchen service charge waiter' },
+      { label: 'Menu Choices', route: '/settings/menu-choices', permission: 'pos.menu.manage', keywords: 'restaurant modifier variation size topping add-on extra choice option menu' },
     ],
   },
 ];
