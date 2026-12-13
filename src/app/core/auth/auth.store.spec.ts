@@ -62,14 +62,23 @@ describe('AuthStore, guards and context', () => {
 
   afterEach(() => ctrl.verify());
 
-  function signIn(me: Me = ME, body: object = TOKENS): Me | undefined {
+  /**
+   * Answers GET /auth/me: first the tenant-level answer (no company yet), then, when the user has
+   * companies, the second call for the active company.
+   */
+  function flushMe(me: Me, forCompany: Me = { ...me, company_id: me.companies[0]?.id }): void {
+    ctrl.expectOne('/api/v1/auth/me').flush(me);
+    if (!me.company_id && me.companies.length) ctrl.expectOne('/api/v1/auth/me').flush(forCompany);
+  }
+
+  function signIn(me: Me = ME, body: object = TOKENS, forCompany?: Me): Me | undefined {
     let got: Me | undefined;
     auth.login({ tenant: 'demo', email: me.user.email, password: 'pw' }).subscribe((m) => (got = m));
     const login = ctrl.expectOne('/api/v1/auth/login');
     expect(login.request.method).toBe('POST');
     expect(login.request.body).toEqual({ tenant: 'demo', email: me.user.email, password: 'pw' });
     login.flush(body);
-    ctrl.expectOne('/api/v1/auth/me').flush(me);
+    flushMe(me, forCompany);
     return got;
   }
 
@@ -113,6 +122,37 @@ describe('AuthStore, guards and context', () => {
     expect(auth.can('acct.journal.post_manual')).toBeTrue();
   });
 
+  it('denies what the API denies, even to * (modules switched off, creating companies)', () => {
+    signIn({ ...ME, permissions: ['*'], denied_permissions: ['pos.sale.create', 'core.company.create'] });
+    expect(auth.can('pos.sale.create')).toBeFalse();
+    expect(auth.can('core.company.create')).toBeFalse();
+    expect(auth.can('sales.quick_sale.post')).toBeTrue();
+  });
+
+  it('asks /auth/me again for the active company and keeps that answer', () => {
+    const tenantWide: Me = { ...ME, permissions: ['*'] };
+    let got: Me | undefined;
+    auth.login({ tenant: 'demo', email: ME.user.email, password: 'pw' }).subscribe((m) => (got = m));
+    ctrl.expectOne('/api/v1/auth/login').flush(TOKENS);
+    ctrl.expectOne('/api/v1/auth/me').flush(tenantWide);
+    expect(got).toBeUndefined(); // sign-in finishes with the company's permissions, not the tenant's
+    ctrl.expectOne('/api/v1/auth/me').flush({ ...tenantWide, company_id: 'c1', denied_permissions: ['pos.sale.create'] });
+    expect(got?.company_id).toBe('c1');
+    expect(auth.can('pos.sale.create')).toBeFalse();
+    expect(auth.can('inventory.item.view')).toBeTrue();
+  });
+
+  it('keeps the tenant-level answer when the company call fails', () => {
+    let got: Me | undefined;
+    auth.login({ tenant: 'demo', email: ME.user.email, password: 'pw' }).subscribe((m) => (got = m));
+    ctrl.expectOne('/api/v1/auth/login').flush(TOKENS);
+    ctrl.expectOne('/api/v1/auth/me').flush(ME);
+    ctrl.expectOne('/api/v1/auth/me').flush({ code: 'no_company_access', title: 'No access', status: 403 }, { status: 403, statusText: 'Forbidden' });
+    expect(got?.user.id).toBe('u1');
+    expect(auth.isAuthenticated()).toBeTrue();
+    expect(auth.can('inventory.item.view')).toBeTrue();
+  });
+
   it('refreshes with the stored refresh token, rotates it, and shares concurrent calls', () => {
     signIn();
     const got: string[] = [];
@@ -149,7 +189,7 @@ describe('AuthStore, guards and context', () => {
     const req = ctrl.expectOne('/api/v1/auth/refresh');
     expect(req.request.body).toEqual({ refresh_token: 'r1' });
     req.flush(TOKENS);
-    ctrl.expectOne('/api/v1/auth/me').flush(ME);
+    flushMe(ME);
     expect(ok).toBeTrue();
     expect(auth.isAuthenticated()).toBeTrue();
   });
@@ -213,6 +253,15 @@ describe('AuthStore, guards and context', () => {
       const harness = await RouterTestingHarness.create();
       await harness.navigateByUrl('/secret');
       expect(TestBed.inject(Router).url).toBe('/home?denied=acct.journal.post_manual');
+    });
+
+    it('keeps the owner out of a screen whose module is switched off', async () => {
+      signIn({ ...ME, permissions: ['*'] }, TOKENS, { ...ME, permissions: ['*'], company_id: 'c1', denied_permissions: ['sales.quick_sale.create'] });
+      const harness = await RouterTestingHarness.create();
+      await harness.navigateByUrl('/sell');
+      expect(TestBed.inject(Router).url).toBe('/home?denied=sales.quick_sale.create');
+      await harness.navigateByUrl('/secret');
+      expect(TestBed.inject(Router).url).toBe('/secret');
     });
 
     it('returns a UrlTree from the permission guard when denied', () => {
@@ -306,6 +355,7 @@ describe('AuthStore, guards and context', () => {
       ctx.setBranch('b2');
       expect(ctx.branchId()).toBe('b2');
       ctx.setCompany('c2');
+      ctrl.expectOne('/api/v1/auth/me').flush({ ...ME, company_id: 'c2' });
       expect(ctx.companyId()).toBe('c2');
       expect(ctx.currency()).toBe('USD');
       expect(ctx.branchId()).toBeNull();
@@ -343,10 +393,22 @@ describe('AuthStore, guards and context', () => {
       expect(TestBed.inject(ContextStore).companyId()).toBe('c1');
     });
 
+    it('loads the permissions again when the company changes', () => {
+      signIn({ ...ME, permissions: ['*'] });
+      const ctx = TestBed.inject(ContextStore);
+      expect(auth.can('pos.sale.create')).toBeTrue();
+      ctx.setCompany('c2');
+      ctrl.expectOne('/api/v1/auth/me').flush({ ...ME, permissions: ['*'], company_id: 'c2', denied_permissions: ['pos.sale.create'] });
+      expect(auth.can('pos.sale.create')).toBeFalse();
+      ctx.setCompany('c2'); // the same company again: nothing to load
+      ctrl.expectNone('/api/v1/auth/me');
+    });
+
     it('saves the current company and branch', () => {
       signIn();
       const ctx = TestBed.inject(ContextStore);
       ctx.setCompany('c2');
+      ctrl.expectOne('/api/v1/auth/me').flush({ ...ME, company_id: 'c2' });
       loadBranches(ctx, { items: [{ id: 'b9', company_id: 'c2', code: 'HQ', name: 'HQ', is_active: true, version: 1 }] });
       TestBed.tick();
       expect(localStorage.getItem('erp.company')).toBe('c2');

@@ -62,8 +62,12 @@ export class ContextStore {
 
   setCompany(id: string): void {
     if (this.companies().some((c) => c.id === id)) {
+      const changed = id !== this.companyId();
       this.chosenCompany.set(id);
       this.chosenBranch.set(null);
+      // Permissions belong to a company (its roles, and the modules the platform switched on for
+      // it): load them again for the new one. The interceptor already sends the new X-Company-Id.
+      if (changed) this.auth.loadMe().subscribe({ error: () => undefined });
     }
   }
 

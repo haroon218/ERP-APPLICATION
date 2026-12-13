@@ -56,6 +56,8 @@ export const NAV: NavGroup[] = [
     items: [
       { label: 'Items', route: '/items', icon: '📦', permission: 'inventory.item.view', keywords: 'products' },
       { label: 'Stock on Hand', route: '/inventory/stock', icon: '📊', permission: 'reports.inventory.view', keywords: 'balance valuation' },
+      // Stock moves between warehouses with or without the WMS module, so it is not under Warehouse.
+      { label: 'Transfers', route: '/warehouse/transfers', icon: '🔁', permission: 'inventory.transfer.view', keywords: 'move warehouse' },
     ],
   },
   {
@@ -66,7 +68,6 @@ export const NAV: NavGroup[] = [
       { label: 'Putaway', route: '/warehouse/putaway', icon: '📥', permission: 'wms.task.create', keywords: 'bin store' },
       { label: 'Shipping', route: '/warehouse/shipping', icon: '📤', permission: 'wms.shipment.view', keywords: 'pick pack ship wave' },
       { label: 'Stock Counts', route: '/warehouse/counts', icon: '🔢', permission: 'wms.count.view', keywords: 'cycle count stock take' },
-      { label: 'Transfers', route: '/warehouse/transfers', icon: '🔁', permission: 'inventory.transfer.view', keywords: 'move warehouse' },
       { label: 'Handheld Scanner', route: '/m', icon: '📱', permission: 'wms.task.view', keywords: 'mobile scanner barcode handheld pick putaway lookup' },
     ],
   },

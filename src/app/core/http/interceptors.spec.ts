@@ -56,6 +56,10 @@ describe('HTTP interceptors', () => {
     auth.login({ tenant: 'demo', email: 'owner@example.test', password: 'x' }).subscribe();
     ctrl.expectOne('/api/v1/auth/login').flush({ access_token: token, refresh_token: 'r-' + token, token_type: 'Bearer', expires_in: 900 });
     ctrl.expectOne('/api/v1/auth/me').flush(ME);
+    // Once the companies are known, /auth/me is asked again for the active company.
+    const forCompany = ctrl.expectOne('/api/v1/auth/me');
+    expect(forCompany.request.headers.get('X-Company-Id')).toBe('c1');
+    forCompany.flush({ ...ME, company_id: 'c1' });
   }
 
   it('sends no Authorization header before sign-in', () => {
@@ -118,6 +122,10 @@ describe('HTTP interceptors', () => {
     const me = ctrl.expectOne('/api/v1/auth/me');
     expect(me.request.headers.has('X-Company-Id')).toBeFalse();
     me.flush(ME);
+    // The answer names the companies: the second call carries the active one.
+    const again = ctrl.expectOne('/api/v1/auth/me');
+    expect(again.request.headers.get('X-Company-Id')).toBe('c1');
+    again.flush({ ...ME, company_id: 'c1' });
   });
 
   it('converts the { items, next_cursor } list envelope', () => {
