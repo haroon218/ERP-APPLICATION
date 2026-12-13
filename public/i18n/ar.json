@@ -102,7 +102,9 @@
       "writeOff": "شطب المخزون",
       "unpack": "فك المجموعة",
       "onApproval": "بضاعة تحت التجربة",
-      "lendCash": "إقراض نقدي"
+      "lendCash": "إقراض نقدي",
+      "invoices": "الفواتير",
+      "returns": "المرتجعات"
     }
   },
   "supervisor": {

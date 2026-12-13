@@ -25,6 +25,8 @@ export const NAV: NavGroup[] = [
     items: [
       { label: 'Point of Sale', route: '/pos', permission: ['pos.sale.create', 'pos.shift.open'], keywords: 'register till cashier shift barcode' },
       { label: 'Quick Sale', route: '/sales/quick', permission: 'sales.quick_sale.post', keywords: 'invoice sell bill' },
+      { label: 'Invoices', route: '/sales/invoices', permission: 'sales.invoice.view', keywords: 'sales bills receipts history cancel' },
+      { label: 'Returns', route: '/sales/returns', permission: ['sales.return.view', 'sales.return.post'], keywords: 'return refund credit note sale back' },
       { label: 'On Approval', route: '/sales/approval', permission: ['sales.approval_note.view', 'sales.approval_note.post'], keywords: 'approval trial take home decide return keep' },
       { label: 'Receive Payment', route: '/credit/receive', permission: 'acct.receipt.post', keywords: 'khata collect' },
       { label: 'Lend Cash', route: '/credit/lend', permission: 'sales.loan.post', keywords: 'loan advance borrow qarz installment' },

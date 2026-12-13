@@ -102,7 +102,9 @@
       "writeOff": "نقصان درج کریں",
       "unpack": "کٹ کھولیں",
       "onApproval": "منظوری پر مال",
-      "lendCash": "نقد قرض دیں"
+      "lendCash": "نقد قرض دیں",
+      "invoices": "انوائسز",
+      "returns": "واپسی"
     }
   },
   "supervisor": {

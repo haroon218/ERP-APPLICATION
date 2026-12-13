@@ -102,7 +102,9 @@
       "writeOff": "Write Off",
       "unpack": "Unpack",
       "onApproval": "On Approval",
-      "lendCash": "Lend Cash"
+      "lendCash": "Lend Cash",
+      "invoices": "Invoices",
+      "returns": "Returns"
     }
   },
   "supervisor": {

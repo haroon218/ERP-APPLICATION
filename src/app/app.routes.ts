@@ -75,6 +75,30 @@ export const routes: Routes = [
         loadComponent: () => import('./features/sales/quick-sale.page').then((m) => m.QuickSalePage),
       },
       {
+        path: 'sales/invoices',
+        title: 'Sales invoices',
+        canActivate: [permissionGuard('sales.invoice.view')],
+        loadComponent: () => import('./features/sales/invoice-list.page').then((m) => m.InvoiceListPage),
+      },
+      {
+        path: 'sales/invoices/:id',
+        title: 'Sales invoice',
+        canActivate: [permissionGuard('sales.invoice.view')],
+        loadComponent: () => import('./features/sales/invoice-detail.page').then((m) => m.InvoiceDetailPage),
+      },
+      {
+        path: 'sales/returns',
+        title: 'Sales returns',
+        canActivate: [permissionGuard('sales.return.view')],
+        loadComponent: () => import('./features/sales/return-list.page').then((m) => m.ReturnListPage),
+      },
+      {
+        path: 'sales/returns/new',
+        title: 'Return goods',
+        canActivate: [permissionGuard('sales.return.post')],
+        loadComponent: () => import('./features/sales/return.page').then((m) => m.ReturnPage),
+      },
+      {
         path: 'sales/approval',
         title: 'On Approval',
         canActivate: [permissionGuard('sales.approval_note.view', 'sales.approval_note.post')],
