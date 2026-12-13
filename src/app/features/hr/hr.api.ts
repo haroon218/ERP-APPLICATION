@@ -111,14 +111,21 @@ export interface EmployeeForm {
   payType: string;
   weeklyOff: number[];
   deviceUserId: string;
+  /** Org and pay fields the form edits; left undefined, the loaded value is kept. */
+  departmentId?: string | null;
+  designationId?: string | null;
+  gradeId?: string | null;
+  payGroupId?: string | null;
+  shiftId?: string | null;
 }
 
 /**
- * POST/PUT /employees body. On update the ids the form does not edit (department, grade, manager,
- * pay group, shift, login, bank) are sent back as loaded so they are kept.
+ * POST/PUT /employees body. On update the ids the form does not edit (manager, login, bank, and any
+ * org field left undefined) are sent back as loaded so they are kept.
  */
 export function employeeBody(f: EmployeeForm, before: Employee | null): EmployeeRequest {
   const t = (s: string): string | undefined => s.trim() || undefined;
+  const pick = (v: string | null | undefined, kept: string | undefined): string | undefined => idOrNone(v === undefined ? kept : v);
   return {
     employee_no: t(f.employeeNo),
     name: f.name.trim(),
@@ -131,12 +138,12 @@ export function employeeBody(f: EmployeeForm, before: Employee | null): Employee
     pay_type: f.payType,
     weekly_off: [...f.weeklyOff].sort((a, b) => a - b),
     device_user_id: t(f.deviceUserId),
-    department_id: idOrNone(before?.department_id),
-    designation_id: idOrNone(before?.designation_id),
-    grade_id: idOrNone(before?.grade_id),
+    department_id: pick(f.departmentId, before?.department_id),
+    designation_id: pick(f.designationId, before?.designation_id),
+    grade_id: pick(f.gradeId, before?.grade_id),
     manager_id: idOrNone(before?.manager_id),
-    pay_group_id: idOrNone(before?.pay_group_id),
-    default_shift_id: idOrNone(before?.default_shift_id),
+    pay_group_id: pick(f.payGroupId, before?.pay_group_id),
+    default_shift_id: pick(f.shiftId, before?.default_shift_id),
     user_id: idOrNone(before?.user_id),
     bank: before?.bank ?? undefined,
     version: before?.version,
@@ -238,6 +245,7 @@ export interface LeaveType {
   name: string;
   is_paid: boolean;
   is_active: boolean;
+  policy?: LeavePolicy | null;
   version: number;
 }
 
@@ -372,6 +380,7 @@ export interface Holiday {
   branch_id?: string | null;
   holiday_date: string;
   name: string;
+  pay_multiplier?: string;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -408,5 +417,148 @@ export class RosterApi {
 
   holidays(from: string, to: string): Observable<Holiday[]> {
     return this.api.list<Holiday>('/hr/holidays', { from, to, limit: 500 }, { silent: true }).pipe(map((p) => p.data));
+  }
+}
+
+// ---- Setup: departments, designations, grades, shifts, leave types, holidays; punch review and import ----
+
+export type OrgKind = 'departments' | 'designations' | 'grades';
+
+/** GET /hr/{departments,designations,grades} row. */
+export interface OrgUnit {
+  id: string;
+  code: string;
+  name: string;
+  parent_id?: string | null;
+}
+
+/** POST /hr/shifts body (ShiftInput). Times are "HH:MM"; an end before the start is a night shift. */
+export interface ShiftBody {
+  code: string;
+  name: string;
+  start_time: string;
+  end_time: string;
+  grace_minutes: number;
+  break_minutes: number;
+  half_day_minutes?: number;
+  ot_rules: { allowed: boolean; rate_normal?: string };
+}
+
+export const ACCRUALS = [
+  { value: 'yearly_upfront', label: 'All days on 1 January' },
+  { value: 'monthly', label: 'A twelfth each month' },
+  { value: 'per_days_worked', label: 'One day per days worked' },
+  { value: 'none', label: 'No balance kept' },
+];
+
+export interface LeavePolicy {
+  accrual: string;
+  days_per_year: string;
+  per_days_worked?: number;
+  carry_forward_max: string;
+  encashable: boolean;
+  max_consecutive?: number;
+}
+
+/** POST /hr/leave/types body. */
+export interface LeaveTypeBody {
+  code: string;
+  name: string;
+  is_paid: boolean;
+  policy: LeavePolicy;
+}
+
+/** GET /hr/attendance/punches/pending row. */
+export interface PendingPunch {
+  id: string;
+  employee_id: string;
+  employee_no: string;
+  employee_name: string;
+  punched_at: string;
+  direction: string;
+  source: string;
+  flags: string[] | null;
+  reason: string;
+  created_at: string;
+}
+
+export interface BiometricRow {
+  device_user_id: string;
+  punched_at: string;
+  direction?: string;
+}
+
+export interface ImportResult {
+  imported: number;
+  duplicates: number;
+  unknown_users: string[] | null;
+}
+
+/**
+ * A machine export (CSV, tab or semicolon separated): device user id, date and time, and optionally
+ * in/out (or 0/1 as ZKTeco writes it). A header line is skipped; other lines that cannot be read are
+ * returned by number.
+ */
+export function parsePunchCsv(text: string): { rows: BiometricRow[]; bad: number[] } {
+  const rows: BiometricRow[] = [];
+  const bad: number[] = [];
+  text.split(/\r?\n/).forEach((line, i) => {
+    if (!line.trim()) return;
+    const [user = '', at = '', dir = ''] = line.split(/[,;\t]/).map((c) => c.trim().replace(/^"|"$/g, ''));
+    const when = localToRfc3339(at.replace(' ', 'T'));
+    if (!user || !when) {
+      if (i > 0 || /\d{4}-\d{2}-\d{2}/.test(at)) bad.push(i + 1);
+      return;
+    }
+    const d = dir.toLowerCase();
+    const direction = d === 'in' || d === '0' || d === 'check in' ? 'in' : d === 'out' || d === '1' || d === 'check out' ? 'out' : undefined;
+    rows.push({ device_user_id: user, punched_at: when, direction });
+  });
+  return { rows, bad };
+}
+
+@Injectable({ providedIn: 'root' })
+export class HrSetupApi {
+  private readonly api = inject(ApiClient);
+
+  orgUnits(kind: OrgKind): Observable<OrgUnit[]> {
+    return this.api.list<OrgUnit>(`/hr/${kind}`, { limit: 500 }, { silent: true }).pipe(map((p) => p.data));
+  }
+
+  addOrgUnit(kind: OrgKind, body: { code: string; name: string; parent_id?: string }): Observable<{ id: string }> {
+    return this.api.post<{ id: string }>(`/hr/${kind}`, clean(body), { silent: true });
+  }
+
+  addShift(body: ShiftBody): Observable<{ id: string }> {
+    return this.api.post<{ id: string }>('/hr/shifts', clean(body), { silent: true });
+  }
+
+  addLeaveType(body: LeaveTypeBody): Observable<{ id: string }> {
+    return this.api.post<{ id: string }>('/hr/leave/types', body, { silent: true });
+  }
+
+  addHoliday(date: string, name: string, payMultiplier: string): Observable<{ id: string }> {
+    return this.api.post<{ id: string }>('/hr/holidays', clean({ holiday_date: rfc3339(date), name, pay_multiplier: payMultiplier || undefined }), { silent: true });
+  }
+
+  /** month is YYYY-MM. */
+  accrueLeave(month: string): Observable<{ balances: number }> {
+    return this.api.post<{ balances: number }>('/hr/leave/accrue', { month: rfc3339(`${month}-01`) }, { silent: true });
+  }
+
+  leaveYearEnd(year: number): Observable<void> {
+    return this.api.post<void>('/hr/leave/year-end', { year }, { silent: true });
+  }
+
+  pendingPunches(cursor: string | null): Observable<Page<PendingPunch>> {
+    return this.api.list<PendingPunch>('/hr/attendance/punches/pending', { cursor, limit: 100 }, { silent: true });
+  }
+
+  reviewPunch(id: string, approve: boolean, comment: string): Observable<void> {
+    return this.api.post<void>(`/hr/attendance/punches/${id}/review`, { approve, comment }, { silent: true });
+  }
+
+  importPunches(deviceId: string, rows: BiometricRow[]): Observable<ImportResult> {
+    return this.api.post<ImportResult>('/hr/attendance/import', { device_id: deviceId, rows }, { silent: true });
   }
 }

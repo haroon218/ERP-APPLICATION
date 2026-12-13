@@ -118,7 +118,13 @@
       "financialStatements": "Financial Statements",
       "chartOfAccounts": "Chart of Accounts",
       "periodsAndYearEnd": "Periods and Year End",
-      "tax": "Tax"
+      "tax": "Tax",
+      "punchReview": "Punch Review",
+      "hrSetup": "HR Setup",
+      "salaries": "Salaries",
+      "loansAndAdvances": "Loans and Advances",
+      "monthlyInputs": "Monthly Inputs",
+      "payrollSetup": "Payroll Setup"
     }
   },
   "supervisor": {

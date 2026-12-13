@@ -100,11 +100,19 @@ export const NAV: NavGroup[] = [
       { label: 'Attendance', route: '/people/attendance', permission: 'hr.attendance.view', keywords: 'punch late overtime' },
       { label: 'Leave', route: '/people/leave', permission: 'hr.leave_request.view', keywords: 'holiday vacation' },
       { label: 'Roster', route: '/people/roster', permission: ['hr.roster.view', 'hr.roster.edit'], keywords: 'shift schedule rota week plan' },
+      { label: 'Punch Review', route: '/people/attendance/review', permission: ['hr.attendance.approve', 'hr.attendance.create'], keywords: 'biometric fingerprint import device approve' },
+      { label: 'HR Setup', route: '/people/setup', permission: ['hr.department.view', 'hr.shift.view'], keywords: 'department designation grade shift leave type holiday' },
     ],
   },
   {
     label: 'Payroll',
-    items: [{ label: 'Payroll Runs', route: '/payroll/runs', permission: 'payroll.run.view', keywords: 'salary payslip' }],
+    items: [
+      { label: 'Payroll Runs', route: '/payroll/runs', permission: 'payroll.run.view', keywords: 'salary payslip final settlement' },
+      { label: 'Salaries', route: '/payroll/salaries', permission: ['payroll.salary.view', 'payroll.salary.create', 'payroll.salary.approve'], keywords: 'increment revision pay raise' },
+      { label: 'Loans and Advances', route: '/payroll/loans', permission: 'payroll.loan.view', keywords: 'staff loan advance installment' },
+      { label: 'Monthly Inputs', route: '/payroll/inputs', permission: 'payroll.run.edit', keywords: 'bonus deduction piece rate encash leave' },
+      { label: 'Payroll Setup', route: '/payroll/setup', permission: ['payroll.component.view', 'payroll.structure.view'], keywords: 'component structure pay group income tax slab eobi' },
+    ],
   },
   {
     label: 'Reports',

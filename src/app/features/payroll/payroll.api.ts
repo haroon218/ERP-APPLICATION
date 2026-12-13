@@ -42,6 +42,7 @@ export interface PayGroup {
   country: string;
   tax_year_start_month: number;
   net_rounding: string;
+  pay_without_attendance?: boolean;
   version: number;
 }
 

@@ -69,7 +69,7 @@ export interface GridSort {
             @for (c of columns(); track c.field) {
               <td [class.num]="isNum(c)">
                 @if (c.type === 'badge') {
-                  <erp-badge [tone]="c.tone ? c.tone(row) : 'neutral'">{{ cell(row, c) }}</erp-badge>
+                  @if (cell(row, c)) {<erp-badge [tone]="c.tone ? c.tone(row) : 'neutral'">{{ cell(row, c) }}</erp-badge>}
                 } @else {
                   {{ cell(row, c) }}
                 }

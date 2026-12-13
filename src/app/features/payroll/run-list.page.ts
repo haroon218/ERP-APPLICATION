@@ -3,7 +3,10 @@ import { Router } from '@angular/router';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
 import { ToastService } from '../../core/notify/toast.service';
-import { ButtonComponent, CardComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent, SelectComponent } from '../../shared/ui';
+import { toProblem } from '../../core/errors/problem';
+import { AutocompleteComponent, ButtonComponent, CardComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent, SelectComponent } from '../../shared/ui';
+import { Employee, HrApi } from '../hr/hr.api';
+import { PaySetupApi } from './setup.api';
 import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
 import { dateOnly, monthRange } from '../../shared/util/dates';
 import { listState, loadState, today } from '../../shared/util/load';
@@ -29,7 +32,7 @@ export function payGroupOptions(groups: Pick<PayGroup, 'id' | 'code' | 'name' | 
 @Component({
   selector: 'erp-run-list-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonComponent, CardComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent, SelectComponent, DataGridComponent],
+  imports: [AutocompleteComponent, ButtonComponent, CardComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent, SelectComponent, DataGridComponent],
   template: `
     <erp-page-header title="Payroll runs" subtitle="Work out, approve, post and pay salaries" />
     <div class="doc-stack">
@@ -53,6 +56,14 @@ export function payGroupOptions(groups: Pick<PayGroup, 'id' | 'code' | 'name' | 
             </erp-form-field>
           </div>
           <button erp-button variant="primary" type="button" [loading]="submit.saving()" (click)="create()">Open run</button>
+        </erp-card>
+        <erp-card title="Final settlement">
+          <p class="muted">For someone leaving: salary to the last day, unused leave paid out, loans recovered. Record the exit on the employee first.</p>
+          <div class="doc-head">
+            <erp-form-field label="Employee"><erp-autocomplete [search]="hr.searchEmployees" [display]="empLabel" [(selected)]="leaver" ariaLabel="Leaving employee" /></erp-form-field>
+            <erp-form-field label="Last working day"><erp-input type="date" [(value)]="lastDay" ariaLabel="Last working day" /></erp-form-field>
+          </div>
+          <button erp-button type="button" [disabled]="!leaver() || !lastDay()" [loading]="settling()" (click)="settle()">Open final settlement</button>
         </erp-card>
       }
       <erp-card [flush]="true">
@@ -78,6 +89,29 @@ export class RunListPage {
   private readonly toast = inject(ToastService);
   private readonly ctx = inject(ContextStore);
   protected readonly canCreate = inject(AuthStore).can('payroll.run.create');
+  protected readonly hr = inject(HrApi);
+  private readonly setup = inject(PaySetupApi);
+  protected readonly empLabel = (e: Employee) => `${e.name} (${e.employee_no})`;
+  protected readonly leaver = signal<Employee | null>(null);
+  protected readonly lastDay = signal(today());
+  protected readonly settling = signal(false);
+
+  protected settle(): void {
+    const e = this.leaver();
+    if (!e) return;
+    this.settling.set(true);
+    this.setup.finalSettlement(e.id, this.lastDay()).subscribe({
+      next: (r) => {
+        this.settling.set(false);
+        this.toast.success(`Final settlement ${r.doc_no} opened`, `Compute it to see what ${e.name} is owed.`);
+        void this.router.navigate(['/payroll/runs', r.id]);
+      },
+      error: (err: unknown) => {
+        this.settling.set(false);
+        this.toast.problem(toProblem(err));
+      },
+    });
+  }
 
   protected readonly list = listState<Run>((cursor) => this.api.runs(cursor));
   protected readonly groups = loadState<PayGroup[]>();

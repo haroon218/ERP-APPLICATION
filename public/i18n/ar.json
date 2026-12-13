@@ -118,7 +118,13 @@
       "financialStatements": "القوائم المالية",
       "chartOfAccounts": "دليل الحسابات",
       "periodsAndYearEnd": "الفترات وإقفال السنة",
-      "tax": "الضريبة"
+      "tax": "الضريبة",
+      "punchReview": "مراجعة البصمات",
+      "hrSetup": "إعداد الموارد البشرية",
+      "salaries": "الرواتب",
+      "loansAndAdvances": "القروض والسلف",
+      "monthlyInputs": "المدخلات الشهرية",
+      "payrollSetup": "إعداد الرواتب"
     }
   },
   "supervisor": {

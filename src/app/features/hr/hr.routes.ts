@@ -30,6 +30,18 @@ export const HR_ROUTES: Routes = [
     loadComponent: () => import('./attendance.page').then((m) => m.AttendancePage),
   },
   {
+    path: 'attendance/review',
+    title: 'Punch review',
+    canActivate: [permissionGuard('hr.attendance.approve', 'hr.attendance.create')],
+    loadComponent: () => import('./punches.page').then((m) => m.PunchesPage),
+  },
+  {
+    path: 'setup',
+    title: 'HR setup',
+    canActivate: [permissionGuard('hr.department.view', 'hr.shift.view', 'hr.leave_type.create')],
+    loadComponent: () => import('./hr-setup.page').then((m) => m.HrSetupPage),
+  },
+  {
     path: 'leave',
     title: 'Leave',
     canActivate: [permissionGuard('hr.leave_request.view', 'hr.leave_request.approve')],

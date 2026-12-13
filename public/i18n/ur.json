@@ -118,7 +118,13 @@
       "financialStatements": "مالی گوشوارے",
       "chartOfAccounts": "کھاتوں کا چارٹ",
       "periodsAndYearEnd": "مدتیں اور سال کا اختتام",
-      "tax": "ٹیکس"
+      "tax": "ٹیکس",
+      "punchReview": "حاضری کی جانچ",
+      "hrSetup": "ایچ آر سیٹ اپ",
+      "salaries": "تنخواہیں",
+      "loansAndAdvances": "قرضے اور ایڈوانس",
+      "monthlyInputs": "ماہانہ اندراجات",
+      "payrollSetup": "پے رول سیٹ اپ"
     }
   },
   "supervisor": {

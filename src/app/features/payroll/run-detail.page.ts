@@ -24,6 +24,8 @@ import { listState, loadState, today } from '../../shared/util/load';
 import { statusLabel } from '../../shared/util/status';
 import { saveText } from '../../shared/util/download';
 import { Payslip, PayrollApi, RUN_STEPS, Run, RunAction, runActions } from './payroll.api';
+import { PaySetupApi, RunSummary } from './setup.api';
+import { MoneyPipe } from '../../shared/pipes/format.pipes';
 
 const ACTIONS: Record<RunAction, { label: string; perm: string; text: string }> = {
   compute: { label: 'Work out pay', perm: 'payroll.run.compute', text: 'Payslips are worked out from salaries, attendance, leave and loans. Attendance days of the period are locked.' },
@@ -39,6 +41,7 @@ const ACTIONS: Record<RunAction, { label: string; perm: string; text: string }> 
   selector: 'erp-run-detail-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    MoneyPipe,
     RouterLink,
     ButtonComponent,
     CardComponent,
@@ -82,6 +85,32 @@ const ACTIONS: Record<RunAction, { label: string; perm: string; text: string }> 
           <erp-status-stepper [steps]="steps" [current]="r.status" />
           <erp-facts [facts]="facts()" />
         </erp-card>
+        @if (summary(); as sm) {
+          @if (sm.components?.length) {
+            <div class="sum">
+              <erp-card title="By department" [flush]="true">
+                <table class="erp-table" aria-label="Totals by department">
+                  <thead><tr><th>Department</th><th class="num">Staff</th><th class="num">Gross</th><th class="num">Deductions</th><th class="num">Net</th></tr></thead>
+                  <tbody>
+                    @for (d of sm.departments ?? []; track $index) {
+                      <tr><td>{{ d.name || 'No department' }}</td><td class="num">{{ d.headcount }}</td><td class="num">{{ d.gross | money }}</td><td class="num">{{ d.deductions | money }}</td><td class="num">{{ d.net | money }}</td></tr>
+                    }
+                  </tbody>
+                </table>
+              </erp-card>
+              <erp-card title="By component" [flush]="true">
+                <table class="erp-table" aria-label="Totals by component">
+                  <thead><tr><th>Component</th><th class="num">Staff</th><th class="num">Amount</th></tr></thead>
+                  <tbody>
+                    @for (c of sm.components ?? []; track c.code) {
+                      <tr><td>{{ c.name }} <span class="muted">{{ c.code }}</span></td><td class="num">{{ c.employees }}</td><td class="num">{{ c.amount | money }}</td></tr>
+                    }
+                  </tbody>
+                </table>
+              </erp-card>
+            </div>
+          }
+        }
         <erp-card title="Payslips" [flush]="true">
           <erp-data-grid
             [columns]="columns"
@@ -117,6 +146,13 @@ const ACTIONS: Record<RunAction, { label: string; perm: string; text: string }> 
       </div>
     </erp-dialog>
   `,
+  styles: `
+    .sum {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      gap: var(--sp-4);
+    }
+  `,
 })
 export class RunDetailPage {
   private readonly api = inject(PayrollApi);
@@ -135,6 +171,8 @@ export class RunDetailPage {
     { value: 'cash', label: 'Cash' },
   ];
 
+  private readonly setup = inject(PaySetupApi);
+  protected readonly summary = signal<RunSummary | null>(null);
   protected readonly state = loadState<Run>();
   protected readonly slips = listState<Payslip>((cursor) => this.api.payslips(this.id(), cursor));
   protected readonly busy = signal<RunAction | null>(null);
@@ -181,6 +219,8 @@ export class RunDetailPage {
 
   protected load(): void {
     this.state.run(this.api.run(this.id()));
+    this.summary.set(null);
+    this.setup.summary(this.id()).subscribe({ next: (s) => this.summary.set(s), error: () => undefined });
     if (this.canSlips) this.slips.reload();
   }
 
@@ -194,7 +234,8 @@ export class RunDetailPage {
 
   protected ask(a: RunAction): void {
     this.confirm.set(a);
-    this.date.set(today());
+    const end = dateOnly(this.state.data()?.period_end);
+    this.date.set(a === 'pay' && end > today() ? end : today());
     this.confirmOpen.set(true);
   }
 

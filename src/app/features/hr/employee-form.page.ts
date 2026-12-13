@@ -1,4 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal } from '@angular/core';
+import { Observable, forkJoin, of } from 'rxjs';
+import { catchError } from 'rxjs/operators';
 import { Router, RouterLink } from '@angular/router';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
@@ -22,7 +24,10 @@ import { dateOnly } from '../../shared/util/dates';
 import { loadState, today } from '../../shared/util/load';
 import { statusLabel } from '../../shared/util/status';
 import { submitState } from '../../shared/util/submit';
-import { CONTRACT_TYPES, Employee, EmployeeForm, HrApi, PAY_TYPES, WEEK_DAYS, employeeBody, idOrNone } from './hr.api';
+import { PayrollApi } from '../payroll/payroll.api';
+import { CONTRACT_TYPES, Employee, EmployeeForm, HrApi, HrSetupApi, PAY_TYPES, RosterApi, WEEK_DAYS, employeeBody, idOrNone } from './hr.api';
+
+type Opt = { value: string; label: string };
 
 const blankForm = (branchId: string | null): EmployeeForm => ({
   employeeNo: '',
@@ -36,6 +41,11 @@ const blankForm = (branchId: string | null): EmployeeForm => ({
   payType: 'monthly',
   weeklyOff: [0],
   deviceUserId: '',
+  departmentId: null,
+  designationId: null,
+  gradeId: null,
+  payGroupId: null,
+  shiftId: null,
 });
 
 /** Client-side checks of the employee form. */
@@ -125,6 +135,21 @@ export function validateEmployee(f: EmployeeForm): Record<string, string> {
             <erp-form-field label="Attendance device user" hint="The id on the fingerprint machine.">
               <erp-input [value]="f().deviceUserId" (valueChange)="set('deviceUserId', $event)" ariaLabel="Device user id" />
             </erp-form-field>
+            <erp-form-field label="Department">
+              <erp-select [options]="opts().departments" [value]="f().departmentId ?? null" (valueChange)="set('departmentId', $event)" [clearable]="true" placeholder="None" ariaLabel="Department" />
+            </erp-form-field>
+            <erp-form-field label="Designation">
+              <erp-select [options]="opts().designations" [value]="f().designationId ?? null" (valueChange)="set('designationId', $event)" [clearable]="true" placeholder="None" ariaLabel="Designation" />
+            </erp-form-field>
+            <erp-form-field label="Grade">
+              <erp-select [options]="opts().grades" [value]="f().gradeId ?? null" (valueChange)="set('gradeId', $event)" [clearable]="true" placeholder="None" ariaLabel="Grade" />
+            </erp-form-field>
+            <erp-form-field label="Pay group" hint="Payroll runs pay everyone in a group together.">
+              <erp-select [options]="opts().payGroups" [value]="f().payGroupId ?? null" (valueChange)="set('payGroupId', $event)" [clearable]="true" placeholder="Not on payroll" ariaLabel="Pay group" />
+            </erp-form-field>
+            <erp-form-field label="Usual shift">
+              <erp-select [options]="opts().shifts" [value]="f().shiftId ?? null" (valueChange)="set('shiftId', $event)" [clearable]="true" placeholder="None" ariaLabel="Shift" />
+            </erp-form-field>
             <erp-form-field label="Weekly off" [error]="errors()['weekly_off']">
               <div class="days">
                 @for (d of weekDays; track $index) {
@@ -134,7 +159,7 @@ export function validateEmployee(f: EmployeeForm): Record<string, string> {
             </erp-form-field>
           </div>
           @if (id()) {
-            <p class="muted small">Department, grade, manager, pay group, shift and bank details are kept as they are.</p>
+            <p class="muted small">Manager and bank details are kept as they are.</p>
           }
         </erp-card>
       </div>
@@ -194,6 +219,7 @@ export class EmployeeFormPage {
   protected readonly day = dateOnly;
   protected readonly branches = computed(() => this.ctx.branches().map((b) => ({ value: b.id, label: b.name })));
 
+  protected readonly opts = signal<{ departments: Opt[]; designations: Opt[]; grades: Opt[]; payGroups: Opt[]; shifts: Opt[] }>({ departments: [], designations: [], grades: [], payGroups: [], shifts: [] });
   protected readonly state = loadState<Employee>();
   protected readonly before = signal<Employee | null>(null);
   protected readonly f = signal<EmployeeForm>(blankForm(null));
@@ -208,6 +234,19 @@ export class EmployeeFormPage {
   protected readonly deleting = signal(false);
 
   constructor() {
+    const setup = inject(HrSetupApi);
+    const soft = (src: Observable<{ id: string; code: string; name: string }[]>) =>
+      src.pipe(catchError(() => of([] as { id: string; code: string; name: string }[])));
+    const toOpts = (rows: { id: string; code: string; name: string }[]): Opt[] => rows.map((r) => ({ value: r.id, label: r.name || r.code }));
+    forkJoin({
+      departments: soft(setup.orgUnits('departments')),
+      designations: soft(setup.orgUnits('designations')),
+      grades: soft(setup.orgUnits('grades')),
+      payGroups: soft(inject(PayrollApi).payGroups()),
+      shifts: soft(inject(RosterApi).shifts()),
+    }).subscribe((o) =>
+      this.opts.set({ departments: toOpts(o.departments), designations: toOpts(o.designations), grades: toOpts(o.grades), payGroups: toOpts(o.payGroups), shifts: toOpts(o.shifts) }),
+    );
     inject(ShortcutService).registerFor(inject(DestroyRef), [{ combo: 'ctrl+s', description: 'Save the employee', handler: () => this.save() }]);
     effect(() => {
       const id = this.id();
@@ -236,6 +275,11 @@ export class EmployeeFormPage {
       payType: e.pay_type,
       weeklyOff: e.weekly_off ?? [],
       deviceUserId: e.device_user_id ?? '',
+      departmentId: idOrNone(e.department_id) ?? null,
+      designationId: idOrNone(e.designation_id) ?? null,
+      gradeId: idOrNone(e.grade_id) ?? null,
+      payGroupId: idOrNone(e.pay_group_id) ?? null,
+      shiftId: idOrNone(e.default_shift_id) ?? null,
     });
   }
 
