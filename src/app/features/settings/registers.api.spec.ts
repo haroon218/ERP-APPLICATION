@@ -26,6 +26,7 @@ describe('POS register bodies (pos/pos.go TerminalInput contract)', () => {
       printer: {},
       max_line_discount_pct: null,
       variance_threshold: '0',
+      service_charge_pct: '0',
     });
   });
 
@@ -52,5 +53,8 @@ describe('POS register bodies (pos/pos.go TerminalInput contract)', () => {
     expect(validateRegister({ ...ok, max_line_discount_pct: '100.5' })).toEqual({ max_line_discount_pct: 'percent' });
     expect(validateRegister({ ...ok, max_line_discount_pct: '100' })).toEqual({});
     expect(validateRegister({ ...ok, variance_threshold: 'abc' })).toEqual({ variance_threshold: 'amount' });
+    // Restaurant: the service charge on a table's bill is a 0–100 percent.
+    expect(validateRegister({ ...ok, service_charge_pct: '101' })).toEqual({ service_charge_pct: 'percent' });
+    expect(registerBody({ ...ok, service_charge_pct: '10' }, null).service_charge_pct).toBe('10');
   });
 });

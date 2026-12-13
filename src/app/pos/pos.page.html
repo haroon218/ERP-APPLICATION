@@ -112,6 +112,9 @@
                             · <span class="warn">{{ 'pos.nearExpiry' | transloco: { days: days } }}</span>
                           }
                         }
+                        @if (l.sent && tables().length) {
+                          · {{ 'pos.kitchen.sentQty' | transloco: { qty: l.sent } }}
+                        }
                         @if (l.weight) {
                           · {{ 'pos.weighed' | transloco: { kg: l.weight, price: money(l.kg_price || '0') } }}
                         }
@@ -138,6 +141,15 @@
       </section>
 
       <aside class="side">
+        @if (table(); as t) {
+          <div class="table-chip">
+            <strong>{{ 'pos.tables.table' | transloco: { code: t.code } }}</strong>
+            <label>
+              {{ 'pos.tables.guests' | transloco }}
+              <input class="pos-input" type="number" min="0" [value]="covers()" (input)="covers.set($any($event.target).value)" [attr.aria-label]="'pos.tables.guests' | transloco" />
+            </label>
+          </div>
+        }
         <button type="button" class="customer pos-btn" (click)="openIfSelling('customer')">
           <span>{{ customer()?.name || ('pos.walkIn' | transloco) }}</span>
           <kbd>F4</kbd>
@@ -160,6 +172,10 @@
           {{ 'pos.payButton' | transloco }} <kbd>F10</kbd>
         </button>
         <div class="keys">
+          @if (tables().length) {
+            <button type="button" class="pos-btn" (click)="openTables()">{{ 'pos.tables.button' | transloco }} <kbd>Alt+T</kbd></button>
+            <button type="button" class="pos-btn" [disabled]="!table() && !unsent()" (click)="sendToKitchen()">{{ 'pos.kitchen.button' | transloco }} <kbd>Alt+K</kbd></button>
+          }
           <button type="button" class="pos-btn" [disabled]="lines().length === 0" (click)="askHold()">{{ 'pos.hold.button' | transloco }} <kbd>F6</kbd></button>
           <button type="button" class="pos-btn" (click)="openHeld()">{{ 'pos.held.button' | transloco }} <kbd>F7</kbd></button>
           <button type="button" class="pos-btn" [disabled]="!selected() || !!selected()?.amount" (click)="openDiscount()">{{ 'pos.discount' | transloco }} <kbd>F8</kbd></button>
@@ -305,6 +321,20 @@
         </label>
         <erp-problem-note [problem]="problem()" />
         <button type="button" class="pos-btn primary" [disabled]="busy() || !holdLabel().trim()" (click)="hold()">{{ 'pos.hold.button' | transloco }}</button>
+      </div>
+    </pos-modal>
+  }
+  @case ('tables') {
+    <pos-modal [heading]="'pos.tables.title' | transloco" width="720px" (closed)="closeModal()">
+      <erp-problem-note [problem]="problem()" />
+      <div class="table-grid">
+        @for (t of tables(); track t.id) {
+          <button type="button" class="pos-btn table-tile" [class.busy]="!!t.held_cart_id" [disabled]="busy()" (click)="pickTable(t)">
+            <strong>{{ t.code }}</strong>
+            <span class="muted small">{{ t.area }} · {{ 'pos.tables.seats' | transloco: { n: t.seats } }}</span>
+            <span class="small">{{ t.held_cart_id ? ('pos.tables.open' | transloco: { time: (t.open_since | date: 'shortTime') }) : ('pos.tables.free' | transloco) }}</span>
+          </button>
+        }
       </div>
     </pos-modal>
   }

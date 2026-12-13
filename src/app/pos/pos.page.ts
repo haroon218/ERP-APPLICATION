@@ -9,6 +9,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
+import { DatePipe } from '@angular/common';
 import { Router } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { Observable, firstValueFrom, from, map, of, tap } from 'rxjs';
@@ -45,18 +46,21 @@ import {
   lineLot,
   uuidv7,
   weighable,
+  kitchenLines,
+  markSent,
+  withServiceCharge,
 } from './pos-cart';
 import { PosModalComponent } from './pos-modal';
 import { PosCashComponent, PosHeldComponent, PosReceiptsComponent, PosReturnComponent, PosSyncPanelComponent } from './pos-panels';
 import { PosPayComponent } from './pos-pay';
-import { Paper, PosPrinter, ReceiptLabels, offlineReceiptHtml, paperOf, savePaper } from './pos-printer';
+import { Paper, PosPrinter, ReceiptLabels, kotHtml, offlineReceiptHtml, paperOf, savePaper } from './pos-printer';
 import { HeldEntry, PosRegister } from './pos-register.service';
 import { PosCloseShiftComponent, PosShiftReportComponent } from './pos-shift';
 import { PosOpenShiftComponent, PosTerminalPickComponent } from './pos-setup';
 import { LocalReceipt, OutboxEntry, PosSync } from './pos-sync.service';
-import { CashKind, Denomination, POS_PERMS, PosApi, ReturnRequest, ShiftReport, Terminal } from './pos.api';
+import { CashKind, Denomination, LookupResult, POS_PERMS, PosApi, PosTable, ReturnRequest, ShiftReport, Terminal } from './pos.api';
 
-type Modal = 'pay' | 'held' | 'hold' | 'customer' | 'search' | 'discount' | 'qty' | 'receipts' | 'return' | 'cash' | 'report' | 'close' | 'sync';
+type Modal = 'tables' | 'pay' | 'held' | 'hold' | 'customer' | 'search' | 'discount' | 'qty' | 'receipts' | 'return' | 'cash' | 'report' | 'close' | 'sync';
 
 interface Message {
   tone: 'info' | 'success' | 'warning' | 'danger';
@@ -65,6 +69,8 @@ interface Message {
 }
 
 const AUTOPRINT_KEY = 'erp.pos.autoprint';
+/** The service item a table's service charge is billed as (made by Settings → Registers). */
+export const SERVICE_CHARGE_CODE = 'SERVICE-CHARGE';
 
 /**
  * The register (docs/10, docs/18 §8.6). Keyboard first, the cursor always back in the scan box.
@@ -81,6 +87,7 @@ const AUTOPRINT_KEY = 'erp.pos.autoprint';
   providers: [PosRegister, PosSync],
   imports: [
     TranslocoPipe,
+    DatePipe,
     AutocompleteComponent,
     DecimalInputComponent,
     ProblemNoteComponent,
@@ -153,6 +160,14 @@ export class PosPage {
   /** Batch chosen in the quantity dialog ('' = first to expire). */
   protected readonly lotValue = signal('');
   protected readonly nearExpiry = NEAR_EXPIRY_DAYS;
+  // Restaurant (ADR-0035): the company has dining tables, so the register works by table.
+  protected readonly tables = signal<PosTable[]>([]);
+  protected readonly table = signal<PosTable | null>(null);
+  protected readonly covers = signal('');
+  private kots = 0;
+  private serviceItem: LookupResult | null = null;
+  protected readonly unsent = computed(() => kitchenLines(this.lines()).length);
+
   protected expiresIn(l: CartLine): number | null {
     return daysToExpiry(l, new Date().toISOString().slice(0, 10));
   }
@@ -189,6 +204,9 @@ export class PosPage {
     effect(() => {
       if (!this.modal() && !this.supervisor.pending() && this.reg.shift()) queueMicrotask(() => this.focusScan());
     });
+    effect(() => {
+      if (this.reg.shift()?.id) void this.loadTables();
+    });
     const ignoreWhilePin = (fn: () => void) => () => {
       if (!this.supervisor.pending()) fn();
     };
@@ -202,6 +220,8 @@ export class PosPage {
       { combo: 'f9', description: 'Quantity', handler: ignoreWhilePin(() => this.openQty()) },
       { combo: 'f10', description: 'Pay', handler: ignoreWhilePin(() => this.openPay()) },
       { combo: 'f12', description: 'Exact cash and finish', handler: ignoreWhilePin(() => void this.exactCash()) },
+      { combo: 'alt+t', description: 'Tables', handler: ignoreWhilePin(() => void this.openTables()) },
+      { combo: 'alt+k', description: 'Send to kitchen', handler: ignoreWhilePin(() => void this.sendToKitchen()) },
       { combo: 'alt+r', description: 'Return', handler: ignoreWhilePin(() => this.openReturn()) },
       { combo: 'alt+v', description: 'Receipts and voids', handler: ignoreWhilePin(() => void this.openReceipts()) },
       { combo: 'alt+m', description: 'Cash in / out / drop', handler: ignoreWhilePin(() => this.openIfShift('cash')) },
@@ -470,6 +490,9 @@ export class PosPage {
   }
 
   private resetCart(): void {
+    this.table.set(null);
+    this.covers.set('');
+    this.kots = 0;
     this.lines.set([]);
     this.customer.set(null);
     this.selectedKey.set(null);
@@ -527,17 +550,101 @@ export class PosPage {
     });
   }
 
+  // ---------- restaurant ----------
+
+  private async loadTables(): Promise<void> {
+    try {
+      this.tables.set(await firstValueFrom(this.api.tables()));
+    } catch {
+      this.tables.set([]);
+    }
+  }
+
+  protected async openTables(): Promise<void> {
+    if (this.modal() || !this.reg.shift() || !this.tables().length) return;
+    this.modal.set('tables');
+    await this.loadTables();
+  }
+
+  /** A free table starts an order; a table with an open order brings it to this register. */
+  protected async pickTable(t: PosTable): Promise<void> {
+    if (this.lines().length && this.table()?.id !== t.id) {
+      this.message.set({ tone: 'warning', key: 'pos.held.finishFirst' });
+      this.modal.set(null);
+      return;
+    }
+    await this.guard(async () => {
+      if (t.held_cart_id && this.table()?.id !== t.id) {
+        const cart = await this.reg.resumeTable(t.held_cart_id);
+        const lines = rekey(cart?.lines ?? []);
+        this.lines.set(lines);
+        this.customer.set(cart?.customer ?? null);
+        this.covers.set(cart?.covers ? String(cart.covers) : '');
+        this.kots = cart?.kots ?? 0;
+        this.clientUuid.set(uuidv7());
+        this.selectedKey.set(lines.at(-1)?.key ?? null);
+      }
+      this.table.set(t);
+      this.modal.set(null);
+    }, true);
+  }
+
+  /** Prints a kitchen ticket of the lines the kitchen has not seen; a table's order goes back to the table. */
+  protected async sendToKitchen(): Promise<void> {
+    const t = this.table();
+    const items = kitchenLines(this.lines());
+    if (this.modal() || !this.tables().length || (!items.length && !t)) return;
+    await this.guard(async () => {
+      const lines = markSent(this.lines());
+      const covers = Number(this.covers()) || 0;
+      if (t) {
+        const label = this.i18n.translate('pos.tables.table', { code: t.code });
+        await this.reg.hold(label, { lines, customer: this.customer(), covers, kots: this.kots + (items.length ? 1 : 0) }, t.id);
+      }
+      if (items.length) {
+        this.kots++;
+        const l = (k: string): string => this.i18n.translate(`pos.kitchen.${k}`);
+        this.printer.print(
+          kotHtml({ no: this.kots, table: t?.code ?? '', covers, at: new Date(), by: this.userName(), lines: items },
+            { title: l('title'), table: l('table'), takeaway: l('takeaway'), guests: l('guests'), ticket: l('ticket') }, this.paper(), this.language.dir()),
+        );
+      }
+      if (t) {
+        this.resetCart();
+        this.message.set({ tone: 'success', key: items.length ? 'pos.kitchen.sentTable' : 'pos.kitchen.saved', params: { table: t.code } });
+        await this.loadTables();
+      } else {
+        this.lines.set(lines);
+        this.message.set({ tone: 'success', key: 'pos.kitchen.sent', params: {} });
+      }
+    });
+  }
+
+  /** A table's bill gets the register's service charge, as a line of the SERVICE-CHARGE service item. */
+  private async serviceCharge(): Promise<boolean> {
+    const pct = this.reg.terminal()?.service_charge_pct ?? '0';
+    if (!this.table() || !dec(pct).gt(0)) return true;
+    try {
+      this.serviceItem ??= await firstValueFrom(this.api.lookup(this.reg.terminal()!.id, SERVICE_CHARGE_CODE));
+    } catch {
+      this.message.set({ tone: 'warning', key: 'pos.serviceMissing', params: { code: SERVICE_CHARGE_CODE } });
+      return false;
+    }
+    this.lines.set(withServiceCharge(this.lines(), pct, this.serviceItem));
+    return true;
+  }
+
   // ---------- payment ----------
 
-  protected openPay(): void {
-    if (this.modal() || this.lines().length === 0) return;
+  protected async openPay(): Promise<void> {
+    if (this.modal() || this.lines().length === 0 || !(await this.serviceCharge())) return;
     this.problem.set(null);
     this.modal.set('pay');
   }
 
   /** F12 on the cart: the whole bill in cash, exactly, and finish. */
   protected async exactCash(): Promise<void> {
-    if (this.modal() || this.lines().length === 0) return;
+    if (this.modal() || this.lines().length === 0 || !(await this.serviceCharge())) return;
     await this.finish([{ method: 'cash', amount: this.totals().total }]);
   }
 
@@ -565,8 +672,10 @@ export class PosPage {
           });
           this.last.set({ receipt: out.receipt, queued: out.queued });
           const warnings = out.result?.warnings ?? [];
+          const wasTable = !!this.table();
           this.resetCart();
           this.modal.set(null);
+          if (wasTable) void this.loadTables();
           if (warnings.length) this.message.set({ tone: 'warning', key: 'pos.saleWarnings', params: { list: warnings.join(', ') } });
           if (this.autoPrint()) void this.print(out.receipt);
           return;

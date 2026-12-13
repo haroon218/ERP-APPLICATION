@@ -34,6 +34,9 @@ export interface CartLine {
   /** Batch items (pharmacy): the batches on hand, first to expire first, and the one chosen (empty = automatic). */
   lots?: LookupLot[];
   lot_id?: string;
+  /** Restaurant: quantity already sent to the kitchen; the service charge line is marked `service`. */
+  sent?: string;
+  service?: boolean;
 }
 
 /** Days a batch item has before it expires (counted to the batch the line sells), or null. */
@@ -68,6 +71,9 @@ export interface CartCustomer {
 export interface HeldCartBody {
   lines: CartLine[];
   customer: CartCustomer | null;
+  /** Restaurant: guests at the table and kitchen tickets sent so far. */
+  covers?: number;
+  kots?: number;
 }
 
 export interface TenderLine {
@@ -322,4 +328,37 @@ export function uuidv7(now: number = Date.now()): string {
   bytes[8] = (bytes[8] & 0x3f) | 0x80;
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+// ---------- restaurant (ADR-0035) ----------
+
+export interface KitchenLine {
+  name: string;
+  qty: string;
+  uom: string;
+}
+
+/** What the kitchen has not seen yet: each line's quantity over what was sent (no prices). */
+export function kitchenLines(lines: CartLine[]): KitchenLine[] {
+  return lines
+    .filter((l) => !l.service && !l.amount)
+    .map((l) => ({ name: l.name, qty: trimZeros(toFixed(dec(l.qty).minus(dec(l.sent || '0')), 6)), uom: l.uom }))
+    .filter((k) => dec(k.qty).gt(0));
+}
+
+/** Marks every line as sent to the kitchen. */
+export function markSent(lines: CartLine[]): CartLine[] {
+  return lines.map((l) => (l.service ? l : { ...l, sent: l.qty }));
+}
+
+/**
+ * The bill of a table: the service charge line (a service item) replaced by pct of the other lines'
+ * total, rounded to 2 places; pct 0 removes it.
+ */
+export function withServiceCharge(lines: CartLine[], pct: DecimalLike, svc: LookupResult): CartLine[] {
+  const food = lines.filter((l) => !l.service);
+  if (!dec(pct).gt(0)) return food;
+  const amount = toFixed(mul(cartTotals(food).total, pct).div(100), 2);
+  if (!dec(amount).gt(0)) return food;
+  return [...food, { ...lineFromLookup(svc), price: amount, min_price: '0', service: true }];
 }

@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { Observable, map } from 'rxjs';
+import { Observable, map, of, switchMap } from 'rxjs';
 import { ApiClient } from '../../core/http/api-client';
 import { dec, isValidDecimal } from '../../shared/util/decimal';
 import { Branch, WarehouseRow } from './settings.api';
@@ -23,6 +23,8 @@ export interface RegisterRow {
   max_line_discount_pct: string | null;
   /** A cash difference above this at shift close needs approval; 0 = any difference is allowed. */
   variance_threshold: string;
+  /** Added to a table order's bill (restaurant); "0" = none. */
+  service_charge_pct?: string;
   is_active: boolean;
   open_shift_id: string | null;
   version: number;
@@ -39,8 +41,31 @@ export interface RegisterBody {
   printer: Record<string, unknown>;
   max_line_discount_pct: string | null;
   variance_threshold: string;
+  service_charge_pct: string;
   is_active?: boolean;
   version?: number;
+}
+
+/** The service item a table's service charge is billed as (the till looks it up by this code). */
+export const SERVICE_CHARGE_CODE = 'SERVICE-CHARGE';
+
+/** pos.Table: a dining table and its open order, if any. */
+export interface TableRow {
+  id: string;
+  code: string;
+  area: string;
+  seats: number;
+  is_active: boolean;
+  held_cart_id: string | null;
+  open_since: string | null;
+}
+
+/** POST /pos/tables, PUT /pos/tables/{id} (pos.TableInput). */
+export interface TableBody {
+  code: string;
+  area: string;
+  seats: number;
+  is_active: boolean;
 }
 
 /** Receipt paper the POS prints on ('' = each PC chooses, 80 mm unless changed there). */
@@ -57,6 +82,7 @@ export interface RegisterForm {
   /** '' = no limit. */
   max_line_discount_pct: string;
   variance_threshold: string;
+  service_charge_pct: string;
   is_active: boolean;
 }
 
@@ -66,7 +92,7 @@ export type RegisterProblems = Record<string, 'required' | 'code' | 'percent' | 
 const CODE_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,19}$/;
 
 export function blankRegister(branchId: string, warehouseId: string): RegisterForm {
-  return { code: '', name: '', branch_id: branchId, warehouse_id: warehouseId, paper: '', max_line_discount_pct: '', variance_threshold: '0', is_active: true };
+  return { code: '', name: '', branch_id: branchId, warehouse_id: warehouseId, paper: '', max_line_discount_pct: '', variance_threshold: '0', service_charge_pct: '0', is_active: true };
 }
 
 function paperOf(printer: Record<string, unknown> | null): RegisterPaper {
@@ -83,6 +109,7 @@ export function registerToForm(r: RegisterRow): RegisterForm {
     paper: paperOf(r.printer),
     max_line_discount_pct: r.max_line_discount_pct ?? '',
     variance_threshold: r.variance_threshold,
+    service_charge_pct: r.service_charge_pct ?? '0',
     is_active: r.is_active,
   };
 }
@@ -96,6 +123,8 @@ export function validateRegister(f: RegisterForm): RegisterProblems {
   if (pct && (!isValidDecimal(pct, 4) || dec(pct).gt(100))) e['max_line_discount_pct'] = 'percent';
   const v = f.variance_threshold.trim();
   if (v && !isValidDecimal(v, 4)) e['variance_threshold'] = 'amount';
+  const sc = f.service_charge_pct.trim();
+  if (sc && (!isValidDecimal(sc, 4) || dec(sc).gt(100))) e['service_charge_pct'] = 'percent';
   return e;
 }
 
@@ -116,6 +145,7 @@ export function registerBody(f: RegisterForm, before: RegisterRow | null): Regis
     printer,
     max_line_discount_pct: pct === '' ? null : pct,
     variance_threshold: f.variance_threshold.trim() || '0',
+    service_charge_pct: f.service_charge_pct.trim() || '0',
   };
   if (before) {
     body.is_active = f.is_active;
@@ -140,6 +170,30 @@ export class RegistersApi {
   }
   updateRegister(id: string, body: RegisterBody): Observable<RegisterRow> {
     return this.api.put<RegisterRow>(`/pos/terminals/${id}`, body, { silent: true });
+  }
+
+  /**
+   * The service item a table's service charge is billed as (code SERVICE-CHARGE): made when missing.
+   * Emits true when it was made now.
+   */
+  ensureServiceItem(): Observable<boolean> {
+    return this.api.list<{ code: string }>('/inventory/items', { q: SERVICE_CHARGE_CODE, limit: 5 }, { silent: true }).pipe(
+      switchMap((p) =>
+        p.data.some((i) => i.code === SERVICE_CHARGE_CODE)
+          ? of(false)
+          : this.api
+              .post('/inventory/items', { code: SERVICE_CHARGE_CODE, name: 'Service charge', item_type: 'service', unit: 'pcs', sale_price: '0' }, { silent: true })
+              .pipe(map(() => true)),
+      ),
+    );
+  }
+
+  /** Dining tables (Settings → Tables), all of them, in use or not. */
+  tables(): Observable<TableRow[]> {
+    return this.api.list<TableRow>('/pos/tables', { all: true }).pipe(map((p) => p.data));
+  }
+  saveTable(id: string, body: TableBody): Observable<TableRow> {
+    return id ? this.api.put<TableRow>(`/pos/tables/${id}`, body, { silent: true }) : this.api.post<TableRow>('/pos/tables', body, { silent: true });
   }
 
   /** Branches and warehouses for the selects and the list's names. Silent: the screens decide what a failure means. */

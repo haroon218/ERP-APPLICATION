@@ -166,6 +166,7 @@ describe('settings POS register pages', () => {
       printer: { paper: 'thermal58' },
       max_line_discount_pct: '15',
       variance_threshold: '0',
+      service_charge_pct: '0',
     });
     req.flush({ ...TILL, id: 't3', code: 'TILL-3', name: 'Gulberg till' });
     await f.whenStable();
@@ -202,6 +203,7 @@ describe('settings POS register pages', () => {
       printer: { agent_url: 'http://localhost:9100' },
       max_line_discount_pct: '10.0000',
       variance_threshold: '500.0000',
+      service_charge_pct: '0',
       is_active: false,
       version: 3,
     });

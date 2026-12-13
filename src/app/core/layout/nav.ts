@@ -111,6 +111,7 @@ export const NAV: NavGroup[] = [
       { label: 'Users', route: '/settings/users', permission: 'core.user.view', keywords: 'staff login sign in password role access two-factor pin' },
       { label: 'Roles & Permissions', route: '/settings/roles', permission: 'core.role.view', keywords: 'access menu sidebar what each role sees' },
       { label: 'POS Registers', route: '/settings/pos-registers', permission: 'pos.register.manage', keywords: 'till terminal counter cashier receipt printer' },
+      { label: 'Tables', route: '/settings/tables', permission: 'pos.table.manage', keywords: 'restaurant dining table kitchen service charge waiter' },
     ],
   },
 ];

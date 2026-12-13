@@ -181,3 +181,11 @@
 .stack p {
   margin: 0;
 }
+
+/* Restaurant: the open table and the table picker */
+.table-chip { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 10px; border: 1px solid var(--pos-line, #d0d5dd); border-radius: 8px; }
+.table-chip label { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.table-chip input { width: 64px; }
+.table-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 10px; }
+.table-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 84px; text-align: start; }
+.table-tile.busy { border-color: #b54708; background: #fffaeb; }

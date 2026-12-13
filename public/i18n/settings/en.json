@@ -119,7 +119,10 @@
     "paperHint": "Receipt width. When not set here, each PC chooses.",
     "openShiftNote": "A shift is open on this register. Changes apply from its next sale.",
     "noWarehouses": "This company has no warehouse in use. Add one under Warehouses first.",
-    "added": "{{ name }} added"
+    "added": "{{ name }} added",
+    "serviceCharge": "Service charge % (tables)",
+    "serviceChargeHint": "Added to the bill of a table order. 0 = none.",
+    "serviceItemMade": "Made the SERVICE-CHARGE service item for the bill."
   },
   "paper": {
     "pc": "Each PC chooses",
@@ -220,5 +223,22 @@
     "wavg": "Weighted average",
     "fifo": "First in, first out (FIFO)",
     "fefo": "First to expire, first out (FEFO)"
+  },
+  "tables": {
+    "title": "Tables",
+    "subtitle": "Dining tables for the restaurant till. A table with an open order shows on the register until it is billed.",
+    "add": "Add table",
+    "edit": "Change table",
+    "code": "Table",
+    "area": "Area",
+    "seats": "Seats",
+    "active": "In use",
+    "status": "Now",
+    "free": "Free",
+    "open": "Open order",
+    "saved": "Table {{ code }} saved.",
+    "empty": "No tables yet. Add the first one.",
+    "codeHint": "Number or name on the table, e.g. T1.",
+    "areaHint": "Hall, family room, terrace…"
   }
 }

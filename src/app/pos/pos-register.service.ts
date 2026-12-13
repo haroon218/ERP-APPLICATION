@@ -277,18 +277,18 @@ export class PosRegister {
   }
 
   /** Holds a cart: on the server when it answers, else on this PC. */
-  async hold(label: string, cart: HeldCartBody): Promise<HeldEntry> {
+  async hold(label: string, cart: HeldCartBody, tableId?: string): Promise<HeldEntry> {
     const t = this.need();
     const shift = this.shift();
     if (this.sync.online()) {
       try {
         const h = await firstValueFrom(
-          this.api.hold({ terminal_id: t.id, shift_id: shift?.id, customer_id: cart.customer?.id, label, cart }, uuidv7()),
+          this.api.hold({ terminal_id: t.id, shift_id: shift?.id, customer_id: cart.customer?.id, table_id: tableId, label, cart }, uuidv7()),
         );
         return { id: h.id, label: h.label, created_at: h.created_at, local: false, cart };
       } catch (e: unknown) {
         const p = toProblem(e);
-        if (!isNetworkProblem(p)) throw p;
+        if (!isNetworkProblem(p) || tableId) throw p; // a table order lives on the server only
         if (p.status === 0) this.sync.markOffline();
       }
     }
@@ -318,6 +318,11 @@ export class PosRegister {
   }
 
   /** Takes a held cart back to the register; it is no longer held. */
+  /** Opens a table's order (its held cart) at this register. */
+  async resumeTable(cartId: string): Promise<HeldCartBody | null> {
+    return asCart((await firstValueFrom(this.api.resume(cartId))).cart);
+  }
+
   async resume(h: HeldEntry): Promise<HeldCartBody | null> {
     if (h.local) {
       const entry = await this.store?.get<LocalHeld>('held', h.id);
@@ -386,5 +391,5 @@ function clearSession(): void {
 /** A held cart's json as this register saved it; null when it was saved by something else. */
 function asCart(v: unknown): HeldCartBody | null {
   const c = v as HeldCartBody | null;
-  return c && Array.isArray(c.lines) ? { lines: c.lines, customer: c.customer ?? null } : null;
+  return c && Array.isArray(c.lines) ? { ...c, customer: c.customer ?? null } : null;
 }

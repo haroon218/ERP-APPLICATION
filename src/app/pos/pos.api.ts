@@ -19,6 +19,8 @@ export interface Terminal {
   printer: { paper?: string } | null;
   max_line_discount_pct: string | null;
   variance_threshold: string;
+  /** Added to a table order's bill (restaurant); "0" adds none. */
+  service_charge_pct?: string;
   is_active: boolean;
   open_shift_id: string | null;
   version: number;
@@ -330,8 +332,21 @@ export interface HoldRequest {
   terminal_id: string;
   shift_id?: string;
   customer_id?: string;
+  /** A restaurant table: the cart is that table's open order. */
+  table_id?: string;
   label: string;
   cart: unknown;
+}
+
+/** pos.Table: a dining table and its open order (a held cart), if any. */
+export interface PosTable {
+  id: string;
+  code: string;
+  area: string;
+  seats: number;
+  is_active: boolean;
+  held_cart_id: string | null;
+  open_since: string | null;
 }
 
 /** pos.DrawerOpen: a recorded no-sale opening. */
@@ -451,6 +466,11 @@ export class PosApi {
 
   resume(id: string): Observable<HeldCart> {
     return this.api.post<HeldCart>(`/pos/held-carts/${id}/resume`, null, silent);
+  }
+
+  /** Dining tables in use (restaurant); none means the register is not in table mode. */
+  tables(): Observable<PosTable[]> {
+    return this.api.list<PosTable>('/pos/tables', undefined, silent).pipe(map((p) => p.data));
   }
 
   discard(id: string): Observable<unknown> {

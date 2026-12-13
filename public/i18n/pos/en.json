@@ -260,5 +260,27 @@
   "batchLine": "Batch {{ lot }} · exp {{ date }}",
   "nearExpiry": "expires in {{ days }} days",
   "batchLabel": "Batch",
-  "batchAuto": "First to expire (automatic)"
+  "batchAuto": "First to expire (automatic)",
+  "tables": {
+    "button": "Tables",
+    "title": "Tables",
+    "free": "Free",
+    "open": "Open since {{ time }}",
+    "seats": "{{ n }} seats",
+    "table": "Table {{ code }}",
+    "guests": "Guests"
+  },
+  "kitchen": {
+    "button": "Send to kitchen",
+    "title": "Kitchen order",
+    "table": "Table",
+    "takeaway": "Takeaway",
+    "guests": "Guests",
+    "ticket": "Ticket",
+    "sentTable": "Sent to the kitchen. Table {{ table }} stays open.",
+    "saved": "Table {{ table }} saved.",
+    "sent": "Sent to the kitchen.",
+    "sentQty": "{{ qty }} sent to kitchen"
+  },
+  "serviceMissing": "The service charge needs a service item with code {{ code }}: save the register again in Settings → Registers."
 }

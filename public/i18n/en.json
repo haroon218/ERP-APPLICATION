@@ -109,7 +109,8 @@
       "lendCash": "Lend Cash",
       "invoices": "Invoices",
       "returns": "Returns",
-      "expenses": "Expenses"
+      "expenses": "Expenses",
+      "tables": "Tables"
     }
   },
   "supervisor": {

@@ -1,5 +1,5 @@
 import { LookupResult } from './pos.api';
-import { addToCart, cartTotals, daysToExpiry, lineFromLookup, lineGross, lineLot, saleBody, setLine, weighable } from './pos-cart';
+import { addToCart, cartTotals, daysToExpiry, kitchenLines, lineFromLookup, lineGross, lineLot, markSent, saleBody, setLine, weighable, withServiceCharge } from './pos-cart';
 
 const hit = (o: Partial<LookupResult> = {}): LookupResult => ({
   item_id: 'set',
@@ -64,5 +64,34 @@ describe('POS cart: batch items (pharmacy)', () => {
     // A line with a chosen batch is not topped up by the next scan of the same item.
     expect(addToCart([chosen], med(lots), '1').lines.length).toBe(2);
     expect(daysToExpiry(lineFromLookup(med(undefined)), '2026-12-21')).toBeNull();
+  });
+});
+
+describe('POS cart: restaurant tables', () => {
+  const dish = (id: string, price: string) =>
+    ({ item_id: id, code: id, name: id, item_type: 'stock', status: 'active', barcode: '', uom_id: 'pcs', uom: 'pcs', factor: '1', base_uom: 'pcs', price, min_price: '0', stock: '0' }) as LookupResult;
+  const svc = dish('SERVICE-CHARGE', '0');
+
+  it('sends only what the kitchen has not seen, and bills the service charge as one line', () => {
+    let lines = addToCart([], dish('karahi', '1800'), '1').lines;
+    lines = addToCart(lines, dish('naan', '60'), '4').lines;
+    expect(kitchenLines(lines)).toEqual([
+      { name: 'karahi', qty: '1', uom: 'pcs' },
+      { name: 'naan', qty: '4', uom: 'pcs' },
+    ]);
+    lines = markSent(lines);
+    expect(kitchenLines(lines)).toEqual([]);
+    // Two more naan later: the next ticket has only those.
+    lines = addToCart(lines, dish('naan', '60'), '2').lines;
+    expect(kitchenLines(lines)).toEqual([{ name: 'naan', qty: '2', uom: 'pcs' }]);
+
+    // Bill: 1800 + 6 × 60 = 2160; 10% service = 216.00; recomputed, never stacked.
+    let bill = withServiceCharge(lines, '10', svc);
+    expect([bill.at(-1)?.item_id, bill.at(-1)?.price, bill.at(-1)?.service]).toEqual(['SERVICE-CHARGE', '216.00', true]);
+    expect(cartTotals(bill).total).toBe('2376.00');
+    bill = withServiceCharge(bill, '10', svc);
+    expect(bill.filter((l) => l.service).length).toBe(1);
+    expect(kitchenLines(bill)).toEqual([{ name: 'naan', qty: '2', uom: 'pcs' }]);
+    expect(withServiceCharge(bill, '0', svc).some((l) => l.service)).toBe(false);
   });
 });

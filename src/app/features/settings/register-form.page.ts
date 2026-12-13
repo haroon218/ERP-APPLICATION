@@ -2,7 +2,9 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input
 import { Router, RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { catchError, forkJoin, of } from 'rxjs';
+import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
+import { dec } from '../../shared/util/decimal';
 import { ProblemDetails, fieldErrors, toProblem } from '../../core/errors/problem';
 import { translator } from '../../core/i18n/translator';
 import { ToastService } from '../../core/notify/toast.service';
@@ -123,6 +125,18 @@ import { Branch, WarehouseRow } from './settings.api';
                 [ariaLabel]="'settings.field.varianceThreshold' | transloco"
               />
             </erp-form-field>
+            @if (restaurant()) {
+              <erp-form-field [label]="'settings.registers.serviceCharge' | transloco" [hint]="'settings.registers.serviceChargeHint' | transloco" [error]="errors()['service_charge_pct']">
+                <erp-decimal-input
+                  [value]="v().service_charge_pct"
+                  (valueChange)="set('service_charge_pct', $event)"
+                  [precision]="2"
+                  suffix="%"
+                  [invalid]="!!errors()['service_charge_pct']"
+                  [ariaLabel]="'settings.registers.serviceCharge' | transloco"
+                />
+              </erp-form-field>
+            }
             <erp-form-field [label]="'settings.field.paper' | transloco" [hint]="'settings.registers.paperHint' | transloco">
               <erp-select [options]="papers()" [value]="v().paper" (valueChange)="set('paper', $event ?? '')" [ariaLabel]="'settings.field.paper' | transloco" />
             </erp-form-field>
@@ -139,6 +153,9 @@ export class RegisterFormPage {
   private readonly toast = inject(ToastService);
   protected readonly ctx = inject(ContextStore);
   private readonly t = translator('settings');
+  /** The restaurant module is on: tables, and the service charge on their bills. */
+  protected readonly restaurant = computed(() => this.auth.can('pos.table.manage'));
+  private readonly auth = inject(AuthStore);
 
   /** Route parameter; empty for a new register. */
   readonly id = input<string>('');
@@ -245,6 +262,10 @@ export class RegisterFormPage {
       next: (r) => {
         const t = this.t();
         this.toast.success(before ? t('settings.saved') : t('settings.registers.added', { name: r.name }));
+        // A service charge is billed as the SERVICE-CHARGE service item: make it the first time.
+        if (dec(r.service_charge_pct || '0').gt(0)) {
+          this.api.ensureServiceItem().subscribe({ next: (made) => made && this.toast.success(t('settings.registers.serviceItemMade')), error: () => undefined });
+        }
         void this.router.navigateByUrl('/settings/pos-registers');
       },
       error: (e: unknown) => {

@@ -1,5 +1,6 @@
 import { DOCUMENT, Injectable, inject } from '@angular/core';
 import { dec, formatMoney, formatQty } from '../shared/util/decimal';
+import { KitchenLine } from './pos-cart';
 import { LocalReceipt } from './pos-sync.service';
 
 export type Paper = 'thermal80' | 'thermal58';
@@ -106,4 +107,43 @@ export class PosPrinter {
     frame.srcdoc = html;
     this.doc.body.appendChild(frame);
   }
+}
+
+export interface KitchenTicket {
+  no: number;
+  /** Table code; empty for a takeaway. */
+  table: string;
+  covers: number;
+  at: Date;
+  by: string;
+  lines: KitchenLine[];
+}
+
+export interface KitchenLabels {
+  title: string;
+  table: string;
+  takeaway: string;
+  guests: string;
+  ticket: string;
+}
+
+/** A kitchen order ticket: big quantities, no prices (the KOT layout of docs/14). */
+export function kotHtml(k: KitchenTicket, labels: KitchenLabels, paper: Paper, dir: 'ltr' | 'rtl' = 'ltr'): string {
+  const width = paper === 'thermal58' ? '48mm' : '72mm';
+  const rows = k.lines.map((l) => `<tr><td class="q">${esc(formatQty(l.qty))}</td><td>${esc(l.name)}${l.uom && l.uom !== 'pcs' ? ` (${esc(l.uom)})` : ''}</td></tr>`).join('\n');
+  return `<!DOCTYPE html>
+<html dir="${dir}"><head><meta charset="utf-8"><title>${esc(labels.title)} ${k.no}</title>
+<style>
+@page { size: ${paper === 'thermal58' ? '58mm' : '80mm'} auto; margin: 2mm; }
+body { width: ${width}; margin: 0; font: 13px/1.4 monospace; color: #000; }
+h1 { font-size: 16px; text-align: center; margin: 0 0 4px; }
+.big { font-size: 18px; font-weight: 700; text-align: center; margin: 2px 0; }
+table { width: 100%; border-collapse: collapse; border-top: 1px dashed #000; }
+td { padding: 3px 0; font-size: 15px; vertical-align: top; } .q { width: 3.5em; font-weight: 700; }
+</style></head><body>
+<h1>${esc(labels.title)}</h1>
+<p class="big">${k.table ? `${esc(labels.table)} ${esc(k.table)}` : esc(labels.takeaway)}</p>
+<p>${esc(labels.ticket)} ${k.no}${k.covers ? ` · ${esc(labels.guests)}: ${k.covers}` : ''}<br>${esc(k.at.toLocaleString())}${k.by ? ` · ${esc(k.by)}` : ''}</p>
+<table>${rows}</table>
+</body></html>`;
 }

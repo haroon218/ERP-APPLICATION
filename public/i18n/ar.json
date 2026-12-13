@@ -109,7 +109,8 @@
       "lendCash": "إقراض نقدي",
       "invoices": "الفواتير",
       "returns": "المرتجعات",
-      "expenses": "المصروفات"
+      "expenses": "المصروفات",
+      "tables": "الطاولات"
     }
   },
   "supervisor": {
