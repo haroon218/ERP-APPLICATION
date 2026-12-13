@@ -18,6 +18,7 @@ import {
 } from '../../shared/ui';
 import {
   FormField,
+  ITEM_TYPES,
   ItemDetail,
   ItemFormSchema,
   ItemValues,
@@ -28,6 +29,8 @@ import {
   toFormSchema,
   valuesOf,
 } from './items.api';
+import { RecipeCardComponent } from './recipe-card';
+import { recipeKind } from './recipe.api';
 
 /** Validates values against the schema. Returns messages keyed by field. */
 export function validateItem(schema: ItemFormSchema, values: ItemValues, editing = false): Record<string, string> {
@@ -61,6 +64,7 @@ export function validateItem(schema: ItemFormSchema, values: ItemValues, editing
     PageHeaderComponent,
     SelectComponent,
     SkeletonComponent,
+    RecipeCardComponent,
   ],
   template: `
     <erp-page-header [title]="id() ? 'Edit item' : 'New item'" subtitle="Only the basics are needed. Switch on advanced options when an item needs them.">
@@ -118,6 +122,20 @@ export function validateItem(schema: ItemFormSchema, values: ItemValues, editing
           </erp-card>
         }
 
+        @if (!id()) {
+          <erp-card title="Kind of item">
+            <div class="kind">
+              <erp-form-field label="This item is a" hint="Most items are stock items. A kit is put together from parts; a combo sells parts together.">
+                <erp-select [options]="itemTypes" [value]="text({ key: 'item_type', label: '', type: 'select' }) || 'stockable'" (valueChange)="set('item_type', $event)" ariaLabel="Kind of item" />
+              </erp-form-field>
+            </div>
+          </erp-card>
+        }
+
+        @if (recipeItem(); as it) {
+          <erp-recipe-card [item]="it" />
+        }
+
         @if (schema()!.available_features.length) {
           <erp-card title="Advanced options">
             <p class="muted">Off by default. Switch one on and its section appears above.</p>
@@ -146,6 +164,9 @@ export function validateItem(schema: ItemFormSchema, values: ItemValues, editing
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
       gap: var(--sp-4);
+    }
+    .kind {
+      max-width: 420px;
     }
     .features {
       list-style: none;
@@ -184,6 +205,13 @@ export class ItemFormPage {
   protected readonly saving = signal(false);
   protected readonly toggling = signal<string | null>(null);
   protected readonly editing = computed(() => !!this.id());
+  private readonly detail = signal<ItemDetail | null>(null);
+  protected readonly itemTypes = ITEM_TYPES;
+  /** A saved kit or combo shows its parts. */
+  protected readonly recipeItem = computed(() => {
+    const d = this.detail();
+    return d && recipeKind(d.item_type) ? d : null;
+  });
   private version = 0;
   private options: { units: { value: string; label: string }[]; categories: { value: string; label: string }[] } = { units: [], categories: [] };
 
@@ -205,7 +233,10 @@ export class ItemFormPage {
             units: uoms.map((u) => ({ value: u.code, label: u.name ? `${u.name} (${u.code})` : u.code })),
             categories: cats.map((c) => ({ value: c.id, label: c.name })),
           };
-          if (!id) return of(simpleItemSchema(this.options.units, this.options.categories));
+          if (!id) {
+            this.values.set({ item_type: 'stockable' });
+            return of(simpleItemSchema(this.options.units, this.options.categories));
+          }
           return this.api.get(id).pipe(
             switchMap((item) => {
               this.accept(item);
@@ -221,6 +252,7 @@ export class ItemFormPage {
   }
 
   private accept(item: ItemDetail): void {
+    this.detail.set(item);
     this.version = item.version;
     this.values.set(valuesOf(item));
   }
@@ -288,6 +320,12 @@ export class ItemFormPage {
     const req = id ? this.api.update(id, patchRequest(this.version, this.values())) : this.api.create(createRequest(this.values()));
     req.subscribe({
       next: (item) => {
+        if (!id && recipeKind(item.item_type)) {
+          // A new kit or combo is not usable until it has parts: open it on its page.
+          this.toast.success('Item created', `${item.name} · ${item.code}. Add its parts below.`);
+          void this.router.navigate(['/items', item.id]);
+          return;
+        }
         this.toast.success(id ? 'Item saved' : 'Item created', id ? undefined : `${item.name} · ${item.code}`);
         void this.router.navigateByUrl('/items');
       },

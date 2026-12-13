@@ -119,8 +119,13 @@ describe('screens render', () => {
     flush('/api/v1/inventory/uoms', page([{ id: 'pcs', code: 'pcs', name: 'Piece', precision: 0 }]));
     flush('/api/v1/inventory/categories', page([]));
     await f.whenStable();
-    const labels = Array.from((f.nativeElement as HTMLElement).querySelectorAll('erp-form-field .label')).map((e) => e.textContent?.replace('*', '').trim());
-    expect(labels).toEqual(['Name', 'Barcode', 'Unit', 'Cost price', 'Sale price', 'Category']);
+    const cards = Array.from((f.nativeElement as HTMLElement).querySelectorAll('erp-card'));
+    const labelsIn = (card: Element | undefined) => Array.from(card?.querySelectorAll('erp-form-field .label') ?? []).map((e) => e.textContent?.replace('*', '').trim());
+    expect(labelsIn(cards[0])).toEqual(['Name', 'Barcode', 'Unit', 'Cost price', 'Sale price', 'Category']);
+    // The only other question is the kind of item, already answered "Stock item" (kits and combos are rarer).
+    expect(labelsIn(cards[1])).toEqual(['This item is a']);
+    expect(cards.length).toBe(2);
+    expect(text(f)).toContain('Stock item');
     expect(text(f)).not.toContain('Advanced options');
     ctrl.verify();
   });

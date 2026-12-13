@@ -1,0 +1,114 @@
+import { Injectable, inject } from '@angular/core';
+import { Observable, map, of, switchMap } from 'rxjs';
+import { ApiClient } from '../../core/http/api-client';
+import { ItemRef } from '../../shared/data/lookup.api';
+import { LineRow, newRowId } from '../../shared/ui/line-grid';
+import { dec, sum, toFixed } from '../../shared/util/decimal';
+
+/** A recipe line as GET /mfg/boms/{id} sends it (mfg.BomLine). */
+export interface BomLine {
+  id: string;
+  item_id: string;
+  item_code: string;
+  item_name: string;
+  qty: string;
+  uom: string;
+  is_packing: boolean;
+}
+
+export interface BomCharge {
+  type: string;
+  description: string;
+  amount_per_unit: string;
+}
+
+/** mfg.Bom: one version of an item's recipe. */
+export interface Bom {
+  id: string;
+  item_id: string;
+  code: string;
+  version: number;
+  kind: 'assembly' | 'virtual' | 'disassembly' | 'recipe';
+  output_qty: string;
+  is_default: boolean;
+  is_active: boolean;
+  lines: BomLine[] | null;
+  charges: BomCharge[] | null;
+}
+
+/** POST /mfg/boms: a new version that becomes the default. */
+export interface BomRequest {
+  item_id: string;
+  kind: 'assembly' | 'virtual';
+  output_qty: string;
+  lines: { item_id: string; qty: string; uom?: string; is_packing?: boolean }[];
+  charges?: { type: string; description: string; amount_per_unit: string }[];
+}
+
+/** One part in the recipe editor. */
+export interface PartRow extends LineRow {
+  item: ItemRef | null;
+  qty: string;
+  packing: 'no' | 'yes';
+}
+
+export const blankPart = (): PartRow => ({ _id: newRowId(), item: null, qty: '1', packing: 'no' });
+
+/** A kit is made and kept in stock (assembly recipe); a combo is only a bundle sold together (virtual recipe). */
+export function recipeKind(itemType: string): 'assembly' | 'virtual' | null {
+  if (itemType === 'kit') return 'assembly';
+  if (itemType === 'combo') return 'virtual';
+  return null;
+}
+
+/** The POST /mfg/boms body for one unit of the item. Labor is a kit cost only: a combo is not made. */
+export function recipeBody(itemId: string, itemType: string, rows: PartRow[], laborPerUnit: string): BomRequest {
+  const kind = recipeKind(itemType) ?? 'assembly';
+  const labor = kind === 'assembly' && dec(laborPerUnit).gt(0) ? toFixed(laborPerUnit, 4) : '';
+  return {
+    item_id: itemId,
+    kind,
+    output_qty: '1',
+    lines: rows
+      .filter((r) => r.item && r.qty !== '')
+      .map((r) => ({ item_id: r.item!.id, qty: r.qty, uom: r.item!.base_uom_code || undefined, is_packing: r.packing === 'yes' || undefined })),
+    charges: labor ? [{ type: 'labor', description: 'Labor', amount_per_unit: labor }] : undefined,
+  };
+}
+
+/** Estimated cost of one unit from the parts' last cost, and the margin at the sale price. */
+export function recipeCost(rows: PartRow[], laborPerUnit: string, salePrice: string): { parts: string; total: string; margin: string; marginPct: string } {
+  const parts = sum(rows.filter((r) => r.item && r.qty !== '').map((r) => dec(r.qty).times(dec(r.item!.last_cost || '0'))));
+  const total = parts.plus(dec(laborPerUnit || '0'));
+  const price = dec(salePrice || '0');
+  const margin = price.minus(total);
+  return {
+    parts: toFixed(parts, 2),
+    total: toFixed(total, 2),
+    margin: toFixed(margin, 2),
+    marginPct: price.gt(0) ? toFixed(margin.div(price).times(100), 1) : '',
+  };
+}
+
+/** The labor per unit of a recipe (all labor charges added up). */
+export function laborOf(bom: Bom | null): string {
+  const list = (bom?.charges ?? []).filter((c) => c.type === 'labor');
+  return list.length ? toFixed(sum(list.map((c) => c.amount_per_unit)), 2) : '';
+}
+
+@Injectable({ providedIn: 'root' })
+export class RecipeApi {
+  private readonly api = inject(ApiClient);
+
+  /** The item's default recipe with its lines, or null when it has none. */
+  current(itemId: string): Observable<Bom | null> {
+    return this.api.list<Bom>('/mfg/boms', { item_id: itemId, limit: 50 }, { silent: true }).pipe(
+      map((p) => p.data.find((b) => b.is_default && b.is_active) ?? p.data.find((b) => b.is_default) ?? null),
+      switchMap((b) => (b ? this.api.get<Bom>(`/mfg/boms/${b.id}`, undefined, { silent: true }) : of(null))),
+    );
+  }
+
+  save(body: BomRequest): Observable<Bom> {
+    return this.api.post<Bom>('/mfg/boms', body, { silent: true });
+  }
+}

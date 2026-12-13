@@ -75,6 +75,8 @@ export type ItemValues = Record<string, string | boolean | null>;
 /** POST /inventory/items — the simple form. Empty values are left out. */
 export interface CreateItemRequest {
   name: string;
+  /** stockable (default), kit, combo or service. */
+  item_type?: string;
   unit: string;
   sale_price: string;
   barcode?: string;
@@ -317,6 +319,17 @@ export class ItemsApi {
 type Options = { value: string; label: string }[];
 
 /** The six simple fields (spec Scenario 0). Keys are the API's field keys. */
+/**
+ * Kinds of item the New Item screen offers, outside the six simple fields (docs/22 §4: a simple item needs
+ * only those). Stock item is preselected. Raw materials and finished goods come with manufacturing.
+ */
+export const ITEM_TYPES: Options = [
+  { value: 'stockable', label: 'Stock item' },
+  { value: 'kit', label: 'Kit (made from parts, kept in stock)' },
+  { value: 'combo', label: 'Combo (parts sold together, no stock of its own)' },
+  { value: 'service', label: 'Service (no stock)' },
+];
+
 function basicFields(units: Options, categories: Options): Record<string, FormField> {
   return {
     name: { key: 'name', label: 'Name', type: 'text', required: true },
@@ -413,6 +426,7 @@ const str = (v: string | boolean | null | undefined): string => (typeof v === 's
 /** POST body for a new item; empty optional values are left out (the API rejects "" for numbers and ids). */
 export function createRequest(v: ItemValues): CreateItemRequest {
   const body: CreateItemRequest = { name: str(v['name']), unit: str(v['unit']), sale_price: str(v['sale_price']) };
+  if (str(v['item_type']) && str(v['item_type']) !== 'stockable') body.item_type = str(v['item_type']);
   if (str(v['barcode'])) body.barcode = str(v['barcode']);
   if (str(v['cost_price'])) body.cost_price = str(v['cost_price']);
   if (str(v['category_id'])) body.category_id = str(v['category_id']);

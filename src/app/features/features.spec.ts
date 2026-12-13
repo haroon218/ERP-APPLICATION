@@ -11,6 +11,7 @@ import { computePurchaseTotals, expiryLine, lotLine, quickPurchaseBody } from '.
 import { addDays, saleLineInputs } from './sales/quick-sale.page';
 import { lossReasons, writeOffBody } from './items/write-off.api';
 import { unpackBody, unpackSummary } from './assembly/unpack.page';
+import { blankPart, laborOf, recipeBody, recipeCost, recipeKind } from './items/recipe.api';
 
 const fan: ItemRef = {
   id: 'fan',
@@ -310,5 +311,41 @@ describe('Unpack (Scenario 5)', () => {
       { name: 'Necklace', qty: '1', cost: '1200.0000' },
       { name: 'box', qty: '1', cost: '50.0000' },
     ]);
+  });
+});
+
+describe('Kit and combo parts (Scenarios 1, 4)', () => {
+  const tea: ItemRef = { ...fan, id: 'tea', code: 'TEA', name: 'Tea', last_cost: '30.0000' };
+  const biscuit: ItemRef = { ...fan, id: 'bis', code: 'BIS', name: 'Biscuit', last_cost: '20.0000' };
+  const box: ItemRef = { ...fan, id: 'box', code: 'BOX', name: 'Gift Box', last_cost: '50.0000' };
+
+  it('makes a kit an assembly recipe and a combo a virtual one', () => {
+    expect([recipeKind('kit'), recipeKind('combo'), recipeKind('stockable')]).toEqual(['assembly', 'virtual', null]);
+  });
+
+  it('sends a combo without labor and a kit with labor and packing', () => {
+    const rows = [
+      { ...blankPart(), item: tea, qty: '1' },
+      { ...blankPart(), item: biscuit, qty: '1' },
+      { ...blankPart(), item: null, qty: '1' },
+    ];
+    const combo = recipeBody('c', 'combo', rows, '40');
+    expect(combo.kind).toBe('virtual');
+    expect(combo.charges).toBeUndefined();
+    expect(combo.lines.map((l) => l.item_id)).toEqual(['tea', 'bis']);
+    const kit = recipeBody('k', 'kit', [{ ...blankPart(), item: box, qty: '1', packing: 'yes' }], '40');
+    expect(kit.kind).toBe('assembly');
+    expect(kit.lines[0].is_packing).toBeTrue();
+    expect(kit.charges).toEqual([{ type: 'labor', description: 'Labor', amount_per_unit: '40.0000' }]);
+  });
+
+  it('estimates the combo cost and margin from the last cost of the parts', () => {
+    const c = recipeCost([{ ...blankPart(), item: tea, qty: '1' }, { ...blankPart(), item: biscuit, qty: '1' }], '', '70');
+    expect(c).toEqual({ parts: '50.00', total: '50.00', margin: '20.00', marginPct: '28.6' });
+  });
+
+  it('reads the labor per unit of a saved recipe', () => {
+    expect(laborOf(null)).toBe('');
+    expect(laborOf({ charges: [{ type: 'labor', description: 'Labor', amount_per_unit: '40.0000' }] } as never)).toBe('40.00');
   });
 });
