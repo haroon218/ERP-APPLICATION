@@ -19,6 +19,7 @@ import {
 import { dateOnly } from '../../shared/util/dates';
 import { dec, formatMoney, sum, toFixed } from '../../shared/util/decimal';
 import { loadState, today } from '../../shared/util/load';
+import { InstallmentsCard } from './installments.card';
 import { SALE_KINDS, invoicePayState } from './invoice-list.page';
 import { Invoice, InvoiceLine, SalesApi } from './sales.api';
 
@@ -46,6 +47,7 @@ export function returnable(l: Pick<InvoiceLine, 'qty' | 'returned_qty'>): string
     PageHeaderComponent,
     ProblemNoteComponent,
     SkeletonComponent,
+    InstallmentsCard,
   ],
   template: `
     @if (inv.error(); as err) {
@@ -127,6 +129,9 @@ export function returnable(l: Pick<InvoiceLine, 'qty' | 'returned_qty'>): string
             </tfoot>
           </table>
         </erp-card>
+        @if (v.status === 'posted' && hasCustomer() && canPlan) {
+          <erp-installments-card [invoiceId]="v.id" [open]="v.open_amount ?? '0'" />
+        }
       </div>
     }
 
@@ -156,6 +161,7 @@ export class InvoiceDetailPage {
   protected readonly canReturn = this.auth.can('sales.return.post');
   protected readonly canSeeKhata = this.auth.can('reports.credit.view') || this.auth.can('acct.receipt.view');
   protected readonly seeProfit = this.auth.can('sales.profit.view');
+  protected readonly canPlan = this.auth.can('sales.installment_plan.view');
   protected readonly inv = loadState<Invoice>();
   protected readonly cancelOpen = signal(false);
   protected readonly reason = signal('');

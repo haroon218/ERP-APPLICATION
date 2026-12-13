@@ -124,7 +124,15 @@
       "salaries": "الرواتب",
       "loansAndAdvances": "القروض والسلف",
       "monthlyInputs": "المدخلات الشهرية",
-      "payrollSetup": "إعداد الرواتب"
+      "payrollSetup": "إعداد الرواتب",
+      "quotations": "عروض الأسعار",
+      "salesOrders": "أوامر البيع",
+      "deliveries": "التسليمات",
+      "dueList": "قائمة المستحقات",
+      "commissions": "العمولات",
+      "requisitions": "طلبات الشراء الداخلية",
+      "priceRequests": "طلبات عروض الأسعار",
+      "purchaseReturns": "مرتجعات المشتريات"
     }
   },
   "supervisor": {

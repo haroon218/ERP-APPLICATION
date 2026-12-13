@@ -124,7 +124,15 @@
       "salaries": "Salaries",
       "loansAndAdvances": "Loans and Advances",
       "monthlyInputs": "Monthly Inputs",
-      "payrollSetup": "Payroll Setup"
+      "payrollSetup": "Payroll Setup",
+      "quotations": "Quotations",
+      "salesOrders": "Sales Orders",
+      "deliveries": "Deliveries",
+      "dueList": "Due List",
+      "commissions": "Commissions",
+      "requisitions": "Requisitions",
+      "priceRequests": "Price Requests",
+      "purchaseReturns": "Purchase Returns"
     }
   },
   "supervisor": {

@@ -124,7 +124,15 @@
       "salaries": "تنخواہیں",
       "loansAndAdvances": "قرضے اور ایڈوانس",
       "monthlyInputs": "ماہانہ اندراجات",
-      "payrollSetup": "پے رول سیٹ اپ"
+      "payrollSetup": "پے رول سیٹ اپ",
+      "quotations": "کوٹیشنز",
+      "salesOrders": "سیلز آرڈرز",
+      "deliveries": "ڈیلیوریاں",
+      "dueList": "واجبات کی فہرست",
+      "commissions": "کمیشن",
+      "requisitions": "خریداری کی درخواستیں",
+      "priceRequests": "قیمت کی درخواستیں",
+      "purchaseReturns": "خریداری کی واپسی"
     }
   },
   "supervisor": {

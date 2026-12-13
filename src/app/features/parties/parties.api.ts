@@ -37,7 +37,7 @@ export interface Party {
   email: string | null;
   tax_id: string | null;
   version: number;
-  customer?: { credit_limit: string; credit_days: number; credit_policy: string; payment_term_id?: string | null } | null;
+  customer?: { credit_limit: string; credit_days: number; credit_policy: string; payment_term_id?: string | null; salesperson_id?: string | null } | null;
   vendor?: { credit_days: number; lead_time_days: number; payment_term_id?: string | null } | null;
   addresses?: PartyAddress[] | null;
 }
@@ -59,6 +59,10 @@ export interface PartyInput {
   credit_days: number;
   /** Sell past the limit with a warning, or block the sale. */
   credit_policy: 'warn' | 'block';
+  /** HR employee whose commission this customer's sales earn; '' = none. */
+  salesperson_id: string;
+  /** Kept as it was: the form does not edit it. */
+  payment_term_id: string;
 }
 
 /** Wire party → form values. */
@@ -76,13 +80,21 @@ export function partyToInput(p: Party): PartyInput {
     credit_limit: p.customer?.credit_limit ?? '0',
     credit_days: p.customer?.credit_days ?? p.vendor?.credit_days ?? 0,
     credit_policy: p.customer?.credit_policy === 'block' ? 'block' : 'warn',
+    salesperson_id: p.customer?.salesperson_id ?? '',
+    payment_term_id: p.customer?.payment_term_id ?? '',
   };
 }
 
 function profiles(v: PartyInput): Pick<Party, 'customer' | 'vendor'> {
   return {
     customer: v.is_customer
-      ? { credit_limit: toMoneyString(v.credit_limit || '0'), credit_days: v.credit_days, credit_policy: v.credit_policy }
+      ? {
+          credit_limit: toMoneyString(v.credit_limit || '0'),
+          credit_days: v.credit_days,
+          credit_policy: v.credit_policy,
+          salesperson_id: v.salesperson_id || null,
+          payment_term_id: v.payment_term_id || null,
+        }
       : undefined,
     vendor: v.is_vendor ? { credit_days: v.credit_days, lead_time_days: 0 } : undefined,
   };
@@ -162,6 +174,8 @@ export function blankParty(kind: PartyKind): PartyInput {
     credit_limit: '0',
     credit_days: 0,
     credit_policy: 'warn',
+    salesperson_id: '',
+    payment_term_id: '',
   };
 }
 

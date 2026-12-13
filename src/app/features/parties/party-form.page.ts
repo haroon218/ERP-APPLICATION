@@ -14,6 +14,7 @@ import {
   SelectComponent,
   SkeletonComponent,
 } from '../../shared/ui';
+import { SalesDocsApi } from '../sales/orders.api';
 import { PartiesApi, PartyInput, PartyKind, blankParty, partyToInput, validateParty } from './parties.api';
 
 @Component({
@@ -89,6 +90,11 @@ import { PartiesApi, PartyInput, PartyKind, blankParty, partyToInput, validatePa
               <erp-form-field label="Over the limit" hint="Warn the seller, or stop the sale until a manager allows it.">
                 <erp-select [options]="policies" [value]="v().credit_policy" (valueChange)="set('credit_policy', $event ?? 'warn')" ariaLabel="Credit policy" />
               </erp-form-field>
+              @if (staff().length) {
+                <erp-form-field label="Salesperson" hint="Earns the commission on this customer's sales.">
+                  <erp-select [options]="staff()" [value]="v().salesperson_id" (valueChange)="set('salesperson_id', $event ?? '')" ariaLabel="Salesperson" />
+                </erp-form-field>
+              }
             }
             <erp-form-field label="Credit days" [hint]="isCustomer() ? 'Days the customer has to pay a bill.' : 'Days you have to pay a bill.'" [error]="errors()['credit_days']">
               <erp-decimal-input [value]="'' + v().credit_days" (valueChange)="setDays($event)" [precision]="0" [invalid]="!!errors()['credit_days']" ariaLabel="Credit days" />
@@ -146,7 +152,13 @@ export class PartyFormPage {
     { value: 'block' as const, label: 'Block the sale' },
   ];
 
+  /** Employees and users who can be the salesperson (empty without access to either list). */
+  protected readonly staff = signal<{ value: string; label: string }[]>([]);
+
   constructor() {
+    inject(SalesDocsApi)
+      .salespeople()
+      .subscribe((s) => this.staff.set(s.length ? [{ value: '', label: 'No salesperson' }, ...s] : []));
     inject(ShortcutService).registerFor(inject(DestroyRef), [
       { combo: 'ctrl+s', description: 'Save', handler: () => this.save() },
     ]);

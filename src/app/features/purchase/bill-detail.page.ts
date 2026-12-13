@@ -22,6 +22,7 @@ import { dec, formatMoney } from '../../shared/util/decimal';
 import { loadState, today } from '../../shared/util/load';
 import { statusLabel, statusTone } from '../../shared/util/status';
 import { billPayState } from './bill-list.page';
+import { hasId } from '../../shared/util/ids';
 import { Bill, Match, PurchaseApi } from './purchase.api';
 
 /** One vendor bill: lines, the three-way match with order and receipt, cancel and pay. */
@@ -55,8 +56,11 @@ import { Bill, Match, PurchaseApi } from './purchase.api';
       @let b = bill.data()!;
       <erp-page-header [title]="'Vendor bill ' + b.doc_no" [subtitle]="b.vendor_name">
         <a erp-button routerLink="/purchase/bills">All bills</a>
-        @if (b.grn_id) {
+        @if (has(b.grn_id)) {
           <a erp-button [routerLink]="['/purchase/grns', b.grn_id]">Goods receipt</a>
+        }
+        @if (b.status === 'posted' && canReturn) {
+          <a erp-button routerLink="/purchase/returns/new" [queryParams]="{ bill: b.id }">Return to vendor</a>
         }
         @if (b.status !== 'cancelled' && canCancel) {
           <button erp-button variant="danger" type="button" (click)="cancelOpen.set(true)">Cancel bill</button>
@@ -100,7 +104,7 @@ import { Bill, Match, PurchaseApi } from './purchase.api';
           </table>
         </erp-card>
 
-        @if (b.grn_id) {
+        @if (has(b.grn_id)) {
           <erp-card title="Three-way match (order · receipt · bill)" [flush]="true">
             @if (match.error(); as err) {
               <erp-error-state [problem]="err" (retry)="loadMatch()" />
@@ -168,6 +172,8 @@ export class BillDetailPage {
   readonly id = input.required<string>();
 
   protected readonly canCancel = inject(AuthStore).can('purchase.bill.cancel');
+  protected readonly canReturn = inject(AuthStore).can('purchase.return.create');
+  protected readonly has = hasId;
   protected readonly bill = loadState<Bill>();
   protected readonly match = loadState<Match>();
   protected readonly cancelOpen = signal(false);
@@ -203,7 +209,7 @@ export class BillDetailPage {
 
   protected load(): void {
     this.bill.run(this.api.bill(this.id()), (b) => {
-      if (b.grn_id) this.loadMatch();
+      if (hasId(b.grn_id)) this.loadMatch();
     });
   }
 

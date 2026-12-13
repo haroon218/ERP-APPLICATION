@@ -47,6 +47,48 @@ export const PURCHASE_ROUTES: Routes = [
     loadComponent: () => import('./grn.page').then((m) => m.GrnPage),
   },
   {
+    path: 'requisitions',
+    title: 'Requisitions',
+    canActivate: [permissionGuard('purchase.requisition.view')],
+    loadComponent: () => import('./requisitions.page').then((m) => m.RequisitionListPage),
+  },
+  {
+    path: 'requisitions/new',
+    title: 'New requisition',
+    canActivate: [permissionGuard('purchase.requisition.create')],
+    loadComponent: () => import('./requisitions.page').then((m) => m.RequisitionFormPage),
+  },
+  {
+    path: 'requisitions/:id',
+    title: 'Requisition',
+    canActivate: [permissionGuard('purchase.requisition.view')],
+    loadComponent: () => import('./requisitions.page').then((m) => m.RequisitionDetailPage),
+  },
+  {
+    path: 'rfqs',
+    title: 'Price requests',
+    canActivate: [permissionGuard('purchase.rfq.view')],
+    loadComponent: () => import('./rfq.page').then((m) => m.RfqListPage),
+  },
+  {
+    path: 'rfqs/:id',
+    title: 'Price request',
+    canActivate: [permissionGuard('purchase.rfq.view')],
+    loadComponent: () => import('./rfq.page').then((m) => m.RfqDetailPage),
+  },
+  {
+    path: 'returns',
+    title: 'Purchase returns',
+    canActivate: [permissionGuard('purchase.return.view')],
+    loadComponent: () => import('./purchase-returns.page').then((m) => m.PurchaseReturnListPage),
+  },
+  {
+    path: 'returns/new',
+    title: 'Return to vendor',
+    canActivate: [permissionGuard('purchase.return.create')],
+    loadComponent: () => import('./purchase-returns.page').then((m) => m.PurchaseReturnPage),
+  },
+  {
     path: 'bills',
     title: 'Vendor bills',
     canActivate: [permissionGuard('purchase.bill.view')],
