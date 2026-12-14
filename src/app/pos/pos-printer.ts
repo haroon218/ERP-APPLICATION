@@ -96,11 +96,16 @@ export class PosPrinter {
     const frame = this.doc.createElement('iframe');
     frame.setAttribute('aria-hidden', 'true');
     frame.style.cssText = 'position:fixed;inset-inline-end:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+    const before = this.doc.activeElement as HTMLElement | null;
     frame.onload = () => {
       try {
         frame.contentWindow?.focus();
         frame.contentWindow?.print();
       } finally {
+        // Give the keyboard back to the page: with focus left in the frame, the till's shortcuts stop working.
+        this.doc.defaultView?.focus();
+        if (before && before !== this.doc.body && before.isConnected) before.focus();
+        else frame.blur();
         setTimeout(() => frame.remove(), 60_000);
       }
     };

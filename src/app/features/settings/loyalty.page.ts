@@ -126,8 +126,11 @@ export class LoyaltyPage {
 
   private load(): void {
     this.api.loyaltyProgram().subscribe({
-      next: (x) => this.p.set({ points_per_unit: x.points_per_unit, point_value: x.point_value, min_redeem_points: x.min_redeem_points, is_active: x.is_active, version: x.version }),
-      error: () => undefined, // 404: no programme yet
+      // Version 0: no programme yet; keep the suggested starting values.
+      next: (x) => {
+        if (x.version) this.p.set({ points_per_unit: x.points_per_unit, point_value: x.point_value, min_redeem_points: x.min_redeem_points, is_active: x.is_active, version: x.version });
+      },
+      error: () => undefined,
     });
   }
 

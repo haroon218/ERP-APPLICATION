@@ -105,6 +105,11 @@ import { CountLine, ShelfApi, countBody, countDiff, countProblem } from './shelf
     .count input {
       width: 110px;
       text-align: end;
+      padding: 4px 8px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      background: var(--surface);
+      color: inherit;
     }
     .bad {
       display: block;
@@ -226,7 +231,8 @@ export class StockCountPage {
         if (doc.status === 'submitted') {
           this.toast.warning(`Count ${doc.doc_no} is waiting for approval`, `Value ${formatMoney(doc.total_value)}.`);
         } else {
-          this.toast.success(`Count ${doc.doc_no} posted`, `${this.changed().length} items corrected, value ${formatMoney(doc.total_value)}.`);
+          const short = this.changed().filter((l) => this.isShort(l)).length;
+          this.toast.success(`Count ${doc.doc_no} posted`, `${short} items short, ${this.changed().length - short} over. See Reports → Shrinkage for the value.`);
         }
         this.load();
       },

@@ -1276,7 +1276,7 @@ export class PosPage {
   // ---------- price check (X1): price, stock and the offer running now, without ringing it up ----------
 
   protected readonly pcCode = signal('');
-  protected readonly pcResult = signal<{ item: LookupResult; promo: string } | null>(null);
+  protected readonly pcResult = signal<{ item: LookupResult; promo: string; one?: string; ten?: string } | null>(null);
   protected readonly pcMissing = signal(false);
 
   protected openPriceCheck(): void {
@@ -1308,7 +1308,11 @@ export class PosPage {
     this.api.quotePromotions([{ item_id: item.item_id, qty: '1.000000', unit_price: toMoneyString(item.price) }, { item_id: item.item_id, qty: '10.000000', unit_price: toMoneyString(item.price) }]).subscribe({
       next: (q) => {
         const hit = q.lines.find((l) => dec(l.discount || '0').gt(0));
-        if (hit && this.pcResult()?.item === item) this.pcResult.set({ item: item!, promo: hit.name ?? '' });
+        if (!hit || this.pcResult()?.item !== item) return;
+        const price = dec(item!.price);
+        const one = price.minus(dec(q.lines[0]?.discount || '0'));
+        const ten = price.times(10).minus(dec(q.lines[1]?.discount || '0'));
+        this.pcResult.set({ item: item!, promo: hit.name ?? '', one: toMoneyString(one), ten: toMoneyString(ten) });
       },
       error: () => undefined,
     });

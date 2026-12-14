@@ -552,7 +552,7 @@
             <p class="big num">{{ money(r.item.price) }} <span class="muted">/ {{ r.item.uom }}</span></p>
             <p class="muted">{{ 'pos.priceCheck.stock' | transloco: { qty: qtyText(r.item.stock), uom: r.item.base_uom } }}</p>
             @if (r.promo) {
-              <p class="promo">{{ r.promo }}</p>
+              <p class="promo" data-pc-offer>{{ 'pos.priceCheck.offer' | transloco: { name: r.promo, one: money(r.one ?? r.item.price), ten: money(r.ten ?? '0') } }}</p>
             }
           </div>
         } @else if (pcMissing()) {

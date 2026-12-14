@@ -436,6 +436,7 @@
     "check": "Check",
     "add": "Add to sale",
     "stock": "In stock: {{qty}} {{uom}}",
-    "notFound": "No item has this code."
+    "notFound": "No item has this code.",
+    "offer": "{{name}}: 1 for {{one}}, 10 for {{ten}}"
   }
 }
