@@ -133,6 +133,7 @@ export const NAV: NavGroup[] = [
       { label: 'Companies', route: '/settings/companies', permission: ['core.company.view', 'core.company.create'], keywords: 'business legal tax currency fiscal year' },
       { label: 'Branches', route: '/settings/branches', permission: 'core.branch.view', keywords: 'shop outlet location store' },
       { label: 'Warehouses', route: '/settings/warehouses', permission: 'core.warehouse.view', keywords: 'godown store location bins' },
+      { label: 'Modules', route: '/settings/modules', permission: 'core.settings.manage', keywords: 'switch on off features pos restaurant manufacturing hr payroll plan' },
       { label: 'Users', route: '/settings/users', permission: 'core.user.view', keywords: 'staff login sign in password role access two-factor pin' },
       { label: 'Roles & Permissions', route: '/settings/roles', permission: 'core.role.view', keywords: 'access menu sidebar what each role sees' },
       { label: 'POS Registers', route: '/settings/pos-registers', permission: 'pos.register.manage', keywords: 'till terminal counter cashier receipt printer' },

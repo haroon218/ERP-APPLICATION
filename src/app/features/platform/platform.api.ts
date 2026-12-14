@@ -42,6 +42,31 @@ export interface TenantSummary {
 /** GET /platform/tenants/{id} (core.TenantDetail). */
 export interface TenantDetail extends TenantSummary {
   owner_emails: string[];
+  /** The subscription plan (S2, ADR-0045); null: no plan, no limits. */
+  plan: Plan | null;
+  /** What the account has of each limited thing. */
+  usage: Partial<Record<string, number>>;
+  status_reason: string | null;
+}
+
+/** GET /platform/plans item (plans.Plan). */
+export interface Plan {
+  id: string;
+  code: string;
+  name: string;
+  description: string;
+  /** users, branches, registers, companies; a missing key has no limit. */
+  limits: Record<string, number>;
+  /** Modules the plan allows; empty: every module. */
+  modules: string[];
+}
+
+/** The limited things, in display order. */
+export const LIMIT_KINDS = ['users', 'branches', 'registers', 'companies'] as const;
+
+/** The switchable modules a plan allows (all without a plan or with an open plan). */
+export function planModules(plan: Plan | null | undefined, modules: readonly string[]): string[] {
+  return !plan || !plan.modules.length ? [...modules] : modules.filter((m) => plan.modules.includes(m));
 }
 
 /** GET /platform/tenants/{id}/companies item (core.PlatformCompany). */
@@ -79,6 +104,7 @@ export interface ProvisionBody {
   owner_email: string;
   owner_password: string;
   modules: string[];
+  plan?: string;
 }
 
 /** POST /platform/tenants response (core.ProvisionResult). */
@@ -160,6 +186,7 @@ export interface AccountForm {
   timezone: string;
   industry_template: string;
   modules: string[];
+  plan: string;
   owner_name: string;
   owner_email: string;
   owner_password: string;
@@ -182,6 +209,7 @@ export function blankAccount(): AccountForm {
     timezone: 'Asia/Karachi',
     industry_template: '',
     modules: [...PICKABLE_MODULES],
+    plan: '',
     owner_name: '',
     owner_email: '',
     owner_password: '',
@@ -225,6 +253,7 @@ export function accountBody(f: AccountForm): ProvisionBody {
     owner_email: f.owner_email.trim().toLowerCase(),
     owner_password: f.owner_password,
     modules: pickable(f.modules),
+    ...(f.plan ? { plan: f.plan } : {}),
   };
 }
 
@@ -306,6 +335,16 @@ export class PlatformApi {
       { modules: pickable(modules), version },
       { platform: true, silent: true },
     );
+  }
+
+  plans(): Observable<Plan[]> {
+    return this.api.list<Plan>('/platform/plans', undefined, { platform: true, silent: true }).pipe(map((p) => p.data));
+  }
+  setPlan(tenantId: string, plan: string): Observable<TenantDetail> {
+    return this.api.put<TenantDetail>(`/platform/tenants/${tenantId}/plan`, { plan }, { platform: true, silent: true });
+  }
+  setStatus(tenantId: string, status: 'active' | 'suspended', reason: string): Observable<TenantDetail> {
+    return this.api.put<TenantDetail>(`/platform/tenants/${tenantId}/status`, { status, reason }, { platform: true, silent: true });
   }
 
   /** "Manage account": a tenant session for the account's super admin user (ADR-0032). */

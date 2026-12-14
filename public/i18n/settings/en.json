@@ -302,5 +302,34 @@
     "uses": "Used",
     "empty": "No coupons yet.",
     "saved": "Coupon {{ code }} saved."
+  },
+  "modules": {
+    "title": "Modules",
+    "subtitle": "Switch this company’s modules on and off. Switching one off hides its screens; no data is removed.",
+    "plan": "Your plan: {{plan}}",
+    "noPlan": "Modules",
+    "alwaysOn": "always on",
+    "notInPlan": "not in your plan",
+    "hint": "Greyed-out modules are not in your plan. Ask your service provider to change the plan.",
+    "undo": "Undo changes",
+    "save": "Save modules",
+    "saved": "Modules saved. The menu now shows the modules that are on.",
+    "loading": "Loading…",
+    "names": {
+      "quick_flows": "Quick flows",
+      "pos": "Point of Sale",
+      "restaurant": "Restaurant",
+      "wms": "Warehouse (WMS)",
+      "assembly": "Assembly & break bulk",
+      "manufacturing": "Manufacturing",
+      "credit": "Customer credit (khata)",
+      "hr": "HR",
+      "payroll": "Payroll",
+      "purchase_advanced": "Purchase orders & approvals",
+      "sales_advanced": "Sales orders & delivery",
+      "projects": "Projects",
+      "fixed_assets": "Fixed assets",
+      "multi_currency": "Multi-currency"
+    }
   }
 }

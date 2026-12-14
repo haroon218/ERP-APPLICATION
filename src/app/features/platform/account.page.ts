@@ -22,6 +22,8 @@ import { ModulePickerComponent } from './module-picker';
 import {
   CompanyForm,
   IndustryTemplate,
+  LIMIT_KINDS,
+  Plan,
   PlatformApi,
   PlatformCompany,
   TenantDetail,
@@ -80,6 +82,42 @@ import {
             <p class="muted">{{ 'platform.account.noOwners' | transloco }}</p>
           }
           <p class="muted hint">{{ 'platform.account.signInHint' | transloco: { slug: tenant()!.slug } }}</p>
+        </erp-card>
+
+        <erp-card [title]="'platform.plan.card' | transloco">
+          <dl class="facts">
+            <div>
+              <dt>{{ 'platform.plan.label' | transloco }}</dt>
+              <dd>{{ tenant()!.plan?.name ?? ('platform.plan.none' | transloco) }}</dd>
+            </div>
+            @for (k of limitKinds; track k) {
+              <div>
+                <dt>{{ 'platform.plan.' + k | transloco }}</dt>
+                <dd [class.full]="atLimit(k)">{{ tenant()!.usage[k] ?? 0 }} / {{ tenant()!.plan?.limits?.[k] ?? '∞' }}</dd>
+              </div>
+            }
+            <div>
+              <dt>{{ 'platform.plan.status' | transloco }}</dt>
+              <dd>{{ 'platform.status.' + tenant()!.status | transloco }}@if (tenant()!.status_reason; as why) { · {{ why }} }</dd>
+            </div>
+          </dl>
+          <erp-problem-note [problem]="planError()" />
+          <div class="plan-row">
+            <erp-form-field [label]="'platform.plan.change' | transloco">
+              <erp-select [options]="planOptions()" [value]="planDraft()" (valueChange)="planDraft.set($event ?? '')" [ariaLabel]="'platform.plan.change' | transloco" />
+            </erp-form-field>
+            <button erp-button type="button" [loading]="planSaving()" [disabled]="planDraft() === (tenant()!.plan?.code ?? '')" (click)="savePlan()">{{ 'platform.plan.save' | transloco }}</button>
+          </div>
+          <div class="plan-row">
+            @if (tenant()!.status === 'suspended') {
+              <button erp-button variant="primary" type="button" [loading]="statusSaving()" (click)="setStatus('active')">{{ 'platform.plan.reactivate' | transloco }}</button>
+            } @else {
+              <erp-form-field [label]="'platform.plan.reason' | transloco" [hint]="'platform.plan.reasonHint' | transloco">
+                <erp-input [value]="reason()" (valueChange)="reason.set($event)" [ariaLabel]="'platform.plan.reason' | transloco" />
+              </erp-form-field>
+              <button erp-button variant="danger" type="button" [loading]="statusSaving()" [disabled]="!reason().trim()" (click)="setStatus('suspended')">{{ 'platform.plan.suspend' | transloco }}</button>
+            }
+          </div>
         </erp-card>
 
         @if (adding()) {
@@ -203,6 +241,16 @@ import {
       flex-wrap: wrap;
       gap: var(--sp-2);
     }
+    .plan-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: var(--sp-3);
+      margin-top: var(--sp-3);
+    }
+    .full {
+      color: var(--danger);
+    }
     .actions {
       display: flex;
       gap: var(--sp-2);
@@ -239,6 +287,60 @@ export class PlatformAccountPage {
   protected readonly modulesSaving = signal(false);
   protected readonly modulesError = signal<ProblemDetails | null>(null);
 
+  // ---- plan and status (S2, ADR-0045) ----
+  protected readonly limitKinds = LIMIT_KINDS;
+  protected readonly plans = signal<Plan[]>([]);
+  protected readonly planDraft = signal('');
+  protected readonly planSaving = signal(false);
+  protected readonly statusSaving = signal(false);
+  protected readonly planError = signal<ProblemDetails | null>(null);
+  protected readonly reason = signal('');
+  protected readonly planOptions = computed(() => [
+    { value: '', label: this.t()('platform.plan.none') },
+    ...this.plans().map((x) => ({ value: x.code, label: x.name })),
+  ]);
+
+  protected atLimit(kind: string): boolean {
+    const tn = this.tenant();
+    const limit = tn?.plan?.limits?.[kind];
+    return limit != null && (tn?.usage?.[kind] ?? 0) >= limit;
+  }
+
+  protected savePlan(): void {
+    if (this.planSaving()) return;
+    this.planSaving.set(true);
+    this.planError.set(null);
+    this.api.setPlan(this.id(), this.planDraft()).subscribe({
+      next: (tn) => {
+        this.planSaving.set(false);
+        this.tenant.set(tn);
+        this.toast.success(this.t()('platform.plan.saved', { plan: tn.plan?.name ?? this.t()('platform.plan.none') }));
+      },
+      error: (e: unknown) => {
+        this.planSaving.set(false);
+        this.planError.set(toProblem(e));
+      },
+    });
+  }
+
+  protected setStatus(status: 'active' | 'suspended'): void {
+    if (this.statusSaving()) return;
+    this.statusSaving.set(true);
+    this.planError.set(null);
+    this.api.setStatus(this.id(), status, this.reason().trim()).subscribe({
+      next: (tn) => {
+        this.statusSaving.set(false);
+        this.tenant.set(tn);
+        this.reason.set('');
+        this.toast.success(this.t()(status === 'suspended' ? 'platform.plan.suspended' : 'platform.plan.reactivated'));
+      },
+      error: (e: unknown) => {
+        this.statusSaving.set(false);
+        this.planError.set(toProblem(e));
+      },
+    });
+  }
+
   protected readonly subtitle = computed(() => {
     const tn = this.tenant();
     return tn ? `${tn.slug} · ${this.t()(`platform.status.${tn.status}`)}` : '';
@@ -250,6 +352,7 @@ export class PlatformAccountPage {
   ]);
 
   constructor() {
+    this.api.plans().subscribe({ next: (list) => this.plans.set(list), error: () => this.plans.set([]) });
     effect(() => {
       if (this.id()) untracked(() => this.load());
     });
@@ -265,6 +368,7 @@ export class PlatformAccountPage {
           next: (list) => {
             this.companies.set(list);
             this.tenant.set(tn);
+            this.planDraft.set(tn.plan?.code ?? '');
           },
           error: (e: unknown) => this.loadError.set(toProblem(e)),
         });

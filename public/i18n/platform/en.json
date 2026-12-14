@@ -131,5 +131,25 @@
     "currency": "Three letters, e.g. PKR.",
     "code": "1–20 letters, digits, hyphen or underscore, starting with a letter or digit.",
     "mfaCode": "Enter the 6-digit code."
+  },
+  "plan": {
+    "label": "Plan",
+    "card": "Plan and status",
+    "none": "No plan (no limits)",
+    "formHint": "Limits users, branches, registers and companies, and the modules the companies may use.",
+    "users": "Users",
+    "branches": "Branches",
+    "registers": "Active registers",
+    "companies": "Companies",
+    "status": "Status",
+    "change": "Change plan",
+    "save": "Save plan",
+    "saved": "The account is now on {{plan}}.",
+    "reason": "Reason to suspend",
+    "reasonHint": "Shown on the account; the staff cannot sign in while suspended.",
+    "suspend": "Suspend account",
+    "reactivate": "Reactivate account",
+    "suspended": "The account is suspended.",
+    "reactivated": "The account is active again."
   }
 }

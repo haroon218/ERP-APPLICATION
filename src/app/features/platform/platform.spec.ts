@@ -18,6 +18,7 @@ import { PlatformAccountsPage } from './accounts.page';
 import { PlatformSignInPage } from './platform-sign-in.page';
 import {
   PICKABLE_MODULES,
+  Plan,
   PlatformCompany,
   TenantDetail,
   accountBody,
@@ -40,6 +41,17 @@ const DETAIL: TenantDetail = {
   status: 'active',
   created_at: '2026-12-01T10:00:00Z',
   owner_emails: ['owner@acme.test'],
+  plan: null,
+  usage: { users: 1, branches: 1, registers: 0, companies: 1 },
+  status_reason: null,
+};
+const STARTER: Plan = {
+  id: 'p1',
+  code: 'starter',
+  name: 'Starter',
+  description: '',
+  limits: { users: 5, branches: 1, registers: 2, companies: 1 },
+  modules: ['quick_flows', 'pos', 'restaurant', 'credit', 'assembly'],
 };
 const MAIN: PlatformCompany = {
   id: 'c1',
@@ -317,6 +329,7 @@ describe('platform console', () => {
     signInOperator();
     const f = await render(PlatformAccountFormPage);
     one('GET', '/api/v1/platform/industry-templates').flush(page(TEMPLATES));
+    one('GET', '/api/v1/platform/plans').flush(page([STARTER]));
     await f.whenStable();
     expect(text(f)).toContain('It cannot be changed later.');
     const ticked = (): string[] =>
@@ -371,10 +384,12 @@ describe('platform console', () => {
   it('Account: owners, companies with modules, edit modules with the version, add a company', async () => {
     signInOperator();
     const f = await render(PlatformAccountPage, { id: 't1' });
+    one('GET', '/api/v1/platform/plans').flush(page([STARTER]));
     one('GET', '/api/v1/platform/tenants/t1').flush(DETAIL);
     one('GET', '/api/v1/platform/tenants/t1/companies').flush(page([MAIN]));
     await f.whenStable();
     expect(text(f)).toContain('owner@acme.test');
+    expect(text(f)).toContain('No plan (no limits)');
     expect(text(f)).toContain('MAIN · Acme Traders');
     expect(text(f)).toContain('Point of Sale');
     expect(text(f)).toContain('Customer credit (khata)');
@@ -409,6 +424,36 @@ describe('platform console', () => {
     post.flush({ ...MAIN, id: 'c2', code: 'SIS', name: 'Sister Co', version: 1 });
     await f.whenStable();
     expect(text(f)).toContain('SIS · Sister Co');
+    ctrl.verify();
+  });
+
+  it('Account: plan with usage against limits, then suspend with a reason and reactivate', async () => {
+    signInOperator();
+    const f = await render(PlatformAccountPage, { id: 't1' });
+    one('GET', '/api/v1/platform/plans').flush(page([STARTER]));
+    one('GET', '/api/v1/platform/tenants/t1').flush(DETAIL);
+    one('GET', '/api/v1/platform/tenants/t1/companies').flush(page([MAIN]));
+    await f.whenStable();
+    setSignal(f, 'planDraft', 'starter');
+    call(f, 'savePlan');
+    const put = one('PUT', '/api/v1/platform/tenants/t1/plan');
+    expect(put.request.body).toEqual({ plan: 'starter' });
+    put.flush({ ...DETAIL, plan: STARTER });
+    await f.whenStable();
+    expect(text(f)).toContain('Starter');
+    expect(text(f)).toContain('1 / 1'); // one company of one: at the limit
+    setSignal(f, 'reason', '  Unpaid invoice  ');
+    call(f, 'setStatus', 'suspended');
+    const sus = one('PUT', '/api/v1/platform/tenants/t1/status');
+    expect(sus.request.body).toEqual({ status: 'suspended', reason: 'Unpaid invoice' });
+    sus.flush({ ...DETAIL, plan: STARTER, status: 'suspended', status_reason: 'Unpaid invoice' });
+    await f.whenStable();
+    expect(text(f)).toContain('Unpaid invoice');
+    expect(text(f)).toContain('Reactivate account');
+    call(f, 'setStatus', 'active');
+    one('PUT', '/api/v1/platform/tenants/t1/status').flush({ ...DETAIL, plan: STARTER });
+    await f.whenStable();
+    expect(text(f)).toContain('Suspend account');
     ctrl.verify();
   });
 

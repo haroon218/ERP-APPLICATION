@@ -16,6 +16,8 @@ import { ModulePickerComponent } from './module-picker';
 import {
   AccountForm,
   IndustryTemplate,
+  Plan,
+  planModules,
   MIN_PASSWORD,
   PlatformApi,
   ProvisionResult,
@@ -93,6 +95,9 @@ import {
           <div class="doc-head">
             <erp-form-field [label]="'platform.form.template' | transloco" [hint]="'platform.form.templateHint' | transloco" [error]="errors()['industry_template']">
               <erp-select [options]="templateOptions()" [value]="v().industry_template" (valueChange)="pickTemplate($event ?? '')" [ariaLabel]="'platform.form.template' | transloco" />
+            </erp-form-field>
+            <erp-form-field [label]="'platform.plan.label' | transloco" [hint]="'platform.plan.formHint' | transloco" [error]="errors()['plan']">
+              <erp-select [options]="planOptions()" [value]="v().plan" (valueChange)="pickPlan($event ?? '')" [ariaLabel]="'platform.plan.label' | transloco" />
             </erp-form-field>
           </div>
           @if (template(); as tpl) {
@@ -184,8 +189,14 @@ export class PlatformAccountFormPage {
     ...this.templates().map((x) => ({ value: x.code, label: x.name })),
   ]);
   protected readonly template = computed(() => this.templates().find((x) => x.code === this.v().industry_template) ?? null);
+  protected readonly plans = signal<Plan[]>([]);
+  protected readonly planOptions = computed(() => [
+    { value: '', label: this.t()('platform.plan.none') },
+    ...this.plans().map((x) => ({ value: x.code, label: x.name })),
+  ]);
 
   constructor() {
+    this.api.plans().subscribe({ next: (list) => this.plans.set(list), error: () => this.plans.set([]) });
     this.api.industryTemplates().subscribe({ next: (list) => this.templates.set(list), error: () => this.templates.set([]) });
   }
 
@@ -197,7 +208,14 @@ export class PlatformAccountFormPage {
   /** A template ticks its own modules; the operator can still change them. */
   protected pickTemplate(code: string): void {
     const tpl = this.templates().find((x) => x.code === code) ?? null;
-    this.v.update((v) => ({ ...v, industry_template: code, modules: modulesFor(tpl) }));
+    const plan = this.plans().find((x) => x.code === this.v().plan);
+    this.v.update((v) => ({ ...v, industry_template: code, modules: planModules(plan, modulesFor(tpl)) }));
+  }
+
+  /** A plan keeps only the modules it allows (S2, ADR-0045). */
+  protected pickPlan(code: string): void {
+    const plan = this.plans().find((x) => x.code === code);
+    this.v.update((v) => ({ ...v, plan: code, modules: planModules(plan, v.modules) }));
   }
 
   protected save(): void {

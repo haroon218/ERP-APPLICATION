@@ -18,6 +18,7 @@ const tables = () => import('./tables.page').then((m) => m.TablesPage);
 const menuChoices = () => import('./menu-choices.page').then((m) => m.MenuChoicesPage);
 const deals = () => import('./deals.page').then((m) => m.DealsPage);
 const delivery = () => import('./delivery.page').then((m) => m.DeliveryPage);
+const modules = () => import('./modules.page').then((m) => m.ModulesPage);
 const coupons = () => import('./coupons.page').then((m) => m.CouponsPage);
 const kitchens = () => import('./kitchens.page').then((m) => m.KitchensPage);
 
@@ -51,6 +52,7 @@ export const SETTINGS_ROUTES: Routes = [
       { path: 'tables', title: 'Tables', canActivate: [permissionGuard('pos.table.manage')], loadComponent: tables },
       { path: 'menu-choices', title: 'Menu Choices', canActivate: [permissionGuard('pos.menu.manage')], loadComponent: menuChoices },
       { path: 'deals', title: 'Deals', canActivate: [permissionGuard('pos.menu.manage')], loadComponent: deals },
+      { path: 'modules', title: 'Modules', canActivate: [permissionGuard('core.settings.manage')], loadComponent: modules },
       { path: 'coupons', title: 'Coupons', canActivate: [permissionGuard('pos.coupon.manage')], loadComponent: coupons },
       { path: 'kitchens', title: 'Kitchens', canActivate: [permissionGuard('pos.kitchen.setup')], loadComponent: kitchens },
       { path: 'delivery', title: 'Delivery', canActivate: [permissionGuard('pos.delivery.setup')], loadComponent: delivery },
