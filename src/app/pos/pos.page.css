@@ -200,3 +200,8 @@
 .choice-cell .pos-btn.choice { flex: 1; }
 .pick-count { position: absolute; top: -6px; inset-inline-end: -6px; min-width: 22px; height: 22px; border-radius: 11px; background: var(--color-success, #16a34a); color: #fff; font-size: 12px; font-weight: 700; display: grid; place-items: center; }
 .pick-less { position: absolute; bottom: -6px; inset-inline-end: -6px; width: 24px; height: 24px; border-radius: 12px; border: 1px solid var(--color-border, #d1d5db); background: #fff; cursor: pointer; font-weight: 700; }
+
+/* Order types and delivery (R3) */
+.order-types { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+.delivery-chip { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: start; width: 100%; }
+.floor-tabs { flex-wrap: wrap; margin-bottom: 10px; }

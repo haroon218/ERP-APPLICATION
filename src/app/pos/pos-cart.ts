@@ -1,5 +1,5 @@
 import { DecimalLike, dec, mul, sum, toFixed, toMoneyString, toQtyString } from '../shared/util/decimal';
-import { LookupLot, LookupResult, SaleInput, SaleLineInput, TenderInput, TenderMethod } from './pos.api';
+import { LookupLot, LookupResult, SaleInput, SaleLineInput, TenderInput, TenderMethod, DeliveryInput, DeliveryZone, OrderType } from './pos.api';
 
 /**
  * Register logic with no Angular in it: cart lines, totals, tenders, change and the sale body.
@@ -280,6 +280,7 @@ export function saleBody(o: {
   clientUuid: string;
   offlineAt?: string;
   date?: string;
+  order?: OrderInfo;
 }): SaleInput {
   const lines: SaleLineInput[] = o.lines.map((l) =>
     l.weight
@@ -309,7 +310,45 @@ export function saleBody(o: {
     tenders,
     client_uuid: o.clientUuid,
     offline_at: o.offlineAt,
+    ...orderFields(o.order),
   };
+}
+
+/** How the order is served (R3, ADR-0040): dine-in at a table, takeaway, or delivery. */
+export interface OrderInfo {
+  type: OrderType;
+  tableId?: string;
+  covers?: number;
+  delivery?: DeliveryInput;
+}
+
+function orderFields(o?: OrderInfo): Partial<SaleInput> {
+  if (!o) return {};
+  return {
+    order_type: o.type,
+    ...(o.type === 'dine_in' && o.tableId ? { table_id: o.tableId } : {}),
+    ...(o.type === 'dine_in' && o.covers ? { covers: o.covers } : {}),
+    ...(o.type === 'delivery' && o.delivery ? { delivery: o.delivery } : {}),
+  };
+}
+
+/** The cart's total before the delivery charge line. */
+function totalWithout(lines: CartLine[], itemId: string): string {
+  return cartTotals(lines.filter((l) => l.item_id !== itemId)).total;
+}
+
+/**
+ * A delivery bill carries its zone's charge once, as a line of the zone's charge item; an order of at
+ * least free_above delivers free. Any other zone's charge line is taken off.
+ */
+export function withDeliveryCharge(lines: CartLine[], zone: DeliveryZone | null, all: DeliveryZone[], item: LookupResult | null): CartLine[] {
+  const others = new Set(all.filter((z) => z.id !== zone?.id).map((z) => z.item_id));
+  let out = lines.filter((l) => !others.has(l.item_id));
+  if (!zone || !item) return out;
+  const free = zone.free_above && dec(totalWithout(out, zone.item_id)).gte(dec(zone.free_above));
+  out = out.filter((l) => l.item_id !== zone.item_id);
+  if (free || !dec(zone.charge).gt(0)) return out;
+  return [...out, { ...lineFromLookup({ ...item, price: zone.charge }, '1'), min_price: '0', service: true }];
 }
 
 /** "3*8964000123" sells 3; a plain code sells 1. */

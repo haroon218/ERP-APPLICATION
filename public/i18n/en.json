@@ -134,7 +134,8 @@
       "priceRequests": "Price Requests",
       "purchaseReturns": "Purchase Returns",
       "menuChoices": "Menu Choices",
-      "deals": "Deals"
+      "deals": "Deals",
+      "delivery": "Delivery"
     }
   },
   "supervisor": {

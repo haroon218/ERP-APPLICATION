@@ -138,6 +138,7 @@ export const NAV: NavGroup[] = [
       { label: 'Tables', route: '/settings/tables', permission: 'pos.table.manage', keywords: 'restaurant dining table kitchen service charge waiter' },
       { label: 'Menu Choices', route: '/settings/menu-choices', permission: 'pos.menu.manage', keywords: 'restaurant modifier variation size topping add-on extra choice option menu' },
       { label: 'Deals', route: '/settings/deals', permission: 'pos.menu.manage', keywords: 'restaurant deal combo meal bundle offer lunch happy hour' },
+      { label: 'Delivery', route: '/settings/delivery', permission: 'pos.delivery.setup', keywords: 'restaurant delivery area zone charge rider cash on delivery' },
     ],
   },
 ];

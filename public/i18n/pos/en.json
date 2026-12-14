@@ -93,7 +93,8 @@
     "card": "Card",
     "bank": "Bank",
     "wallet": "Wallet",
-    "cheque": "Cheque"
+    "cheque": "Cheque",
+    "cod": "Cash on delivery"
   },
   "done": {
     "posted": "Receipt {{ no }} posted.",
@@ -268,7 +269,8 @@
     "open": "Open since {{ time }}",
     "seats": "{{ n }} seats",
     "table": "Table {{ code }}",
-    "guests": "Guests"
+    "guests": "Guests",
+    "allFloors": "All"
   },
   "kitchen": {
     "button": "Send to kitchen",
@@ -300,5 +302,61 @@
   },
   "deals": {
     "closed": "{{item}} is not on sale now."
+  },
+  "orderType": {
+    "label": "Order type",
+    "dine_in": "Dine-in",
+    "takeaway": "Takeaway",
+    "delivery": "Delivery"
+  },
+  "menuGrid": {
+    "button": "Menu",
+    "title": "Menu",
+    "deals": "Deals",
+    "all": "All",
+    "empty": "No dishes here."
+  },
+  "delivery": {
+    "title": "Delivery details",
+    "board": "Deliveries",
+    "phone": "Phone",
+    "known": "Known number: {{ n }} orders before.",
+    "name": "Customer name",
+    "address": "Address",
+    "zone": "Area",
+    "noZone": "No delivery charge",
+    "freeAbove": "free from {{ amount }}",
+    "rider": "Rider",
+    "riderLater": "Choose when sending out",
+    "notes": "Notes for the rider",
+    "save": "Use these details",
+    "tab": {
+      "preparing": "Preparing",
+      "out": "Out",
+      "done": "Done",
+      "riders": "Riders"
+    },
+    "status": {
+      "preparing": "Preparing",
+      "out": "Out for delivery",
+      "delivered": "Delivered",
+      "returned": "Came back"
+    },
+    "order": "Order",
+    "customer": "Customer",
+    "onRoad": "On the road",
+    "cashDue": "Cash to hand in",
+    "settle": "Hand in cash",
+    "noRiders": "No riders yet. Add them in Settings → Delivery.",
+    "none": "No delivery orders.",
+    "codShort": "collect {{ amount }}",
+    "dispatch": "Send out",
+    "delivered": "Delivered",
+    "returned": "Came back",
+    "reason": "Why did it come back?",
+    "confirmReturn": "Void and take back",
+    "notAtTable": "A table order is dine-in. Finish or hold the table first.",
+    "settled": "{{ rider }} handed in {{ amount }}.",
+    "cameBack": "Order {{ no }} came back: the receipt is voided."
   }
 }

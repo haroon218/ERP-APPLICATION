@@ -240,5 +240,28 @@
     "empty": "No tables yet. Add the first one.",
     "codeHint": "Number or name on the table, e.g. T1.",
     "areaHint": "Hall, family room, terrace…"
+  },
+  "delivery": {
+    "title": "Delivery",
+    "subtitle": "Areas you deliver to with their charge, and your riders. The till asks for the phone, address and area of a delivery order.",
+    "addZone": "Add area",
+    "editZone": "Change area",
+    "zone": "Area",
+    "zoneHint": "For example Clifton or DHA Phase 6",
+    "charge": "Delivery charge",
+    "freeAbove": "Free from",
+    "freeAboveHint": "Orders of at least this much deliver free (empty = never)",
+    "item": "Charge item",
+    "active": "In use",
+    "noZones": "No delivery areas yet.",
+    "addRider": "Add rider",
+    "editRider": "Change rider",
+    "rider": "Rider",
+    "phone": "Phone",
+    "out": "On the road",
+    "cashDue": "Cash to hand in",
+    "noRiders": "No riders yet.",
+    "zoneSaved": "Area {{ name }} saved.",
+    "riderSaved": "Rider {{ name }} saved."
   }
 }

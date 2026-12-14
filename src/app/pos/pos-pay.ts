@@ -25,7 +25,7 @@ import { TenderMethod } from './pos.api';
       <p class="muted">{{ customer() || ('pos.walkIn' | transloco) }}</p>
 
       <div class="tenders">
-        @for (t of tenderList; track t.method; let i = $index) {
+        @for (t of tenderList(); track t.method; let i = $index) {
           <label class="tender">
             <button type="button" class="pos-btn" (click)="fill(t.method)">
               {{ 'pos.tender.' + t.method | transloco }} <kbd>{{ t.key }}</kbd>
@@ -40,7 +40,7 @@ import { TenderMethod } from './pos.api';
               (focus)="$any($event.target).select()"
             />
           </label>
-          @if (t.method !== 'cash' && amountOf(t.method)) {
+          @if (t.method !== 'cash' && t.method !== 'cod' && amountOf(t.method)) {
             <input
               class="pos-input ref"
               [attr.aria-label]="'pos.pay.reference' | transloco"
@@ -147,7 +147,9 @@ export class PosPayComponent {
   readonly complete = output<TenderLine[]>();
   readonly cancel = output<void>();
 
-  protected readonly tenderList = TENDERS;
+  /** A delivery may be paid at the door: cash on delivery (F5). */
+  readonly cod = input(false);
+  protected readonly tenderList = computed(() => (this.cod() ? [...TENDERS, { method: 'cod' as TenderMethod, key: 'F5' }] : TENDERS));
   protected readonly tenders = signal<TenderLine[]>([]);
   protected readonly state = computed(() => payState(this.total(), this.tenders()));
   protected readonly quick = computed(() => quickCash(this.total()));
@@ -160,6 +162,7 @@ export class PosPayComponent {
     const keys = TENDERS.map((t) => ({ combo: t.key.toLowerCase(), description: `Pay by ${t.method}`, handler: () => this.fill(t.method) }));
     inject(ShortcutService).registerFor(inject(DestroyRef), [
       ...keys,
+      { combo: 'f5', description: 'Cash on delivery', handler: () => this.cod() && this.fill('cod') },
       { combo: 'enter', description: 'Complete the sale', inInputs: true, handler: () => this.done() },
       { combo: 'f12', description: 'Exact cash and complete', handler: () => this.exactAndComplete() },
     ]);
@@ -181,7 +184,7 @@ export class PosPayComponent {
   /** Fills a tender with what is still due and puts the cursor in it. */
   fill(method: TenderMethod): void {
     this.tenders.set(fillTender(this.tenders(), method, this.total()));
-    const i = TENDERS.findIndex((t) => t.method === method);
+    const i = this.tenderList().findIndex((t) => t.method === method);
     queueMicrotask(() => this.amounts()[i]?.nativeElement.select());
   }
 

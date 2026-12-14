@@ -134,7 +134,8 @@
       "priceRequests": "طلبات عروض الأسعار",
       "purchaseReturns": "مرتجعات المشتريات",
       "menuChoices": "خيارات القائمة",
-      "deals": "العروض"
+      "deals": "العروض",
+      "delivery": "التوصيل"
     }
   },
   "supervisor": {

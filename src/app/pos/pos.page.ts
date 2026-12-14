@@ -63,7 +63,10 @@ import {
   toggleChoice,
   unitPrice,
   withChoices,
+  withDeliveryCharge,
+  OrderInfo,
 } from './pos-cart';
+import { PosDeliveryBoardComponent, PosDeliveryFormComponent, PosMenuGridComponent } from './pos-delivery';
 import { PosModalComponent } from './pos-modal';
 import { PosCashComponent, PosHeldComponent, PosReceiptsComponent, PosReturnComponent, PosSyncPanelComponent } from './pos-panels';
 import { PosPayComponent } from './pos-pay';
@@ -72,9 +75,9 @@ import { HeldEntry, PosRegister } from './pos-register.service';
 import { PosCloseShiftComponent, PosShiftReportComponent } from './pos-shift';
 import { PosOpenShiftComponent, PosTerminalPickComponent } from './pos-setup';
 import { LocalReceipt, OutboxEntry, PosSync } from './pos-sync.service';
-import { CashKind, Denomination, LookupResult, POS_PERMS, PosApi, PosTable, ReturnRequest, ShiftReport, Terminal } from './pos.api';
+import { CashKind, Delivery, DeliveryInput, DeliveryZone, Denomination, LookupResult, OrderType, POS_PERMS, PosApi, PosTable, ReturnRequest, Rider, ShiftReport, Terminal } from './pos.api';
 
-type Modal = 'choices' | 'tables' | 'pay' | 'held' | 'hold' | 'customer' | 'search' | 'discount' | 'qty' | 'receipts' | 'return' | 'cash' | 'report' | 'close' | 'sync';
+type Modal = 'choices' | 'tables' | 'delivery' | 'deliveries' | 'menu' | 'pay' | 'held' | 'hold' | 'customer' | 'search' | 'discount' | 'qty' | 'receipts' | 'return' | 'cash' | 'report' | 'close' | 'sync';
 
 interface Message {
   tone: 'info' | 'success' | 'warning' | 'danger';
@@ -117,6 +120,9 @@ export const SERVICE_CHARGE_CODE = 'SERVICE-CHARGE';
     PosSyncPanelComponent,
     PosCloseShiftComponent,
     PosShiftReportComponent,
+    PosDeliveryFormComponent,
+    PosDeliveryBoardComponent,
+    PosMenuGridComponent,
   ],
   templateUrl: './pos.page.html',
   styleUrl: './pos.page.css',
@@ -184,6 +190,23 @@ export class PosPage {
   private kots = 0;
   private serviceItem: LookupResult | null = null;
   protected readonly unsent = computed(() => kitchenLines(this.lines()).length);
+  /** Floors: the tables' areas, shown as tabs ('' = every table). */
+  protected readonly floor = signal('');
+  protected readonly floors = computed(() => [...new Set(this.tables().map((t) => t.area).filter(Boolean))].sort());
+  protected readonly floorTables = computed(() => (this.floor() ? this.tables().filter((t) => t.area === this.floor()) : this.tables()));
+  // Order types and delivery (R3, ADR-0040).
+  protected readonly canDelivery = computed(() => this.auth.can('pos.delivery.view') || this.auth.can('pos.delivery.dispatch'));
+  protected readonly canDispatch = computed(() => this.auth.can('pos.delivery.dispatch'));
+  /** A restaurant till asks how each order is served. */
+  protected readonly usesOrderTypes = computed(() => this.tables().length > 0 || this.canDelivery());
+  protected readonly orderType = signal<OrderType>('takeaway');
+  protected readonly delivery = signal<DeliveryInput | null>(null);
+  protected readonly zones = signal<DeliveryZone[]>([]);
+  protected readonly riders = signal<Rider[]>([]);
+  private zoneItem: LookupResult | null = null;
+  protected readonly dealIds = computed(() => Object.keys(this.menu()?.deals ?? {}));
+  protected readonly chargeItems = computed(() => this.zones().map((z) => z.item_id));
+  protected readonly deliveryZone = computed(() => this.zones().find((z) => z.id === this.delivery()?.zone_id) ?? null);
   // Menu choices (R1, ADR-0038): sizes, toppings and add-ons asked when a dish is rung up.
   protected readonly menu = signal<PosMenu | null>(null);
   protected readonly choiceGroups = signal<MenuGroup[]>([]);
@@ -238,6 +261,7 @@ export class PosPage {
     effect(() => {
       if (this.reg.shift()?.id) {
         void this.loadTables();
+        void this.loadDelivery();
         void this.reg.menu().then((m) => this.menu.set(m));
       }
     });
@@ -256,6 +280,8 @@ export class PosPage {
       { combo: 'f12', description: 'Exact cash and finish', handler: ignoreWhilePin(() => void this.exactCash()) },
       { combo: 'alt+c', description: 'Menu choices', handler: ignoreWhilePin(() => this.openChoices()) },
       { combo: 'alt+t', description: 'Tables', handler: ignoreWhilePin(() => void this.openTables()) },
+      { combo: 'alt+d', description: 'Deliveries', handler: ignoreWhilePin(() => this.openIfShift('deliveries')) },
+      { combo: 'alt+g', description: 'Menu grid', handler: ignoreWhilePin(() => this.openIfSelling('menu')) },
       { combo: 'alt+k', description: 'Send to kitchen', handler: ignoreWhilePin(() => void this.sendToKitchen()) },
       { combo: 'alt+r', description: 'Return', handler: ignoreWhilePin(() => this.openReturn()) },
       { combo: 'alt+v', description: 'Receipts and voids', handler: ignoreWhilePin(() => void this.openReceipts()) },
@@ -596,6 +622,9 @@ export class PosPage {
 
   private resetCart(): void {
     this.table.set(null);
+    this.orderType.set('takeaway');
+    this.delivery.set(null);
+    this.zoneItem = null;
     this.covers.set('');
     this.kots = 0;
     this.lines.set([]);
@@ -690,6 +719,8 @@ export class PosPage {
         this.selectedKey.set(lines.at(-1)?.key ?? null);
       }
       this.table.set(t);
+      this.orderType.set('dine_in');
+      this.dropDelivery();
       this.modal.set(null);
     }, true);
   }
@@ -748,10 +779,107 @@ export class PosPage {
     return true;
   }
 
+  // ---------- order types and delivery (R3, ADR-0040) ----------
+
+  private async loadDelivery(): Promise<void> {
+    if (!this.canDelivery()) return;
+    try {
+      const [zones, riders] = await Promise.all([firstValueFrom(this.api.zones()), firstValueFrom(this.api.riders())]);
+      this.zones.set(zones);
+      this.riders.set(riders);
+    } catch {
+      this.zones.set([]);
+    }
+  }
+
+  /** Dine-in opens the tables (when there are any), delivery asks for the details. */
+  protected setOrderType(t: OrderType): void {
+    if (this.modal()) return;
+    if (t === 'dine_in' && this.tables().length && !this.table()) {
+      void this.openTables();
+      return;
+    }
+    if (t === 'delivery') {
+      if (this.table()) {
+        this.message.set({ tone: 'warning', key: 'pos.delivery.notAtTable' });
+        return;
+      }
+      void this.loadDelivery();
+      this.modal.set('delivery');
+      return;
+    }
+    if (this.table() && t !== 'dine_in') {
+      this.message.set({ tone: 'warning', key: 'pos.delivery.notAtTable' });
+      return;
+    }
+    this.orderType.set(t);
+    this.dropDelivery();
+  }
+
+  private dropDelivery(): void {
+    if (!this.delivery()) return;
+    this.delivery.set(null);
+    this.lines.set(withDeliveryCharge(this.lines(), null, this.zones(), null));
+  }
+
+  protected async saveDelivery(d: DeliveryInput): Promise<void> {
+    this.delivery.set(d);
+    this.orderType.set('delivery');
+    this.zoneItem = null;
+    this.modal.set(null);
+    await this.deliveryCharge();
+  }
+
+  /** The zone's charge as a line of its charge item (free from the zone's free-above amount). */
+  private async deliveryCharge(): Promise<boolean> {
+    const z = this.deliveryZone();
+    if (z && !this.zoneItem) {
+      try {
+        this.zoneItem = await firstValueFrom(this.api.lookup(this.reg.terminal()!.id, z.item_code));
+      } catch (e: unknown) {
+        this.problem.set(toProblem(e));
+        return false;
+      }
+    }
+    this.lines.set(withDeliveryCharge(this.lines(), z, this.zones(), z ? this.zoneItem : null));
+    return true;
+  }
+
+  private async deliveryReady(): Promise<boolean> {
+    if (this.orderType() !== 'delivery') return true;
+    if (!this.delivery()) {
+      this.modal.set('delivery');
+      return false;
+    }
+    return this.deliveryCharge();
+  }
+
+  protected orderInfo(): OrderInfo | undefined {
+    if (!this.usesOrderTypes() && !this.table()) return undefined;
+    const t = this.table();
+    if (t) return { type: 'dine_in', tableId: t.id, covers: Number(this.covers()) || undefined };
+    if (this.orderType() === 'delivery' && this.delivery()) return { type: 'delivery', delivery: this.delivery()! };
+    return { type: this.orderType() === 'dine_in' ? 'dine_in' : 'takeaway' };
+  }
+
+  protected onSettled(e: { rider: string; amount: string }): void {
+    this.message.set({ tone: 'success', key: 'pos.delivery.settled', params: { rider: e.rider, amount: this.money(e.amount) } });
+  }
+
+  protected onReturned(d: Delivery): void {
+    this.message.set({ tone: 'warning', key: 'pos.delivery.cameBack', params: { no: d.doc_no } });
+  }
+
+  /** A tap on the menu grid sells the dish (its choices are asked as usual). */
+  protected async sellTile(code: string): Promise<void> {
+    await this.scan(code);
+  }
+
   // ---------- payment ----------
 
   protected async openPay(): Promise<void> {
     if (this.modal() || this.lines().length === 0 || !this.serialsReady() || !(await this.serviceCharge())) return;
+    if (!(await this.deliveryReady())) return;
     this.problem.set(null);
     this.modal.set('pay');
   }
@@ -759,6 +887,7 @@ export class PosPage {
   /** F12 on the cart: the whole bill in cash, exactly, and finish. */
   protected async exactCash(): Promise<void> {
     if (this.modal() || this.lines().length === 0 || !this.serialsReady() || !(await this.serviceCharge())) return;
+    if (!(await this.deliveryReady())) return;
     await this.finish([{ method: 'cash', amount: this.totals().total }]);
   }
 
@@ -783,6 +912,7 @@ export class PosPage {
             totals: this.totals(),
             pay: payState(this.totals().total, tenders),
             overrides,
+            order: this.orderInfo(),
           });
           this.last.set({ receipt: out.receipt, queued: out.queued });
           const warnings = out.result?.warnings ?? [];

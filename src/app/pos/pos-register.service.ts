@@ -14,6 +14,7 @@ import {
   saleBody,
   uuidv7,
   PosMenu,
+  OrderInfo,
 } from './pos-cart';
 import { POS_STORE_FACTORY, PosStore } from './pos-db';
 import { LocalReceipt, PosSync, isNetworkProblem } from './pos-sync.service';
@@ -208,6 +209,8 @@ export class PosRegister {
     pay: PayState;
     /** Supervisor approvals by action, after the server asked for them. */
     overrides?: Record<string, string>;
+    /** Order type, table and delivery (R3). */
+    order?: OrderInfo;
   }): Promise<SellOutcome> {
     const t = this.need();
     const shift = this.shift();
@@ -238,7 +241,7 @@ export class PosRegister {
       change: o.pay.change,
       status: 'waiting',
     };
-    const base = { shiftId: shift.id, lines: o.lines, tenders: o.tenders, customer: o.customer, clientUuid: o.clientUuid };
+    const base = { shiftId: shift.id, lines: o.lines, tenders: o.tenders, customer: o.customer, clientUuid: o.clientUuid, order: o.order };
     if (this.sync.online()) {
       try {
         const overrides = o.overrides && Object.keys(o.overrides).length ? o.overrides : undefined;

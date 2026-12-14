@@ -174,7 +174,8 @@ export interface CashMovement {
   drawer_cash: string;
 }
 
-export type TenderMethod = 'cash' | 'card' | 'bank' | 'wallet' | 'cheque';
+/** cod = cash on delivery: the rider collects it at the door (R3, ADR-0040). */
+export type TenderMethod = 'cash' | 'card' | 'bank' | 'wallet' | 'cheque' | 'cod';
 
 export interface SaleLineInput {
   /** Serial numbers / IMEIs sold (serial items), one per unit. */
@@ -222,6 +223,100 @@ export interface SaleInput {
    * sales.price.below_min), each a token from POST /auth/overrides bound to client_uuid.
    */
   overrides?: Record<string, string>;
+  /** How the order is served (R3, ADR-0040); a till without order types sends none. */
+  order_type?: OrderType;
+  table_id?: string;
+  covers?: number;
+  delivery?: DeliveryInput;
+}
+
+export type OrderType = 'dine_in' | 'takeaway' | 'delivery';
+
+/** The delivery part of a till sale. */
+export interface DeliveryInput {
+  customer_name?: string;
+  phone: string;
+  address: string;
+  zone_id?: string;
+  rider_id?: string;
+  notes?: string;
+}
+
+/** pos.Zone: a delivery area; its charge is a service item sold at the charge. */
+export interface DeliveryZone {
+  id: string;
+  name: string;
+  item_id: string;
+  item_code: string;
+  charge: string;
+  free_above: string | null;
+  is_active: boolean;
+}
+
+/** pos.Rider with the cash on delivery not yet handed in and the orders on the road. */
+export interface Rider {
+  id: string;
+  name: string;
+  phone: string;
+  is_active: boolean;
+  cash_due: string;
+  out: number;
+}
+
+export type DeliveryStatus = 'preparing' | 'out' | 'delivered' | 'returned';
+
+/** pos.Delivery: one delivery order on the board. */
+export interface Delivery {
+  id: string;
+  invoice_id: string;
+  doc_no: string;
+  customer_name: string;
+  phone: string;
+  address: string;
+  zone_id: string;
+  zone_name: string;
+  rider_id: string;
+  rider_name: string;
+  charge: string;
+  total: string;
+  cod_amount: string;
+  status: DeliveryStatus;
+  notes: string;
+  created_at: string;
+  out_at: string | null;
+  delivered_at: string | null;
+  returned_at: string | null;
+  settled_at: string | null;
+}
+
+/** What the last delivery to a phone number used. */
+export interface DeliveryLookup {
+  phone: string;
+  customer_name: string;
+  address: string;
+  zone_id: string;
+  orders: number;
+}
+
+export interface Settlement {
+  rider_id: string;
+  amount: string;
+  orders: number;
+  drawer_cash: string;
+}
+
+/** A sellable item for the till's menu grid. */
+export interface MenuTile {
+  id: string;
+  code: string;
+  name: string;
+  category_id: string | null;
+  sale_price: string;
+}
+
+export interface MenuCategory {
+  id: string;
+  name: string;
 }
 
 /** pos.SaleResult: the posted receipt. Cost and profit are 0 without sales.profit.view. */
@@ -485,6 +580,49 @@ export class PosApi {
 
   tables(): Observable<PosTable[]> {
     return this.api.list<PosTable>('/pos/tables', undefined, silent).pipe(map((p) => p.data));
+  }
+
+  // ---------- delivery (R3, ADR-0040) ----------
+
+  zones(): Observable<DeliveryZone[]> {
+    return this.api.list<DeliveryZone>('/pos/delivery-zones', undefined, silent).pipe(map((p) => p.data));
+  }
+
+  saveZone(id: string | null, body: { name: string; charge: string; free_above?: string | null; is_active?: boolean }): Observable<DeliveryZone> {
+    return id ? this.api.put<DeliveryZone>(`/pos/delivery-zones/${id}`, body, silent) : this.api.post<DeliveryZone>('/pos/delivery-zones', body, silent);
+  }
+
+  riders(): Observable<Rider[]> {
+    return this.api.list<Rider>('/pos/riders', undefined, silent).pipe(map((p) => p.data));
+  }
+
+  saveRider(id: string | null, body: { name: string; phone?: string; is_active?: boolean }): Observable<Rider> {
+    return id ? this.api.put<Rider>(`/pos/riders/${id}`, body, silent) : this.api.post<Rider>('/pos/riders', body, silent);
+  }
+
+  settleRider(id: string, shiftId: string): Observable<Settlement> {
+    return this.api.post<Settlement>(`/pos/riders/${id}/settle`, { shift_id: shiftId }, silent);
+  }
+
+  deliveries(status = ''): Observable<Delivery[]> {
+    return this.api.list<Delivery>('/pos/deliveries', status ? { status } : undefined, silent).pipe(map((p) => p.data));
+  }
+
+  deliveryLookup(phone: string): Observable<DeliveryLookup> {
+    return this.api.get<DeliveryLookup>('/pos/deliveries/lookup', { phone }, silent);
+  }
+
+  moveDelivery(id: string, body: { action: 'dispatch' | 'delivered' | 'returned'; rider_id?: string; reason?: string; override_token?: string }): Observable<Delivery> {
+    return this.api.post<Delivery>(`/pos/deliveries/${id}/actions`, body, silent);
+  }
+
+  /** Items for the menu grid (restaurants), with their categories. */
+  menuTiles(): Observable<MenuTile[]> {
+    return this.api.list<MenuTile>('/inventory/items', { status: 'active', limit: 200 }, silent).pipe(map((p) => p.data));
+  }
+
+  categories(): Observable<MenuCategory[]> {
+    return this.api.list<MenuCategory>('/inventory/categories', undefined, silent).pipe(map((p) => p.data));
   }
 
   discard(id: string): Observable<unknown> {

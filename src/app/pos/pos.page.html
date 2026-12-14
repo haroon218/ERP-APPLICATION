@@ -151,6 +151,26 @@
       </section>
 
       <aside class="side">
+        @if (usesOrderTypes()) {
+          <div class="order-types" role="group" [attr.aria-label]="'pos.orderType.label' | transloco">
+            @for (o of ['dine_in', 'takeaway', 'delivery']; track o) {
+              @if (o !== 'delivery' || canDelivery()) {
+                <button type="button" class="pos-btn" [class.primary]="(table() ? 'dine_in' : orderType()) === o" [attr.aria-pressed]="(table() ? 'dine_in' : orderType()) === o" (click)="setOrderType($any(o))">
+                  {{ 'pos.orderType.' + o | transloco }}
+                </button>
+              }
+            }
+          </div>
+        }
+        @if (orderType() === 'delivery' && delivery(); as d) {
+          <button type="button" class="table-chip delivery-chip pos-btn" (click)="setOrderType('delivery')">
+            <strong>{{ d.customer_name || d.phone }}</strong>
+            <span class="small">{{ d.phone }} · {{ d.address }}</span>
+            @if (deliveryZone(); as z) {
+              <span class="small muted">{{ z.name }} · {{ money(z.charge) }}</span>
+            }
+          </button>
+        }
         @if (table(); as t) {
           <div class="table-chip">
             <strong>{{ 'pos.tables.table' | transloco: { code: t.code } }}</strong>
@@ -185,6 +205,12 @@
           @if (tables().length) {
             <button type="button" class="pos-btn" (click)="openTables()">{{ 'pos.tables.button' | transloco }} <kbd>Alt+T</kbd></button>
             <button type="button" class="pos-btn" [disabled]="!table() && !unsent()" (click)="sendToKitchen()">{{ 'pos.kitchen.button' | transloco }} <kbd>Alt+K</kbd></button>
+          }
+          @if (usesOrderTypes()) {
+            <button type="button" class="pos-btn" (click)="openIfSelling('menu')">{{ 'pos.menuGrid.button' | transloco }} <kbd>Alt+G</kbd></button>
+          }
+          @if (canDelivery()) {
+            <button type="button" class="pos-btn" (click)="openIfShift('deliveries')">{{ 'pos.delivery.board' | transloco }} <kbd>Alt+D</kbd></button>
           }
           <button type="button" class="pos-btn" [disabled]="lines().length === 0" (click)="askHold()">{{ 'pos.hold.button' | transloco }} <kbd>F6</kbd></button>
           <button type="button" class="pos-btn" (click)="openHeld()">{{ 'pos.held.button' | transloco }} <kbd>F7</kbd></button>
@@ -223,7 +249,7 @@
 @switch (modal()) {
   @case ('pay') {
     <pos-modal [heading]="'pos.pay.title' | transloco" width="620px" (closed)="closeModal()">
-      <pos-pay [total]="totals().total" [customer]="customer()?.name ?? null" [busy]="busy()" [problem]="problem()" (complete)="finish($event)" (cancel)="closeModal()" />
+      <pos-pay [cod]="orderType() === 'delivery' && !table()" [total]="totals().total" [customer]="customer()?.name ?? null" [busy]="busy()" [problem]="problem()" (complete)="finish($event)" (cancel)="closeModal()" />
     </pos-modal>
   }
   @case ('customer') {
@@ -398,8 +424,16 @@
   @case ('tables') {
     <pos-modal [heading]="'pos.tables.title' | transloco" width="720px" (closed)="closeModal()">
       <erp-problem-note [problem]="problem()" />
+      @if (floors().length > 1) {
+        <div class="pos-row floor-tabs" role="tablist">
+          <button type="button" role="tab" class="pos-btn" [class.primary]="floor() === ''" [attr.aria-selected]="floor() === ''" (click)="floor.set('')">{{ 'pos.tables.allFloors' | transloco }}</button>
+          @for (f of floors(); track f) {
+            <button type="button" role="tab" class="pos-btn" [class.primary]="floor() === f" [attr.aria-selected]="floor() === f" (click)="floor.set(f)">{{ f }}</button>
+          }
+        </div>
+      }
       <div class="table-grid">
-        @for (t of tables(); track t.id) {
+        @for (t of floorTables(); track t.id) {
           <button type="button" class="pos-btn table-tile" [class.busy]="!!t.held_cart_id" [disabled]="busy()" (click)="pickTable(t)">
             <strong>{{ t.code }}</strong>
             <span class="muted small">{{ t.area }} · {{ 'pos.tables.seats' | transloco: { n: t.seats } }}</span>
@@ -407,6 +441,21 @@
           </button>
         }
       </div>
+    </pos-modal>
+  }
+  @case ('delivery') {
+    <pos-modal [heading]="'pos.delivery.title' | transloco" (closed)="closeModal()">
+      <pos-delivery-form [value]="delivery()" [zones]="zones()" [riders]="riders()" (saved)="saveDelivery($event)" />
+    </pos-modal>
+  }
+  @case ('deliveries') {
+    <pos-modal [heading]="'pos.delivery.board' | transloco" width="900px" (closed)="closeModal()">
+      <pos-delivery-board [shiftId]="reg.shift()!.id" [canDispatch]="canDispatch()" (settled)="onSettled($event)" (returned)="onReturned($event)" />
+    </pos-modal>
+  }
+  @case ('menu') {
+    <pos-modal [heading]="'pos.menuGrid.title' | transloco" width="900px" (closed)="closeModal()">
+      <pos-menu-grid [deals]="dealIds()" [hidden]="chargeItems()" (sell)="sellTile($event)" />
     </pos-modal>
   }
   @case ('held') {
