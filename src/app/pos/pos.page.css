@@ -205,3 +205,8 @@
 .order-types { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
 .delivery-chip { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: start; width: 100%; }
 .floor-tabs { flex-wrap: wrap; margin-bottom: 10px; }
+
+/* Bill discount and split (R5) */
+.bill-chip { margin: 0 0 4px; color: #027a48; font-weight: 600; }
+.split-line { display: flex; gap: 8px; align-items: center; }
+.split-line .num { margin-inline-start: auto; }

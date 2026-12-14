@@ -68,6 +68,10 @@ import {
   withKot,
   kotToVoid,
   afterKotVoid,
+  billBase,
+  billDiscountAmount,
+  spreadDiscount,
+  equalShares,
 } from './pos-cart';
 import { PosDeliveryBoardComponent, PosDeliveryFormComponent, PosMenuGridComponent } from './pos-delivery';
 import { PosModalComponent } from './pos-modal';
@@ -80,7 +84,7 @@ import { PosOpenShiftComponent, PosTerminalPickComponent } from './pos-setup';
 import { LocalReceipt, OutboxEntry, PosSync } from './pos-sync.service';
 import { CashKind, Delivery, DeliveryInput, DeliveryZone, Denomination, LookupResult, OrderType, POS_PERMS, PosApi, PosTable, ReturnRequest, Rider, ShiftReport, Terminal } from './pos.api';
 
-type Modal = 'choices' | 'tables' | 'delivery' | 'deliveries' | 'menu' | 'pay' | 'held' | 'hold' | 'customer' | 'search' | 'discount' | 'qty' | 'receipts' | 'return' | 'cash' | 'report' | 'close' | 'sync';
+type Modal = 'choices' | 'tables' | 'delivery' | 'deliveries' | 'menu' | 'bill' | 'split' | 'pay' | 'held' | 'hold' | 'customer' | 'search' | 'discount' | 'qty' | 'receipts' | 'return' | 'cash' | 'report' | 'close' | 'sync';
 
 interface Message {
   tone: 'info' | 'success' | 'warning' | 'danger';
@@ -209,6 +213,16 @@ export class PosPage {
   private zoneItem: LookupResult | null = null;
   protected readonly dealIds = computed(() => Object.keys(this.menu()?.deals ?? {}));
   protected readonly chargeItems = computed(() => this.zones().map((z) => z.item_id));
+  // Bill discount, coupon and split bill (R5, ADR-0042).
+  protected readonly billDisc = signal<{ kind: 'amount' | 'pct'; value: string; coupon?: string } | null>(null);
+  protected readonly billKind = signal<'amount' | 'pct'>('pct');
+  protected readonly billValue = signal('');
+  protected readonly couponText = signal('');
+  protected readonly splitParts = signal(0);
+  protected readonly splitN = signal('2');
+  protected readonly splitPick = signal<number[]>([]);
+  protected readonly billPreview = computed(() => billDiscountAmount(this.lines(), this.billKind(), this.billValue()));
+  protected readonly shares = computed(() => equalShares(this.totals().total, this.splitParts()));
   protected readonly deliveryZone = computed(() => this.zones().find((z) => z.id === this.delivery()?.zone_id) ?? null);
   // Menu choices (R1, ADR-0038): sizes, toppings and add-ons asked when a dish is rung up.
   protected readonly menu = signal<PosMenu | null>(null);
@@ -285,6 +299,9 @@ export class PosPage {
       { combo: 'alt+t', description: 'Tables', handler: ignoreWhilePin(() => void this.openTables()) },
       { combo: 'alt+d', description: 'Deliveries', handler: ignoreWhilePin(() => this.openIfShift('deliveries')) },
       { combo: 'alt+g', description: 'Menu grid', handler: ignoreWhilePin(() => this.openIfSelling('menu')) },
+      { combo: 'alt+b', description: 'Bill discount or coupon', handler: ignoreWhilePin(() => this.openBill()) },
+      { combo: 'alt+l', description: 'Split bill', handler: ignoreWhilePin(() => this.openSplit()) },
+      { combo: 'alt+p', description: 'Print the bill (guest check)', handler: ignoreWhilePin(() => void this.printBill()) },
       { combo: 'alt+k', description: 'Send to kitchen', handler: ignoreWhilePin(() => void this.sendToKitchen()) },
       { combo: 'alt+r', description: 'Return', handler: ignoreWhilePin(() => this.openReturn()) },
       { combo: 'alt+v', description: 'Receipts and voids', handler: ignoreWhilePin(() => void this.openReceipts()) },
@@ -669,6 +686,10 @@ export class PosPage {
 
   private resetCart(): void {
     this.table.set(null);
+    this.billDisc.set(null);
+    this.splitParts.set(0);
+    this.couponText.set('');
+    this.billValue.set('');
     this.orderType.set('takeaway');
     this.delivery.set(null);
     this.zoneItem = null;
@@ -941,11 +962,143 @@ export class PosPage {
     await this.scan(code);
   }
 
+  // ---------- bill discount, coupon, split bill and the guest check (R5, ADR-0042) ----------
+
+  protected openBill(): void {
+    if (this.modal() || this.lines().length === 0) return;
+    const b = this.billDisc();
+    this.billKind.set(b && !b.coupon ? b.kind : 'pct');
+    this.billValue.set(b && !b.coupon ? b.value : '');
+    this.couponText.set(b?.coupon ?? '');
+    this.problem.set(null);
+    this.modal.set('bill');
+  }
+
+  /** A % or an amount off the whole bill, spread over the lines (each line's limit and approval still apply). */
+  protected applyBill(): void {
+    const v = this.billValue();
+    if (!dec(v || '0').gt(0)) return this.clearBill();
+    this.billDisc.set({ kind: this.billKind(), value: v });
+    this.lines.set(spreadDiscount(this.lines(), billDiscountAmount(this.lines(), this.billKind(), v)));
+    this.modal.set(null);
+  }
+
+  protected async applyCoupon(): Promise<void> {
+    const code = this.couponText().trim();
+    if (!code) return;
+    await this.guard(async () => {
+      const offer = await firstValueFrom(this.api.checkCoupon(code, billBase(this.lines())));
+      this.billDisc.set({ kind: offer.coupon.kind === 'percent' ? 'pct' : 'amount', value: offer.coupon.value, coupon: offer.coupon.code });
+      this.lines.set(spreadDiscount(this.lines(), offer.discount));
+      this.modal.set(null);
+      this.message.set({ tone: 'success', key: 'pos.bill.couponApplied', params: { code: offer.coupon.code, amount: this.money(offer.discount) } });
+    }, true);
+  }
+
+  protected clearBill(): void {
+    this.billDisc.set(null);
+    this.lines.set(spreadDiscount(this.lines(), '0'));
+    this.modal.set(null);
+  }
+
+  /** Before paying, the bill discount follows the cart as it is now; a coupon is asked again. */
+  private async billReady(): Promise<boolean> {
+    const b = this.billDisc();
+    if (!b) return true;
+    if (!b.coupon) {
+      this.lines.set(spreadDiscount(this.lines(), billDiscountAmount(this.lines(), b.kind, b.value)));
+      return true;
+    }
+    try {
+      const offer = await firstValueFrom(this.api.checkCoupon(b.coupon, billBase(this.lines())));
+      this.lines.set(spreadDiscount(this.lines(), offer.discount));
+      return true;
+    } catch (e: unknown) {
+      const p = toProblem(e);
+      this.billDisc.set(null);
+      this.lines.set(spreadDiscount(this.lines(), '0'));
+      this.message.set({ tone: 'warning', key: 'pos.bill.couponDropped', params: { reason: p.detail || p.title } });
+      return false;
+    }
+  }
+
+  protected openSplit(): void {
+    if (this.modal() || this.lines().length === 0) return;
+    this.splitPick.set([]);
+    this.modal.set('split');
+  }
+
+  protected toggleSplit(key: number): void {
+    this.splitPick.update((k) => (k.includes(key) ? k.filter((x) => x !== key) : [...k, key]));
+  }
+
+  /** Equal parts: one bill, the pay dialog shows what each guest pays. */
+  protected async splitEqual(): Promise<void> {
+    const n = Math.floor(Number(this.splitN()));
+    if (!(n >= 2 && n <= 30)) return;
+    this.splitParts.set(n);
+    this.modal.set(null);
+    await this.openPay();
+  }
+
+  /** By items: the chosen lines are paid now; the rest goes back to the table (or to a held cart). */
+  protected async splitItems(): Promise<void> {
+    const pick = new Set(this.splitPick());
+    const now = this.lines().filter((l) => pick.has(l.key) || l.service);
+    const rest = this.lines().filter((l) => !pick.has(l.key) && !l.service);
+    if (!now.some((l) => !l.service) || !rest.length) return;
+    await this.guard(async () => {
+      const t = this.table();
+      const label = t ? this.i18n.translate('pos.tables.table', { code: t.code }) : this.i18n.translate('pos.bill.restLabel');
+      await this.reg.hold(label, { lines: spreadDiscount(rest, '0'), customer: this.customer(), covers: Number(this.covers()) || 0, kots: this.kots }, t?.id);
+      this.lines.set(now);
+      this.billDisc.set(null);
+      this.lines.set(spreadDiscount(this.lines(), '0'));
+      this.modal.set(null);
+      this.message.set({ tone: 'success', key: t ? 'pos.bill.restAtTable' : 'pos.bill.restHeld', params: { table: t?.code ?? '' } });
+    });
+    if (!this.problem()) await this.openPay();
+  }
+
+  /** The guest check: the bill as it stands, printed before paying (not a receipt). */
+  protected async printBill(): Promise<void> {
+    if (this.modal() || this.lines().length === 0 || !(await this.serviceCharge()) || !(await this.deliveryReady()) || !(await this.billReady())) return;
+    const totals = this.totals();
+    const t = this.table();
+    const labels = this.receiptLabels();
+    labels.offline = this.i18n.translate('pos.bill.guestCheck');
+    labels.receipt = this.i18n.translate('pos.bill.order');
+    this.printer.print(
+      offlineReceiptHtml(
+        {
+          client_uuid: this.clientUuid(),
+          local_no: t ? this.i18n.translate('pos.tables.table', { code: t.code }) : '—',
+          doc_no: null,
+          invoice_id: null,
+          shift_id: this.reg.shift()?.id ?? '',
+          at: new Date().toISOString(),
+          customer: this.customer()?.name ?? null,
+          lines: this.lines().map((l, i) => ({ line_no: i + 1, item_id: l.item_id, name: l.name, qty: lineQty(l), uom: l.uom, price: l.price, discount: l.amount ? '0' : l.discount, total: lineTotal(l) })),
+          tenders: [],
+          subtotal: totals.subtotal,
+          discount: totals.discount,
+          total: totals.total,
+          change: '0',
+          status: 'waiting',
+        } as LocalReceipt,
+        labels,
+        this.paper(),
+        this.language.dir(),
+      ),
+    );
+    this.message.set({ tone: 'success', key: 'pos.bill.printed' });
+  }
+
   // ---------- payment ----------
 
   protected async openPay(): Promise<void> {
     if (this.modal() || this.lines().length === 0 || !this.serialsReady() || !(await this.serviceCharge())) return;
-    if (!(await this.deliveryReady())) return;
+    if (!(await this.deliveryReady()) || !(await this.billReady())) return;
     this.problem.set(null);
     this.modal.set('pay');
   }
@@ -953,7 +1106,7 @@ export class PosPage {
   /** F12 on the cart: the whole bill in cash, exactly, and finish. */
   protected async exactCash(): Promise<void> {
     if (this.modal() || this.lines().length === 0 || !this.serialsReady() || !(await this.serviceCharge())) return;
-    if (!(await this.deliveryReady())) return;
+    if (!(await this.deliveryReady()) || !(await this.billReady())) return;
     await this.finish([{ method: 'cash', amount: this.totals().total }]);
   }
 
@@ -979,6 +1132,7 @@ export class PosPage {
             pay: payState(this.totals().total, tenders),
             overrides,
             order: this.orderInfo(),
+            couponCode: this.billDisc()?.coupon,
           });
           this.last.set({ receipt: out.receipt, queued: out.queued });
           const warnings = out.result?.warnings ?? [];

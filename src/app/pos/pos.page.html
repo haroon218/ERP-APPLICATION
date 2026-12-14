@@ -185,6 +185,9 @@
           <kbd>F4</kbd>
         </button>
 
+        @if (billDisc(); as b) {
+          <p class="small bill-chip">{{ b.coupon ? ('pos.bill.couponChip' | transloco: { code: b.coupon }) : ('pos.bill.discountChip' | transloco: { value: b.kind === 'pct' ? b.value + '%' : money(b.value) }) }}</p>
+        }
         <dl class="totals">
           <dt>{{ 'pos.items' | transloco: { count: totals().items } }}</dt>
           <dd></dd>
@@ -212,6 +215,9 @@
           @if (canDelivery()) {
             <button type="button" class="pos-btn" (click)="openIfShift('deliveries')">{{ 'pos.delivery.board' | transloco }} <kbd>Alt+D</kbd></button>
           }
+          <button type="button" class="pos-btn" [disabled]="lines().length === 0" (click)="openBill()">{{ 'pos.bill.button' | transloco }} <kbd>Alt+B</kbd></button>
+          <button type="button" class="pos-btn" [disabled]="lines().length === 0" (click)="openSplit()">{{ 'pos.bill.split' | transloco }} <kbd>Alt+L</kbd></button>
+          <button type="button" class="pos-btn" [disabled]="lines().length === 0" (click)="printBill()">{{ 'pos.bill.print' | transloco }} <kbd>Alt+P</kbd></button>
           <button type="button" class="pos-btn" [disabled]="lines().length === 0" (click)="askHold()">{{ 'pos.hold.button' | transloco }} <kbd>F6</kbd></button>
           <button type="button" class="pos-btn" (click)="openHeld()">{{ 'pos.held.button' | transloco }} <kbd>F7</kbd></button>
           <button type="button" class="pos-btn" [disabled]="!selected() || !!selected()?.amount" (click)="openDiscount()">{{ 'pos.discount' | transloco }} <kbd>F8</kbd></button>
@@ -249,7 +255,7 @@
 @switch (modal()) {
   @case ('pay') {
     <pos-modal [heading]="'pos.pay.title' | transloco" width="620px" (closed)="closeModal()">
-      <pos-pay [cod]="orderType() === 'delivery' && !table()" [total]="totals().total" [customer]="customer()?.name ?? null" [busy]="busy()" [problem]="problem()" (complete)="finish($event)" (cancel)="closeModal()" />
+      <pos-pay [shares]="shares()" [cod]="orderType() === 'delivery' && !table()" [total]="totals().total" [customer]="customer()?.name ?? null" [busy]="busy()" [problem]="problem()" (complete)="finish($event)" (cancel)="closeModal()" />
     </pos-modal>
   }
   @case ('customer') {
@@ -456,6 +462,51 @@
   @case ('menu') {
     <pos-modal [heading]="'pos.menuGrid.title' | transloco" width="900px" (closed)="closeModal()">
       <pos-menu-grid [deals]="dealIds()" [hidden]="chargeItems()" (sell)="sellTile($event)" />
+    </pos-modal>
+  }
+  @case ('bill') {
+    <pos-modal [heading]="'pos.bill.title' | transloco" (closed)="closeModal()">
+      <div class="stack">
+        <div class="pos-row" role="group">
+          <button type="button" class="pos-btn" [class.primary]="billKind() === 'pct'" (click)="billKind.set('pct')">%</button>
+          <button type="button" class="pos-btn" [class.primary]="billKind() === 'amount'" (click)="billKind.set('amount')">{{ 'pos.bill.amount' | transloco }}</button>
+        </div>
+        <label>
+          <span>{{ (billKind() === 'pct' ? 'pos.bill.pct' : 'pos.bill.amount') | transloco }}</span>
+          <input id="pos-bill-value" class="pos-input num" inputmode="decimal" [value]="billValue()" (input)="billValue.set($any($event.target).value)" (keydown.enter)="applyBill()" />
+        </label>
+        <p class="muted">{{ 'pos.bill.preview' | transloco: { amount: money(billPreview()) } }}</p>
+        <button type="button" class="pos-btn primary" (click)="applyBill()">{{ 'pos.apply' | transloco }}</button>
+        <hr />
+        <label>
+          <span>{{ 'pos.bill.coupon' | transloco }}</span>
+          <input id="pos-coupon" class="pos-input" autocomplete="off" [value]="couponText()" (input)="couponText.set($any($event.target).value)" (keydown.enter)="applyCoupon()" />
+        </label>
+        <erp-problem-note [problem]="problem()" />
+        <button type="button" class="pos-btn" [disabled]="busy() || !couponText().trim()" (click)="applyCoupon()">{{ 'pos.bill.useCoupon' | transloco }}</button>
+        @if (billDisc()) {
+          <button type="button" class="pos-btn danger" (click)="clearBill()">{{ 'pos.bill.remove' | transloco }}</button>
+        }
+      </div>
+    </pos-modal>
+  }
+  @case ('split') {
+    <pos-modal [heading]="'pos.bill.split' | transloco" width="640px" (closed)="closeModal()">
+      <div class="stack">
+        <h3>{{ 'pos.bill.equal' | transloco }}</h3>
+        <div class="pos-row">
+          <input id="pos-split-n" class="pos-input num compact" type="number" min="2" max="30" [value]="splitN()" (input)="splitN.set($any($event.target).value)" [attr.aria-label]="'pos.bill.guests' | transloco" />
+          <button type="button" class="pos-btn primary" (click)="splitEqual()">{{ 'pos.bill.splitEqual' | transloco }}</button>
+        </div>
+        <h3>{{ 'pos.bill.byItems' | transloco }}</h3>
+        @for (l of lines(); track l.key) {
+          @if (!l.service) {
+            <label class="split-line"><input type="checkbox" [checked]="splitPick().includes(l.key)" (change)="toggleSplit(l.key)" /> {{ qty(l) }} × {{ l.name }} <span class="num">{{ money(lineTotal(l)) }}</span></label>
+          }
+        }
+        <erp-problem-note [problem]="problem()" />
+        <button type="button" class="pos-btn primary" [disabled]="busy() || !splitPick().length || splitPick().length >= lines().length" (click)="splitItems()">{{ 'pos.bill.payChosen' | transloco }}</button>
+      </div>
     </pos-modal>
   }
   @case ('held') {

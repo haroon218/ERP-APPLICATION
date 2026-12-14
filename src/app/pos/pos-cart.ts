@@ -283,6 +283,7 @@ export function saleBody(o: {
   offlineAt?: string;
   date?: string;
   order?: OrderInfo;
+  couponCode?: string;
 }): SaleInput {
   const lines: SaleLineInput[] = o.lines.map((l) =>
     l.weight
@@ -313,7 +314,61 @@ export function saleBody(o: {
     client_uuid: o.clientUuid,
     offline_at: o.offlineAt,
     ...orderFields(o.order),
+    ...(o.couponCode ? { coupon_code: o.couponCode } : {}),
   };
+}
+
+// ---------- bill discount, coupons and split bill (R5, ADR-0042) ----------
+
+/** Lines a bill discount reaches: not charges (service, delivery), not sold by amount, with a price. */
+function discountable(l: CartLine): boolean {
+  return !l.service && !l.amount && !l.weight && dec(lineGross(l)).gt(0);
+}
+
+/** The food part of the bill, before any discount: what a bill discount and a coupon are worked out on. */
+export function billBase(lines: CartLine[]): string {
+  return toFixed(sum(lines.filter(discountable).map(lineGross)), 2);
+}
+
+/** A % or an amount off the bill, as money (an amount is capped at the bill). */
+export function billDiscountAmount(lines: CartLine[], kind: 'amount' | 'pct', value: DecimalLike): string {
+  const base = dec(billBase(lines));
+  const v = dec(value || '0');
+  if (!v.gt(0) || !base.gt(0)) return '0.00';
+  const amt = kind === 'pct' ? base.times(v.gt(100) ? 100 : v).div(100) : v;
+  return toFixed(amt.gt(base) ? base : amt, 2);
+}
+
+/**
+ * Spreads a bill discount over the lines as line discounts, in proportion to each line's value (cents; the rest
+ * goes to the largest line), replacing the line discounts the lines had. Zero clears them.
+ */
+export function spreadDiscount(lines: CartLine[], amount: DecimalLike): CartLine[] {
+  const idx = lines.map((l, i) => (discountable(l) ? i : -1)).filter((i) => i >= 0);
+  const base = sum(idx.map((i) => lineGross(lines[i])));
+  const total = dec(amount || '0');
+  const out = lines.map((l) => (discountable(l) ? { ...l, discount: '0' } : l));
+  if (!total.gt(0) || !base.gt(0)) return out;
+  let given = dec(0);
+  let largest = idx[0];
+  for (const i of idx) {
+    const share = dec(lineGross(lines[i])).times(total).div(base).round(2, 0);
+    out[i] = { ...out[i], discount: toFixed(share, 2) };
+    given = given.plus(share);
+    if (dec(lineGross(lines[i])).gt(dec(lineGross(lines[largest])))) largest = i;
+  }
+  const rest = total.minus(given);
+  if (!rest.eq(0)) out[largest] = { ...out[largest], discount: toFixed(dec(out[largest].discount).plus(rest), 2) };
+  return out;
+}
+
+/** Equal shares of a total for n guests: cents spread so the shares add up exactly (the first pay the extra cent). */
+export function equalShares(total: DecimalLike, n: number): string[] {
+  if (n < 1) return [];
+  const cents = Math.round(dec(total).times(100).toNumber());
+  const each = Math.floor(cents / n);
+  const extra = cents - each * n;
+  return Array.from({ length: n }, (_, i) => toFixed(dec(each + (i < extra ? 1 : 0)).div(100), 2));
 }
 
 /** How the order is served (R3, ADR-0040): dine-in at a table, takeaway, or delivery. */

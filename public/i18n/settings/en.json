@@ -280,5 +280,27 @@
     "findItem": "Find a dish to add",
     "empty": "No stations yet: every ticket goes to one kitchen.",
     "saved": "Station {{ name }} saved."
+  },
+  "coupons": {
+    "title": "Coupons",
+    "subtitle": "Codes a cashier types at the till for a percent or an amount off the bill. A coupon is its own approval: no supervisor is asked.",
+    "add": "Add coupon",
+    "edit": "Change coupon",
+    "code": "Code",
+    "codeHint": "For example EID10; letters are kept in capitals",
+    "name": "Description",
+    "kind": "Takes off",
+    "percent": "A percent",
+    "amount": "An amount",
+    "value": "Value",
+    "minBill": "Smallest bill",
+    "maxUses": "Uses allowed",
+    "from": "Valid from",
+    "to": "Valid to",
+    "optional": "Optional",
+    "active": "In use",
+    "uses": "Used",
+    "empty": "No coupons yet.",
+    "saved": "Coupon {{ code }} saved."
   }
 }

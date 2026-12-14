@@ -225,6 +225,8 @@ export interface SaleInput {
   overrides?: Record<string, string>;
   /** How the order is served (R3, ADR-0040); a till without order types sends none. */
   order_type?: OrderType;
+  /** A coupon code (R5, ADR-0042); its discount is spread over the lines by the till. */
+  coupon_code?: string;
   table_id?: string;
   covers?: number;
   delivery?: DeliveryInput;
@@ -356,6 +358,27 @@ export interface SendTicketBody {
   order_type?: OrderType;
   covers?: number;
   lines: { item_id: string; name: string; detail?: string; qty: string; uom: string }[];
+}
+
+// ---------- coupons (R5, ADR-0042) ----------
+
+export interface Coupon {
+  id: string;
+  code: string;
+  name: string;
+  kind: 'percent' | 'amount';
+  value: string;
+  min_bill: string | null;
+  max_uses: number | null;
+  valid_from: string | null;
+  valid_to: string | null;
+  is_active: boolean;
+  uses: number;
+}
+
+export interface CouponOffer {
+  coupon: Coupon;
+  discount: string;
 }
 
 /** A sellable item for the till's menu grid. */
@@ -676,6 +699,20 @@ export class PosApi {
 
   categories(): Observable<MenuCategory[]> {
     return this.api.list<MenuCategory>('/inventory/categories', undefined, silent).pipe(map((p) => p.data));
+  }
+
+  // ---------- coupons (R5, ADR-0042) ----------
+
+  coupons(): Observable<Coupon[]> {
+    return this.api.list<Coupon>('/pos/coupons', undefined, silent).pipe(map((p) => p.data));
+  }
+
+  saveCoupon(id: string | null, body: Partial<Coupon> & { code: string; kind: string; value: string }): Observable<Coupon> {
+    return id ? this.api.put<Coupon>(`/pos/coupons/${id}`, body, silent) : this.api.post<Coupon>('/pos/coupons', body, silent);
+  }
+
+  checkCoupon(code: string, subtotal: string): Observable<CouponOffer> {
+    return this.api.post<CouponOffer>('/pos/coupons/check', { code, subtotal }, silent);
   }
 
   // ---------- kitchens (R4, ADR-0041) ----------

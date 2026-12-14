@@ -23,6 +23,9 @@ import { TenderMethod } from './pos.api';
         <strong class="num">{{ money(total()) }}</strong>
       </p>
       <p class="muted">{{ customer() || ('pos.walkIn' | transloco) }}</p>
+      @if (shares().length) {
+        <p class="shares">{{ 'pos.bill.eachPays' | transloco: { n: shares().length } }} <strong class="num">{{ shareText() }}</strong></p>
+      }
 
       <div class="tenders">
         @for (t of tenderList(); track t.method; let i = $index) {
@@ -149,6 +152,9 @@ export class PosPayComponent {
 
   /** A delivery may be paid at the door: cash on delivery (F5). */
   readonly cod = input(false);
+  /** Equal split (R5): what each guest pays. */
+  readonly shares = input<string[]>([]);
+  protected readonly shareText = computed(() => this.shares().map((x) => formatMoney(x)).join(' · '));
   protected readonly tenderList = computed(() => (this.cod() ? [...TENDERS, { method: 'cod' as TenderMethod, key: 'F5' }] : TENDERS));
   protected readonly tenders = signal<TenderLine[]>([]);
   protected readonly state = computed(() => payState(this.total(), this.tenders()));

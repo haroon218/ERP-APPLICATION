@@ -140,6 +140,7 @@ export const NAV: NavGroup[] = [
       { label: 'Menu Choices', route: '/settings/menu-choices', permission: 'pos.menu.manage', keywords: 'restaurant modifier variation size topping add-on extra choice option menu' },
       { label: 'Deals', route: '/settings/deals', permission: 'pos.menu.manage', keywords: 'restaurant deal combo meal bundle offer lunch happy hour' },
       { label: 'Kitchens', route: '/settings/kitchens', permission: 'pos.kitchen.setup', keywords: 'restaurant kitchen station bar grill routing printer kds' },
+      { label: 'Coupons', route: '/settings/coupons', permission: 'pos.coupon.manage', keywords: 'restaurant shop coupon voucher promo code discount offer' },
       { label: 'Delivery', route: '/settings/delivery', permission: 'pos.delivery.setup', keywords: 'restaurant delivery area zone charge rider cash on delivery' },
     ],
   },

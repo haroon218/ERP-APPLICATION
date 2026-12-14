@@ -137,7 +137,8 @@
       "deals": "Deals",
       "delivery": "Delivery",
       "kitchenDisplay": "Kitchen Display",
-      "kitchens": "Kitchens"
+      "kitchens": "Kitchens",
+      "coupons": "Coupons"
     }
   },
   "supervisor": {

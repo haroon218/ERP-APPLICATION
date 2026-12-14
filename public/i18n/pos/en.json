@@ -380,5 +380,33 @@
       "ready": "All ready",
       "served": "All served"
     }
+  },
+  "bill": {
+    "button": "Discount",
+    "title": "Bill discount or coupon",
+    "amount": "Amount",
+    "pct": "Percent off the bill",
+    "preview": "Takes {{ amount }} off the items (each line keeps within your limit; a supervisor approves above it).",
+    "coupon": "Coupon code",
+    "useCoupon": "Use coupon",
+    "remove": "Remove the bill discount",
+    "couponApplied": "Coupon {{ code }}: {{ amount }} off.",
+    "couponDropped": "The coupon no longer applies: {{ reason }}",
+    "discountChip": "Bill discount {{ value }}",
+    "couponChip": "Coupon {{ code }}",
+    "split": "Split bill",
+    "equal": "Equal parts",
+    "guests": "Guests",
+    "splitEqual": "Split and pay",
+    "byItems": "By items: tick what is paid now",
+    "payChosen": "Pay these now, keep the rest open",
+    "restLabel": "Rest of split bill",
+    "restAtTable": "The rest stays open on table {{ table }}.",
+    "restHeld": "The rest is held as an open cart.",
+    "eachPays": "Each of {{ n }} guests pays",
+    "print": "Print bill",
+    "guestCheck": "GUEST CHECK — NOT A RECEIPT",
+    "printed": "Bill printed for the guest.",
+    "order": "Order"
   }
 }
