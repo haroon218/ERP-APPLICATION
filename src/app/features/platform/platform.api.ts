@@ -81,6 +81,8 @@ export interface PlatformCompany {
   modules: string[];
   version: number;
   created_at: string;
+  /** Job roles that switching modules on just added (S3, ADR-0046); only in the answer to a change. */
+  added_roles?: string[];
 }
 
 /** GET /platform/industry-templates item. */

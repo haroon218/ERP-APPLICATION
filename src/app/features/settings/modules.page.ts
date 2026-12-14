@@ -17,6 +17,8 @@ export interface CompanyModules {
   all: string[];
   plan: string;
   version: number;
+  /** Job roles the change added (S3, ADR-0046). */
+  added_roles?: string[];
 }
 
 /** Quick flows are always on; the API ignores them in a modules list. */
@@ -128,7 +130,11 @@ export class ModulesPage {
       next: (m) => {
         this.saving.set(false);
         this.apply(m);
-        this.toast.success(this.t()('settings.modules.saved'));
+        this.toast.success(
+          m.added_roles?.length
+            ? this.t()('settings.modules.savedRoles', { roles: m.added_roles.join(', ') })
+            : this.t()('settings.modules.saved'),
+        );
         // The menu follows the modules: load the permissions again.
         this.auth.loadMe().subscribe({ error: () => undefined });
       },

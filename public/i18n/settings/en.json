@@ -305,7 +305,7 @@
   },
   "modules": {
     "title": "Modules",
-    "subtitle": "Switch this company’s modules on and off. Switching one off hides its screens; no data is removed.",
+    "subtitle": "Switch this company’s modules on and off. Switching one on adds its job roles; switching one off hides its screens and removes no data.",
     "plan": "Your plan: {{plan}}",
     "noPlan": "Modules",
     "alwaysOn": "always on",
@@ -330,6 +330,7 @@
       "projects": "Projects",
       "fixed_assets": "Fixed assets",
       "multi_currency": "Multi-currency"
-    }
+    },
+    "savedRoles": "Modules saved. New job roles: {{roles}} (give them to your staff in Settings → Users)."
   }
 }

@@ -465,6 +465,7 @@ export class PlatformAccountPage {
         this.editing.set(null);
         this.companies.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
         this.toast.success(this.t()('platform.account.modulesSaved', { name: saved.name }));
+        if (saved.added_roles?.length) this.toast.success(this.t()('platform.account.rolesAdded', { roles: saved.added_roles.join(', ') }));
       },
       error: (e: unknown) => {
         this.modulesError.set(toProblem(e));
