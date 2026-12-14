@@ -63,7 +63,7 @@ export function groupCatalog(list: ReportInfo[]): { label: string; reports: Repo
   return [...out].map(([label, reports]) => ({ label, reports })).sort((a, b) => a.label.localeCompare(b.label));
 }
 
-const MONEY = /(amount|value|cost|price|revenue|profit|total|sales|purchases|margin|cogs|balance|spend|tax|discount)(_|$)/;
+const MONEY = /(amount|value|cost|price|revenue|profit|total|sales|purchases|margin|cogs|balance|spend|tax|discount|per_receipt|per_cover|cod|settled|unsettled)(_|$)/;
 const QTY = /(^|_)(qty|quantity|on_hand|reserved|available|sold|bought|days|count|rows)(_|$)/;
 const DATE = /(^|_)(date|day|at|from|to|as_of)$/;
 const PCT = /(_pct|percent|_rate)$/;
