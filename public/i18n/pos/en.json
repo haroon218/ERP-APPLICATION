@@ -408,5 +408,6 @@
     "guestCheck": "GUEST CHECK — NOT A RECEIPT",
     "printed": "Bill printed for the guest.",
     "order": "Order"
-  }
+  },
+  "promoLine": "{{name}}: −{{amount}}"
 }

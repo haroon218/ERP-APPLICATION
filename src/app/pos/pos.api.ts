@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 import { ApiClient } from '../core/http/api-client';
-import type { PosMenu } from './pos-cart';
+import type { PosMenu, PromoQuote, PromoQuoteLine } from './pos-cart';
 
 /**
  * POS API (backend/internal/modules/pos/http.go, mounted at /api/v1/pos). Money and quantities are
@@ -709,6 +709,11 @@ export class PosApi {
 
   saveCoupon(id: string | null, body: Partial<Coupon> & { code: string; kind: string; value: string }): Observable<Coupon> {
     return id ? this.api.put<Coupon>(`/pos/coupons/${id}`, body, silent) : this.api.post<Coupon>('/pos/coupons', body, silent);
+  }
+
+  /** What the promotions running now give each line of the cart (X1, ADR-0047). */
+  quotePromotions(lines: PromoQuoteLine[]): Observable<PromoQuote> {
+    return this.api.post<PromoQuote>('/pos/promotions/quote', { lines }, silent);
   }
 
   checkCoupon(code: string, subtotal: string): Observable<CouponOffer> {

@@ -23,8 +23,11 @@ export interface CartLine {
   stock: string;
   /** Quantity in `uom`. */
   qty: string;
-  /** Money off this line. */
+  /** Money off this line given at the till (line or bill discount, coupon). */
   discount: string;
+  /** Money off this line from a promotion the server quoted (X1, ADR-0047), and its name. */
+  promo?: string;
+  promo_name?: string;
   /** Sell by amount: the money asked for. The server works out the quantity. */
   amount?: string;
   /** Count-and-weight items (Scenario 11): second unit, price per kg, and the weight on the scale in kg. */
@@ -163,7 +166,12 @@ export function unitPrice(l: CartLine): string {
 
 /** What the customer pays for the line. */
 export function lineTotal(l: CartLine): string {
-  return l.amount ? toFixed(l.amount, 2) : toFixed(dec(lineGross(l)).minus(dec(l.discount)), 2);
+  return l.amount ? toFixed(l.amount, 2) : toFixed(dec(lineGross(l)).minus(dec(l.discount)).minus(dec(l.promo || '0')), 2);
+}
+
+/** All the money off a line: the till's discount and the promotion's. */
+export function lineDiscount(l: CartLine): string {
+  return toFixed(dec(l.discount || '0').plus(dec(l.promo || '0')), 2);
 }
 
 /** Quantity a sell-by-amount line works out to (shown only; the server is the authority). */
@@ -186,7 +194,7 @@ export interface CartTotals {
 
 export function cartTotals(lines: CartLine[]): CartTotals {
   const subtotal = sum(lines.map(lineGross));
-  const discount = sum(lines.map((l) => (l.amount ? '0' : l.discount)));
+  const discount = sum(lines.map((l) => (l.amount ? '0' : lineDiscount(l))));
   return { items: lines.length, subtotal: toFixed(subtotal, 2), discount: toFixed(discount, 2), total: toFixed(subtotal.minus(discount), 2) };
 }
 
@@ -295,7 +303,7 @@ export function saleBody(o: {
           uom_id: l.uom_id,
           qty: toQtyString(l.qty),
           unit_price: toMoneyString(l.price),
-          discount: dec(l.discount).gt(0) ? toMoneyString(l.discount) : undefined,
+          discount: dec(lineDiscount(l)).gt(0) ? toMoneyString(lineDiscount(l)) : undefined,
           ...(l.lot_id ? { lot_id: l.lot_id } : {}),
           ...(l.serials?.length ? { serials: l.serials } : {}),
           ...(l.modifiers?.length ? { modifiers: l.modifiers } : {}),
@@ -327,7 +335,12 @@ function discountable(l: CartLine): boolean {
 
 /** The food part of the bill, before any discount: what a bill discount and a coupon are worked out on. */
 export function billBase(lines: CartLine[]): string {
-  return toFixed(sum(lines.filter(discountable).map(lineGross)), 2);
+  return toFixed(sum(lines.filter(discountable).map(afterPromo)), 2);
+}
+
+/** A line's value after its promotion: what a bill discount is spread on. */
+function afterPromo(l: CartLine): string {
+  return toFixed(dec(lineGross(l)).minus(dec(l.promo || '0')), 2);
 }
 
 /** A % or an amount off the bill, as money (an amount is capped at the bill). */
@@ -345,17 +358,17 @@ export function billDiscountAmount(lines: CartLine[], kind: 'amount' | 'pct', va
  */
 export function spreadDiscount(lines: CartLine[], amount: DecimalLike): CartLine[] {
   const idx = lines.map((l, i) => (discountable(l) ? i : -1)).filter((i) => i >= 0);
-  const base = sum(idx.map((i) => lineGross(lines[i])));
+  const base = sum(idx.map((i) => afterPromo(lines[i])));
   const total = dec(amount || '0');
   const out = lines.map((l) => (discountable(l) ? { ...l, discount: '0' } : l));
   if (!total.gt(0) || !base.gt(0)) return out;
   let given = dec(0);
   let largest = idx[0];
   for (const i of idx) {
-    const share = dec(lineGross(lines[i])).times(total).div(base).round(2, 0);
+    const share = dec(afterPromo(lines[i])).times(total).div(base).round(2, 0);
     out[i] = { ...out[i], discount: toFixed(share, 2) };
     given = given.plus(share);
-    if (dec(lineGross(lines[i])).gt(dec(lineGross(lines[largest])))) largest = i;
+    if (dec(afterPromo(lines[i])).gt(dec(afterPromo(lines[largest])))) largest = i;
   }
   const rest = total.minus(given);
   if (!rest.eq(0)) out[largest] = { ...out[largest], discount: toFixed(dec(out[largest].discount).plus(rest), 2) };
@@ -669,4 +682,46 @@ export function withChoices(l: CartLine, groups: MenuGroup[], chosen: string[], 
 /** "Large, Extra cheese · well done": what the line shows and the kitchen reads. */
 export function lineChoices(l: CartLine): string {
   return [l.mod_label, l.note].filter(Boolean).join(' · ');
+}
+
+// ---------- promotions (X1, ADR-0047) ----------
+
+export interface PromoQuoteLine {
+  item_id: string;
+  qty: string;
+  unit_price: string;
+}
+
+/** A line of the server's promotion quote, in the cart's order. */
+export interface PromoQuote {
+  lines: { promotion_id?: string; name?: string; discount: string }[];
+  total: string;
+}
+
+/**
+ * The cart as the promotions see it: every line in order, at its own price (menu choices are not promoted);
+ * weighed lines and lines sold by amount are sent at zero, so they get no promotion (the server does the same).
+ */
+export function promoQuoteLines(lines: CartLine[]): PromoQuoteLine[] {
+  return lines.map((l) => ({
+    item_id: l.item_id,
+    qty: l.weight || l.amount ? '0' : toQtyString(l.qty),
+    unit_price: toMoneyString(l.price || '0'),
+  }));
+}
+
+/** What the quote depends on: when it changes, the till asks again. */
+export function promoKey(lines: CartLine[]): string {
+  return JSON.stringify(promoQuoteLines(lines));
+}
+
+/** Puts the quote's promotions on the lines (a promotion never takes a line below zero). */
+export function withPromos(lines: CartLine[], q: PromoQuote): CartLine[] {
+  return lines.map((l, i) => {
+    const p = q.lines[i];
+    let off = p && dec(p.discount || '0').gt(0) ? dec(p.discount) : dec(0);
+    const room = dec(lineGross(l)).minus(dec(l.discount || '0'));
+    if (off.gt(room)) off = room.gt(0) ? room : dec(0);
+    return off.gt(0) ? { ...l, promo: toFixed(off, 2), promo_name: p!.name } : { ...l, promo: undefined, promo_name: undefined };
+  });
 }

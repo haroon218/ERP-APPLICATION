@@ -210,3 +210,7 @@
 .bill-chip { margin: 0 0 4px; color: #027a48; font-weight: 600; }
 .split-line { display: flex; gap: 8px; align-items: center; }
 .split-line .num { margin-inline-start: auto; }
+.promo {
+  color: var(--success, #15803d);
+  font-weight: 600;
+}

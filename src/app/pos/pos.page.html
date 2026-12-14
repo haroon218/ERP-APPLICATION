@@ -128,6 +128,9 @@
                         @if (l.weight) {
                           · {{ 'pos.weighed' | transloco: { kg: l.weight, price: money(l.kg_price || '0') } }}
                         }
+                        @if (l.promo_name) {
+                          · <span class="promo" data-promo>{{ 'pos.promoLine' | transloco: { name: l.promo_name, amount: money(l.promo || '0') } }}</span>
+                        }
                         @if (overLimit(l)) {
                           · <span class="warn">{{ 'pos.discountNeedsSupervisor' | transloco }}</span>
                         }
@@ -135,7 +138,7 @@
                     </td>
                     <td class="num">{{ qty(l) }} {{ l.uom }}</td>
                     <td class="num">{{ money(unitPrice(l)) }}</td>
-                    <td class="num">{{ l.amount ? '' : money(l.discount) }}</td>
+                    <td class="num">{{ l.amount ? '' : money(lineDiscount(l)) }}</td>
                     <td class="num strong">{{ money(lineTotal(l)) }}</td>
                     <td class="row-actions">
                       <button type="button" class="pos-btn sq" [attr.aria-label]="'pos.less' | transloco" [disabled]="!!l.amount" (click)="bump(l.key, -1); $event.stopPropagation()">−</button>

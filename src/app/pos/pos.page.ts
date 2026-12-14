@@ -5,6 +5,7 @@ import {
   ElementRef,
   computed,
   effect,
+  untracked,
   inject,
   signal,
   viewChild,
@@ -35,7 +36,11 @@ import {
   discountPct,
   discountWithinLimit,
   lineGross,
+  lineDiscount,
   lineQty,
+  promoKey,
+  promoQuoteLines,
+  withPromos,
   lineTotal,
   parseScan,
   payState,
@@ -234,6 +239,10 @@ export class PosPage {
   private choiceFor: { key: number; fresh: boolean } | null = null;
   protected readonly lineChoices = lineChoices;
   protected readonly unitPrice = unitPrice;
+  protected readonly lineDiscount = lineDiscount;
+  /** Promotions (X1, ADR-0047): the cart the last quote was for; a quote for an older cart is dropped. */
+  private readonly promoCart = computed(() => promoKey(this.lines()));
+  private promoTimer: ReturnType<typeof setTimeout> | undefined;
   protected readonly canChoose = computed(() => {
     const l = this.selected();
     return !!l && !l.amount && !dec(l.sent || '0').gt(0) && menuGroupsFor(this.menu(), l.item_id).length > 0;
@@ -274,6 +283,21 @@ export class PosPage {
     // The cursor goes back to the scan box whenever no dialog is open.
     effect(() => {
       if (!this.modal() && !this.supervisor.pending() && this.reg.shift()) queueMicrotask(() => this.focusScan());
+    });
+    // Promotions follow the cart: ask the server again a moment after it changes (online only).
+    effect(() => {
+      const key = this.promoCart();
+      clearTimeout(this.promoTimer);
+      const lines = untracked(() => this.lines());
+      if (!lines.length || !this.reg.shift()) return;
+      this.promoTimer = setTimeout(() => {
+        this.api.quotePromotions(promoQuoteLines(lines)).subscribe({
+          next: (q) => {
+            if (untracked(() => this.promoCart()) === key) this.lines.set(withPromos(untracked(() => this.lines()), q));
+          },
+          error: () => undefined, // offline: the lines keep what they had; the receipt syncs as rung up
+        });
+      }, 250);
     });
     effect(() => {
       if (this.reg.shift()?.id) {
@@ -1078,7 +1102,7 @@ export class PosPage {
           shift_id: this.reg.shift()?.id ?? '',
           at: new Date().toISOString(),
           customer: this.customer()?.name ?? null,
-          lines: this.lines().map((l, i) => ({ line_no: i + 1, item_id: l.item_id, name: l.name, qty: lineQty(l), uom: l.uom, price: l.price, discount: l.amount ? '0' : l.discount, total: lineTotal(l) })),
+          lines: this.lines().map((l, i) => ({ line_no: i + 1, item_id: l.item_id, name: l.name, qty: lineQty(l), uom: l.uom, price: l.price, discount: l.amount ? '0' : lineDiscount(l), total: lineTotal(l) })),
           tenders: [],
           subtotal: totals.subtotal,
           discount: totals.discount,
