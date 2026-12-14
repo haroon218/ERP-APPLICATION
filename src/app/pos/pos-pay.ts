@@ -43,11 +43,14 @@ import { TenderMethod } from './pos.api';
               (focus)="$any($event.target).select()"
             />
           </label>
-          @if (t.method !== 'cash' && t.method !== 'cod' && amountOf(t.method)) {
+          @if (t.method === 'points') {
+            <p class="muted ref">{{ 'pos.pay.pointsWorth' | transloco: { value: money(points() || '0') } }}</p>
+          }
+          @if (t.method !== 'cash' && t.method !== 'cod' && t.method !== 'points' && amountOf(t.method)) {
             <input
               class="pos-input ref"
-              [attr.aria-label]="'pos.pay.reference' | transloco"
-              [placeholder]="'pos.pay.reference' | transloco"
+              [attr.aria-label]="(t.method === 'gift_card' ? 'pos.pay.cardNumber' : 'pos.pay.reference') | transloco"
+              [placeholder]="(t.method === 'gift_card' ? 'pos.pay.cardNumber' : 'pos.pay.reference') | transloco"
               [value]="refOf(t.method)"
               (input)="setRef(t.method, $any($event.target).value)"
             />
@@ -155,13 +158,26 @@ export class PosPayComponent {
   /** Equal split (R5): what each guest pays. */
   readonly shares = input<string[]>([]);
   protected readonly shareText = computed(() => this.shares().map((x) => formatMoney(x)).join(' · '));
-  protected readonly tenderList = computed(() => (this.cod() ? [...TENDERS, { method: 'cod' as TenderMethod, key: 'F5' }] : TENDERS));
+  /** Stored value (X1): a named customer's points, worth this much (null: no points to spend). */
+  readonly points = input<string | null>(null);
+  protected readonly tenderList = computed(() => [
+    ...TENDERS,
+    ...(this.cod() ? [{ method: 'cod' as TenderMethod, key: 'F5' }] : []),
+    { method: 'gift_card' as TenderMethod, key: 'Alt+J' },
+    ...(this.points() && dec(this.points()!).gt(0) ? [{ method: 'points' as TenderMethod, key: 'Alt+Y' }] : []),
+  ]);
+  /** A gift card needs its number; points cannot pay more than they are worth. */
+  private readonly storedValueOk = computed(() =>
+    this.tenders().every((t) =>
+      t.method === 'gift_card' ? !dec(t.amount || '0').gt(0) || !!t.reference?.trim() : t.method === 'points' ? !dec(t.amount || '0').gt(dec(this.points() || '0')) : true,
+    ),
+  );
   protected readonly tenders = signal<TenderLine[]>([]);
   protected readonly state = computed(() => payState(this.total(), this.tenders()));
   protected readonly quick = computed(() => quickCash(this.total()));
   protected readonly onCredit = computed(() => dec(this.state().onCredit).gt(0));
   protected readonly hasChange = computed(() => dec(this.state().change).gt(0));
-  protected readonly canComplete = computed(() => !this.state().overpaid && (!this.onCredit() || !!this.customer()));
+  protected readonly canComplete = computed(() => !this.state().overpaid && this.storedValueOk() && (!this.onCredit() || !!this.customer()));
   private readonly amounts = viewChildren<ElementRef<HTMLInputElement>>('amount');
 
   constructor() {
@@ -169,6 +185,8 @@ export class PosPayComponent {
     inject(ShortcutService).registerFor(inject(DestroyRef), [
       ...keys,
       { combo: 'f5', description: 'Cash on delivery', handler: () => this.cod() && this.fill('cod') },
+      { combo: 'alt+j', description: 'Pay by gift card', handler: () => this.fill('gift_card') },
+      { combo: 'alt+y', description: 'Pay with points', handler: () => this.points() && this.fillPoints() },
       { combo: 'enter', description: 'Complete the sale', inInputs: true, handler: () => this.done() },
       { combo: 'f12', description: 'Exact cash and complete', handler: () => this.exactAndComplete() },
     ]);
@@ -203,6 +221,14 @@ export class PosPayComponent {
 
   protected setRef(method: TenderMethod, ref: string): void {
     this.tenders.update((list) => list.map((t) => (t.method === method ? { ...t, reference: ref } : t)));
+  }
+
+  /** Points pay what is due, up to what they are worth. */
+  private fillPoints(): void {
+    this.fill('points');
+    const worth = dec(this.points() || '0');
+    const t = this.tenders().find((x) => x.method === 'points');
+    if (t && dec(t.amount).gt(worth)) this.set('points', worth.toFixed(2));
   }
 
   protected cash(amount: string): void {

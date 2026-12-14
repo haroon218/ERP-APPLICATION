@@ -233,6 +233,8 @@
           <button type="button" class="pos-btn" (click)="openReceipts()">{{ 'pos.receipts.button' | transloco }} <kbd>Alt+V</kbd></button>
           <button type="button" class="pos-btn" (click)="openReturn()">{{ 'pos.return.button' | transloco }} <kbd>Alt+R</kbd></button>
           <button type="button" class="pos-btn" (click)="openIfShift('cash')">{{ 'pos.cash.button' | transloco }} <kbd>Alt+M</kbd></button>
+          <button type="button" class="pos-btn" (click)="openPriceCheck()">{{ 'pos.priceCheck.button' | transloco }} <kbd>Alt+Q</kbd></button>
+          <button type="button" class="pos-btn" (click)="openGiftCard()">{{ 'pos.gift.button' | transloco }} <kbd>Alt+U</kbd></button>
           @if (canX()) {
             <button type="button" class="pos-btn" (click)="xReport()">{{ 'pos.report.x' | transloco }} <kbd>Alt+X</kbd></button>
           }
@@ -258,7 +260,7 @@
 @switch (modal()) {
   @case ('pay') {
     <pos-modal [heading]="'pos.pay.title' | transloco" width="620px" (closed)="closeModal()">
-      <pos-pay [shares]="shares()" [cod]="orderType() === 'delivery' && !table()" [total]="totals().total" [customer]="customer()?.name ?? null" [busy]="busy()" [problem]="problem()" (complete)="finish($event)" (cancel)="closeModal()" />
+      <pos-pay [shares]="shares()" [cod]="orderType() === 'delivery' && !table()" [total]="totals().total" [customer]="customer()?.name ?? null" [points]="pointsWorth()" [busy]="busy()" [problem]="problem()" (complete)="finish($event)" (cancel)="closeModal()" />
     </pos-modal>
   }
   @case ('customer') {
@@ -538,6 +540,55 @@
       } @else {
         <p class="note note-info">{{ 'pos.return.offline' | transloco }}</p>
       }
+    </pos-modal>
+  }
+  @case ('pricecheck') {
+    <pos-modal [heading]="'pos.priceCheck.title' | transloco" (closed)="closeModal()">
+      <div class="stack">
+        <input class="pos-input" id="pos-price-check" [value]="pcCode()" (input)="pcCode.set($any($event.target).value)" (keydown.enter)="priceCheck()" [placeholder]="'pos.priceCheck.scan' | transloco" [attr.aria-label]="'pos.priceCheck.scan' | transloco" data-pc-code />
+        @if (pcResult(); as r) {
+          <div class="price-check" data-pc-result>
+            <p class="strong">{{ r.item.name }} <span class="muted">{{ r.item.code }}</span></p>
+            <p class="big num">{{ money(r.item.price) }} <span class="muted">/ {{ r.item.uom }}</span></p>
+            <p class="muted">{{ 'pos.priceCheck.stock' | transloco: { qty: qtyText(r.item.stock), uom: r.item.base_uom } }}</p>
+            @if (r.promo) {
+              <p class="promo">{{ r.promo }}</p>
+            }
+          </div>
+        } @else if (pcMissing()) {
+          <p class="note note-warning">{{ 'pos.priceCheck.notFound' | transloco }}</p>
+        }
+        <div class="pos-row end">
+          <button type="button" class="pos-btn" [disabled]="!pcResult()" (click)="addChecked()">{{ 'pos.priceCheck.add' | transloco }}</button>
+          <button type="button" class="pos-btn primary" [disabled]="!pcCode().trim()" (click)="priceCheck()">{{ 'pos.priceCheck.check' | transloco }}</button>
+        </div>
+      </div>
+    </pos-modal>
+  }
+  @case ('giftcard') {
+    <pos-modal [heading]="'pos.gift.title' | transloco" (closed)="closeModal()">
+      <div class="stack">
+        <p class="muted">{{ 'pos.gift.sellHint' | transloco }}</p>
+        <label class="field">{{ 'pos.gift.amount' | transloco }}
+          <input class="pos-input num" inputmode="decimal" [value]="gcAmount()" (input)="gcAmount.set($any($event.target).value)" [attr.aria-label]="'pos.gift.amount' | transloco" data-gc-amount />
+        </label>
+        <label class="field">{{ 'pos.gift.code' | transloco }}
+          <input class="pos-input" [value]="gcCode()" (input)="gcCode.set($any($event.target).value)" [placeholder]="'pos.gift.codeHint' | transloco" [attr.aria-label]="'pos.gift.code' | transloco" data-gc-code />
+        </label>
+        <div class="pos-row">
+          @for (m of gcMethods; track m) {
+            <button type="button" class="pos-btn" [class.primary]="gcMethod() === m" (click)="gcMethod.set(m)">{{ 'pos.tender.' + m | transloco }}</button>
+          }
+        </div>
+        <erp-problem-note [problem]="problem()" />
+        @if (gcCard(); as c) {
+          <p class="note note-info" data-gc-result>{{ 'pos.gift.card' | transloco: { code: c.code, balance: money(c.balance), status: ('pos.gift.status.' + c.status | transloco) } }}</p>
+        }
+        <div class="pos-row end">
+          <button type="button" class="pos-btn" [disabled]="busy() || !gcCode().trim()" (click)="checkGiftCard()">{{ 'pos.gift.check' | transloco }}</button>
+          <button type="button" class="pos-btn primary" [disabled]="busy() || !sync.online() || !gcAmountOk()" (click)="sellGiftCard()">{{ 'pos.gift.sell' | transloco }}</button>
+        </div>
+      </div>
     </pos-modal>
   }
   @case ('cash') {

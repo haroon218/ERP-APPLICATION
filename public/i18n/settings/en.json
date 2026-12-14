@@ -394,5 +394,33 @@
       "times": "Give a start and an end time that differ, or neither.",
       "dates": "The end date is before the start date."
     }
+  },
+  "loyalty": {
+    "title": "Loyalty and gift cards",
+    "subtitle": "Customers named on a receipt earn points and spend them at the till; gift cards are sold and spent at the till.",
+    "program": "Points programme",
+    "perUnit": "Points per 1 of sales",
+    "perUnitHint": "Sales without tax; whole points, rounded down",
+    "value": "Worth of one point",
+    "valueHint": "Changing it revalues the points already earned",
+    "minRedeem": "Fewest points to spend",
+    "active": "Programme is on",
+    "example": "A 1,000 receipt earns {{points}} points, worth {{value}}.",
+    "saved": "Loyalty programme saved.",
+    "cards": "Find a gift card",
+    "cardNumber": "Card number",
+    "find": "Find",
+    "block": "Block card",
+    "unblock": "Unblock card",
+    "cardLine": "Card {{code}}: sold for {{issued}}, balance {{balance}}, {{status}}.",
+    "status": {
+      "active": "active",
+      "blocked": "blocked"
+    },
+    "problems": {
+      "perUnit": "Give the points per 1 of sales.",
+      "value": "Give what one point is worth.",
+      "minRedeem": "The fewest points cannot be negative."
+    }
   }
 }

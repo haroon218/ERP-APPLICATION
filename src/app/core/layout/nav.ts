@@ -74,6 +74,8 @@ export const NAV: NavGroup[] = [
       { label: 'Serial numbers', route: '/inventory/serials', permission: 'inventory.item.view', keywords: 'imei serial phone mobile warranty electronics claim' },
       { label: 'Expiring', route: '/inventory/expiring', permission: 'reports.inventory.view', keywords: 'expiry expired batch lot near date pharmacy medicine fefo' },
       { label: 'Write Off', route: '/inventory/write-off', permission: 'inventory.adjustment.write_off', keywords: 'loss damage damaged expired expiry theft missing waste' },
+      { label: 'Stock Count', route: '/inventory/count', permission: 'inventory.adjustment.create', keywords: 'count stocktake cycle physical section shelf shrinkage found missing' },
+      { label: 'Shelf Labels', route: '/inventory/shelf-labels', permission: 'inventory.item.view', keywords: 'label barcode print price tag shelf' },
       // Stock moves between warehouses with or without the WMS module, so it is not under Warehouse.
       { label: 'Transfers', route: '/warehouse/transfers', permission: 'inventory.transfer.view', keywords: 'move warehouse' },
     ],
@@ -142,6 +144,7 @@ export const NAV: NavGroup[] = [
       { label: 'Deals', route: '/settings/deals', permission: 'pos.menu.manage', keywords: 'restaurant deal combo meal bundle offer lunch happy hour' },
       { label: 'Kitchens', route: '/settings/kitchens', permission: 'pos.kitchen.setup', keywords: 'restaurant kitchen station bar grill routing printer kds' },
       { label: 'Promotions', route: '/settings/promotions', permission: 'inventory.promotion.view', keywords: 'shop supermarket offer sale bogo buy one get one mix and match happy hour discount' },
+      { label: 'Loyalty and Gift Cards', route: '/settings/loyalty', permission: 'pos.stored_value.manage', keywords: 'points reward member gift card voucher block lost card' },
       { label: 'Coupons', route: '/settings/coupons', permission: 'pos.coupon.manage', keywords: 'restaurant shop coupon voucher promo code discount offer' },
       { label: 'Delivery', route: '/settings/delivery', permission: 'pos.delivery.setup', keywords: 'restaurant delivery area zone charge rider cash on delivery' },
     ],

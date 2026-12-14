@@ -214,3 +214,10 @@
   color: var(--success, #15803d);
   font-weight: 600;
 }
+.price-check .big {
+  font-size: 32px;
+  margin: 0;
+}
+.price-check p {
+  margin: 0 0 var(--sp-1);
+}

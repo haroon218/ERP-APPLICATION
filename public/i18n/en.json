@@ -140,7 +140,10 @@
       "kitchens": "Kitchens",
       "coupons": "Coupons",
       "modules": "Modules",
-      "promotions": "Promotions"
+      "promotions": "Promotions",
+      "loyaltyAndGiftCards": "Loyalty and Gift Cards",
+      "stockCount": "Stock Count",
+      "shelfLabels": "Shelf Labels"
     }
   },
   "supervisor": {

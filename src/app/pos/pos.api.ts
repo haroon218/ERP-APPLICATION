@@ -175,7 +175,7 @@ export interface CashMovement {
 }
 
 /** cod = cash on delivery: the rider collects it at the door (R3, ADR-0040). */
-export type TenderMethod = 'cash' | 'card' | 'bank' | 'wallet' | 'cheque' | 'cod';
+export type TenderMethod = 'cash' | 'card' | 'bank' | 'wallet' | 'cheque' | 'cod' | 'gift_card' | 'points';
 
 export interface SaleLineInput {
   /** Serial numbers / IMEIs sold (serial items), one per unit. */
@@ -361,6 +361,32 @@ export interface SendTicketBody {
 }
 
 // ---------- coupons (R5, ADR-0042) ----------
+
+/** pos.StoredValueCard (gift card or store-credit voucher, ADR-0020). */
+export interface GiftCard {
+  id: string;
+  kind: 'gift_card' | 'store_credit';
+  code: string;
+  issued_amount: string;
+  balance: string;
+  status: 'active' | 'blocked';
+  expires_on: string | null;
+}
+
+/** pos.LoyaltyProgram and pos.LoyaltyAccount (ADR-0020). */
+export interface LoyaltyProgram {
+  points_per_unit: string;
+  point_value: string;
+  min_redeem_points: string;
+  is_active: boolean;
+  version: number;
+}
+export interface LoyaltyAccount {
+  customer_id: string;
+  points: string;
+  value: string;
+  point_value: string;
+}
 
 export interface Coupon {
   id: string;
@@ -702,6 +728,27 @@ export class PosApi {
   }
 
   // ---------- coupons (R5, ADR-0042) ----------
+
+  // ---------- gift cards and loyalty (ADR-0020, X1) ----------
+
+  sellGiftCard(body: { shift_id: string; amount: string; code?: string; method: string; reference?: string; customer_id?: string; expires_on?: string }): Observable<GiftCard> {
+    return this.api.post<GiftCard>('/pos/gift-cards', body, silent);
+  }
+  giftCard(code: string): Observable<GiftCard> {
+    return this.api.get<GiftCard>(`/pos/gift-cards/${encodeURIComponent(code)}`, undefined, silent);
+  }
+  setGiftCardStatus(code: string, status: 'active' | 'blocked', reason: string): Observable<GiftCard> {
+    return this.api.post<GiftCard>(`/pos/gift-cards/${encodeURIComponent(code)}/status`, { status, reason }, silent);
+  }
+  loyaltyProgram(): Observable<LoyaltyProgram> {
+    return this.api.get<LoyaltyProgram>('/pos/loyalty/program', undefined, silent);
+  }
+  saveLoyaltyProgram(body: Omit<LoyaltyProgram, 'version'> & { version: number }): Observable<LoyaltyProgram> {
+    return this.api.put<LoyaltyProgram>('/pos/loyalty/program', body, silent);
+  }
+  loyaltyAccount(customerId: string): Observable<LoyaltyAccount> {
+    return this.api.get<LoyaltyAccount>(`/pos/loyalty/accounts/${customerId}`, undefined, silent);
+  }
 
   coupons(): Observable<Coupon[]> {
     return this.api.list<Coupon>('/pos/coupons', undefined, silent).pipe(map((p) => p.data));

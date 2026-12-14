@@ -25,7 +25,7 @@ import { AutocompleteComponent } from '../shared/ui/autocomplete';
 import { DecimalInputComponent } from '../shared/ui/inputs';
 import { ProblemNoteComponent } from '../shared/ui/problem-note';
 import { SupervisorPinComponent } from '../shared/ui/supervisor-pin';
-import { dec, formatMoney, formatQty, toFixed } from '../shared/util/decimal';
+import { dec, formatMoney, formatQty, toFixed, toMoneyString } from '../shared/util/decimal';
 import {
   CartCustomer,
   CartLine,
@@ -87,9 +87,9 @@ import { HeldEntry, PosRegister } from './pos-register.service';
 import { PosCloseShiftComponent, PosShiftReportComponent } from './pos-shift';
 import { PosOpenShiftComponent, PosTerminalPickComponent } from './pos-setup';
 import { LocalReceipt, OutboxEntry, PosSync } from './pos-sync.service';
-import { CashKind, Delivery, DeliveryInput, DeliveryZone, Denomination, LookupResult, OrderType, POS_PERMS, PosApi, PosTable, ReturnRequest, Rider, ShiftReport, Terminal } from './pos.api';
+import { CashKind, Delivery, DeliveryInput, DeliveryZone, Denomination, GiftCard, LookupResult, OrderType, POS_PERMS, PosApi, PosTable, ReturnRequest, Rider, ShiftReport, Terminal } from './pos.api';
 
-type Modal = 'choices' | 'tables' | 'delivery' | 'deliveries' | 'menu' | 'bill' | 'split' | 'pay' | 'held' | 'hold' | 'customer' | 'search' | 'discount' | 'qty' | 'receipts' | 'return' | 'cash' | 'report' | 'close' | 'sync';
+type Modal = 'pricecheck' | 'giftcard' | 'choices' | 'tables' | 'delivery' | 'deliveries' | 'menu' | 'bill' | 'split' | 'pay' | 'held' | 'hold' | 'customer' | 'search' | 'discount' | 'qty' | 'receipts' | 'return' | 'cash' | 'report' | 'close' | 'sync';
 
 interface Message {
   tone: 'info' | 'success' | 'warning' | 'danger';
@@ -284,6 +284,12 @@ export class PosPage {
     effect(() => {
       if (!this.modal() && !this.supervisor.pending() && this.reg.shift()) queueMicrotask(() => this.focusScan());
     });
+    // A named customer's points, for the pay dialog.
+    effect(() => {
+      const c = this.customer();
+      this.pointsWorth.set(null);
+      if (c?.id) untracked(() => this.api.loyaltyAccount(c.id).subscribe({ next: (a) => this.pointsWorth.set(a.value), error: () => undefined }));
+    });
     // Promotions follow the cart: ask the server again a moment after it changes (online only).
     effect(() => {
       const key = this.promoCart();
@@ -328,6 +334,8 @@ export class PosPage {
       { combo: 'alt+p', description: 'Print the bill (guest check)', handler: ignoreWhilePin(() => void this.printBill()) },
       { combo: 'alt+k', description: 'Send to kitchen', handler: ignoreWhilePin(() => void this.sendToKitchen()) },
       { combo: 'alt+r', description: 'Return', handler: ignoreWhilePin(() => this.openReturn()) },
+      { combo: 'alt+q', description: 'Price check', handler: ignoreWhilePin(() => this.openPriceCheck()) },
+      { combo: 'alt+u', description: 'Gift card', handler: ignoreWhilePin(() => this.openGiftCard()) },
       { combo: 'alt+v', description: 'Receipts and voids', handler: ignoreWhilePin(() => void this.openReceipts()) },
       { combo: 'alt+m', description: 'Cash in / out / drop', handler: ignoreWhilePin(() => this.openIfShift('cash')) },
       { combo: 'alt+x', description: 'X report', handler: ignoreWhilePin(() => void this.xReport()) },
@@ -1263,6 +1271,112 @@ export class PosPage {
     } finally {
       this.busy.set(false);
     }
+  }
+
+  // ---------- price check (X1): price, stock and the offer running now, without ringing it up ----------
+
+  protected readonly pcCode = signal('');
+  protected readonly pcResult = signal<{ item: LookupResult; promo: string } | null>(null);
+  protected readonly pcMissing = signal(false);
+
+  protected openPriceCheck(): void {
+    if (this.modal() || !this.reg.shift()) return;
+    this.pcCode.set('');
+    this.pcResult.set(null);
+    this.pcMissing.set(false);
+    this.modal.set('pricecheck');
+    queueMicrotask(() => document.getElementById('pos-price-check')?.focus());
+  }
+
+  protected async priceCheck(): Promise<void> {
+    const code = this.pcCode().trim();
+    if (!code) return;
+    this.pcMissing.set(false);
+    let item: LookupResult | null = null;
+    try {
+      item = await this.reg.find(code);
+    } catch {
+      item = null;
+    }
+    if (!item) {
+      this.pcResult.set(null);
+      this.pcMissing.set(true);
+      return;
+    }
+    this.pcResult.set({ item, promo: '' });
+    // The offer for one unit, or for the bigger quantities a buy-X or mix-and-match needs (shown by name).
+    this.api.quotePromotions([{ item_id: item.item_id, qty: '1.000000', unit_price: toMoneyString(item.price) }, { item_id: item.item_id, qty: '10.000000', unit_price: toMoneyString(item.price) }]).subscribe({
+      next: (q) => {
+        const hit = q.lines.find((l) => dec(l.discount || '0').gt(0));
+        if (hit && this.pcResult()?.item === item) this.pcResult.set({ item: item!, promo: hit.name ?? '' });
+      },
+      error: () => undefined,
+    });
+    this.pcCode.set('');
+  }
+
+  protected addChecked(): void {
+    const r = this.pcResult();
+    if (!r) return;
+    this.modal.set(null);
+    this.add(r.item);
+  }
+
+  protected qtyText(v: string): string {
+    return formatQty(v);
+  }
+
+  // ---------- gift cards and points (X1, ADR-0047; stored value ADR-0020) ----------
+
+  /** What the named customer's points are worth (null: none, or no programme). */
+  protected readonly pointsWorth = signal<string | null>(null);
+  protected readonly gcMethods = ['cash', 'card'] as const;
+  protected readonly gcAmount = signal('');
+  protected readonly gcCode = signal('');
+  protected readonly gcMethod = signal<'cash' | 'card'>('cash');
+  protected readonly gcCard = signal<GiftCard | null>(null);
+  protected readonly gcAmountOk = computed(() => /^\d+(\.\d{1,2})?$/.test(this.gcAmount().trim()) && dec(this.gcAmount().trim()).gt(0));
+
+  protected openGiftCard(): void {
+    if (this.modal() || !this.reg.shift()) return;
+    this.gcAmount.set('');
+    this.gcCode.set('');
+    this.gcCard.set(null);
+    this.problem.set(null);
+    this.modal.set('giftcard');
+  }
+
+  protected sellGiftCard(): void {
+    const shift = this.reg.shift();
+    if (!shift || this.busy() || !this.gcAmountOk()) return;
+    this.busy.set(true);
+    this.problem.set(null);
+    const code = this.gcCode().trim();
+    this.api.sellGiftCard({ shift_id: shift.id, amount: toMoneyString(this.gcAmount().trim()), method: this.gcMethod(), ...(code ? { code } : {}) }).subscribe({
+      next: (c) => {
+        this.busy.set(false);
+        this.gcCard.set(c);
+        this.gcAmount.set('');
+        this.gcCode.set(c.code);
+      },
+      error: (e: unknown) => {
+        this.busy.set(false);
+        this.problem.set(toProblem(e));
+      },
+    });
+  }
+
+  protected checkGiftCard(): void {
+    const code = this.gcCode().trim();
+    if (!code || this.busy()) return;
+    this.problem.set(null);
+    this.api.giftCard(code).subscribe({
+      next: (c) => this.gcCard.set(c),
+      error: (e: unknown) => {
+        this.gcCard.set(null);
+        this.problem.set(toProblem(e));
+      },
+    });
   }
 
   protected openReturn(): void {

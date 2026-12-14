@@ -114,7 +114,7 @@ import { SETTINGS_FORM_STYLES } from './settings-shared';
         </div>
         <div class="days" role="group" [attr.aria-label]="'settings.promotions.days' | transloco">
           @for (d of weekdays; track d; let i = $index) {
-            <label><input type="checkbox" [checked]="(v().days & (1 << i)) !== 0" (change)="set({ days: v().days ^ (1 << i) })" [attr.aria-label]="d" /> {{ d }}</label>
+            <label><input type="checkbox" [checked]="dayOn(i)" (change)="toggleDay(i)" [attr.aria-label]="d" /> {{ d }}</label>
           }
         </div>
         <div class="scope">
@@ -230,6 +230,15 @@ export class PromotionsPage {
   protected load(): void {
     this.list.run(this.api.list());
     this.lookups.categories().subscribe({ next: (c) => this.categories.set(c), error: () => this.categories.set([]) });
+  }
+
+  /** Days are a bit mask, Monday = bit 0 (templates have no bitwise operators). */
+  protected dayOn(i: number): boolean {
+    return (this.v().days & (1 << i)) !== 0;
+  }
+
+  protected toggleDay(i: number): void {
+    this.set({ days: this.v().days ^ (1 << i) });
   }
 
   protected set(patch: Partial<PromoDraft>): void {

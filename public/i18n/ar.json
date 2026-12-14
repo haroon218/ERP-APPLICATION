@@ -140,7 +140,10 @@
       "kitchens": "المطابخ",
       "coupons": "القسائم",
       "modules": "الوحدات",
-      "promotions": "العروض"
+      "promotions": "العروض",
+      "loyaltyAndGiftCards": "الولاء وبطاقات الهدايا",
+      "stockCount": "جرد المخزون",
+      "shelfLabels": "ملصقات الرفوف"
     }
   },
   "supervisor": {

@@ -86,7 +86,9 @@
     "overpaid": "Card, bank and wallet together cannot be more than the bill.",
     "walkInFull": "A walk-in customer pays in full. Pick a customer (F4) to sell on account.",
     "back": "Back",
-    "complete": "Complete sale"
+    "complete": "Complete sale",
+    "cardNumber": "Card number",
+    "pointsWorth": "Points worth {{value}}"
   },
   "tender": {
     "cash": "Cash",
@@ -94,7 +96,9 @@
     "bank": "Bank",
     "wallet": "Wallet",
     "cheque": "Cheque",
-    "cod": "Cash on delivery"
+    "cod": "Cash on delivery",
+    "gift_card": "Gift card",
+    "points": "Points"
   },
   "done": {
     "posted": "Receipt {{ no }} posted.",
@@ -409,5 +413,29 @@
     "printed": "Bill printed for the guest.",
     "order": "Order"
   },
-  "promoLine": "{{name}}: −{{amount}}"
+  "promoLine": "{{name}}: −{{amount}}",
+  "gift": {
+    "button": "Gift card",
+    "title": "Gift card",
+    "sellHint": "Sell a new card for money, or type a card number to see its balance.",
+    "amount": "Value",
+    "code": "Card number",
+    "codeHint": "Leave empty to make a number",
+    "check": "Check balance",
+    "sell": "Sell card",
+    "card": "Card {{code}}: balance {{balance}} ({{status}})",
+    "status": {
+      "active": "active",
+      "blocked": "blocked"
+    }
+  },
+  "priceCheck": {
+    "button": "Price check",
+    "title": "Price check",
+    "scan": "Scan or type the item code",
+    "check": "Check",
+    "add": "Add to sale",
+    "stock": "In stock: {{qty}} {{uom}}",
+    "notFound": "No item has this code."
+  }
 }

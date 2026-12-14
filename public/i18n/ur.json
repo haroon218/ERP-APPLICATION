@@ -140,7 +140,10 @@
       "kitchens": "کچن",
       "coupons": "کوپن",
       "modules": "ماڈیولز",
-      "promotions": "پروموشنز"
+      "promotions": "پروموشنز",
+      "loyaltyAndGiftCards": "لائلٹی اور گفٹ کارڈز",
+      "stockCount": "اسٹاک گنتی",
+      "shelfLabels": "شیلف لیبل"
     }
   },
   "supervisor": {
