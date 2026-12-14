@@ -135,7 +135,9 @@
       "purchaseReturns": "Purchase Returns",
       "menuChoices": "Menu Choices",
       "deals": "Deals",
-      "delivery": "Delivery"
+      "delivery": "Delivery",
+      "kitchenDisplay": "Kitchen Display",
+      "kitchens": "Kitchens"
     }
   },
   "supervisor": {

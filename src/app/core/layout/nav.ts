@@ -24,6 +24,7 @@ export const NAV: NavGroup[] = [
     label: 'Sell',
     items: [
       { label: 'Point of Sale', route: '/pos', permission: ['pos.sale.create', 'pos.shift.open'], keywords: 'register till cashier shift barcode' },
+      { label: 'Kitchen Display', route: '/kds', permission: ['pos.kitchen.view', 'pos.kitchen.prepare'], keywords: 'kitchen display kds chef cook ticket kot bar grill' },
       { label: 'Quick Sale', route: '/sales/quick', permission: 'sales.quick_sale.post', keywords: 'invoice sell bill' },
       { label: 'Quotations', route: '/sales/quotations', permission: 'sales.quotation.view', keywords: 'quote estimate offer price proposal' },
       { label: 'Sales Orders', route: '/sales/orders', permission: 'sales.order.view', keywords: 'so order reserve backorder' },
@@ -138,6 +139,7 @@ export const NAV: NavGroup[] = [
       { label: 'Tables', route: '/settings/tables', permission: 'pos.table.manage', keywords: 'restaurant dining table kitchen service charge waiter' },
       { label: 'Menu Choices', route: '/settings/menu-choices', permission: 'pos.menu.manage', keywords: 'restaurant modifier variation size topping add-on extra choice option menu' },
       { label: 'Deals', route: '/settings/deals', permission: 'pos.menu.manage', keywords: 'restaurant deal combo meal bundle offer lunch happy hour' },
+      { label: 'Kitchens', route: '/settings/kitchens', permission: 'pos.kitchen.setup', keywords: 'restaurant kitchen station bar grill routing printer kds' },
       { label: 'Delivery', route: '/settings/delivery', permission: 'pos.delivery.setup', keywords: 'restaurant delivery area zone charge rider cash on delivery' },
     ],
   },

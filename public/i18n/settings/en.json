@@ -263,5 +263,22 @@
     "noRiders": "No riders yet.",
     "zoneSaved": "Area {{ name }} saved.",
     "riderSaved": "Rider {{ name }} saved."
+  },
+  "kitchens": {
+    "title": "Kitchens",
+    "subtitle": "Stations such as Kitchen, Bar and Grill, and what each one cooks. A dish goes to its item's station, else its category's, else the first station.",
+    "add": "Add station",
+    "edit": "Change station",
+    "name": "Station",
+    "nameHint": "For example Kitchen, Bar or Grill",
+    "sort": "Order",
+    "sortHint": "The first active station takes whatever is not routed",
+    "active": "In use",
+    "categories": "Categories it cooks",
+    "items": "Single dishes it cooks",
+    "noCategories": "No item categories yet.",
+    "findItem": "Find a dish to add",
+    "empty": "No stations yet: every ticket goes to one kitchen.",
+    "saved": "Station {{ name }} saved."
   }
 }

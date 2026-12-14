@@ -305,6 +305,59 @@ export interface Settlement {
   drawer_cash: string;
 }
 
+// ---------- kitchens (R4, ADR-0041) ----------
+
+export interface KitchenStation {
+  id: string;
+  name: string;
+  sort: number;
+  is_active: boolean;
+  category_ids: string[];
+  item_ids: string[];
+}
+
+export type KitchenStatus = 'new' | 'preparing' | 'ready' | 'served' | 'voided';
+
+export interface KitchenTicketLine {
+  id: string;
+  line_no: number;
+  station_id: string | null;
+  station_name: string;
+  item_id: string | null;
+  name: string;
+  detail: string;
+  qty: string;
+  uom: string;
+  voided_qty: string;
+  status: KitchenStatus;
+  started_at: string | null;
+  ready_at: string | null;
+  served_at: string | null;
+}
+
+export interface KitchenTicketRow {
+  id: string;
+  ticket_no: number;
+  business_date: string;
+  table_id: string | null;
+  table_code: string;
+  label: string;
+  order_type: string;
+  covers: number;
+  created_at: string;
+  created_by: string;
+  lines: KitchenTicketLine[];
+}
+
+export interface SendTicketBody {
+  shift_id: string;
+  table_id?: string;
+  label: string;
+  order_type?: OrderType;
+  covers?: number;
+  lines: { item_id: string; name: string; detail?: string; qty: string; uom: string }[];
+}
+
 /** A sellable item for the till's menu grid. */
 export interface MenuTile {
   id: string;
@@ -623,6 +676,35 @@ export class PosApi {
 
   categories(): Observable<MenuCategory[]> {
     return this.api.list<MenuCategory>('/inventory/categories', undefined, silent).pipe(map((p) => p.data));
+  }
+
+  // ---------- kitchens (R4, ADR-0041) ----------
+
+  stations(): Observable<KitchenStation[]> {
+    return this.api.list<KitchenStation>('/pos/kitchen-stations', undefined, silent).pipe(map((p) => p.data));
+  }
+
+  saveStation(id: string | null, body: { name: string; sort: number; is_active: boolean; category_ids: string[]; item_ids: string[] }): Observable<KitchenStation> {
+    return id ? this.api.put<KitchenStation>(`/pos/kitchen-stations/${id}`, body, silent) : this.api.post<KitchenStation>('/pos/kitchen-stations', body, silent);
+  }
+
+  sendTicket(body: SendTicketBody): Observable<KitchenTicketRow> {
+    return this.api.post<KitchenTicketRow>('/pos/kitchen-tickets', body, silent);
+  }
+
+  kitchenTickets(stationId = '', served = false): Observable<KitchenTicketRow[]> {
+    const q: Record<string, string> = {};
+    if (stationId) q['station_id'] = stationId;
+    if (served) q['served'] = 'true';
+    return this.api.list<KitchenTicketRow>('/pos/kitchen-tickets', q, silent).pipe(map((p) => p.data));
+  }
+
+  moveKitchenLines(lineIds: string[], status: 'preparing' | 'ready' | 'served'): Observable<KitchenTicketLine[]> {
+    return this.api.post<{ items: KitchenTicketLine[] }>('/pos/kitchen-lines/status', { line_ids: lineIds, status }, silent).pipe(map((p) => p.items ?? []));
+  }
+
+  voidKitchenLine(id: string, body: { qty: string; reason: string; override_token?: string }): Observable<KitchenTicketLine> {
+    return this.api.post<KitchenTicketLine>(`/pos/kitchen-lines/${id}/void`, body, silent);
   }
 
   discard(id: string): Observable<unknown> {

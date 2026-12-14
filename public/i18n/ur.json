@@ -135,7 +135,9 @@
       "purchaseReturns": "خریداری کی واپسی",
       "menuChoices": "مینو کے انتخاب",
       "deals": "ڈیلز",
-      "delivery": "ڈیلیوری"
+      "delivery": "ڈیلیوری",
+      "kitchenDisplay": "کچن ڈسپلے",
+      "kitchens": "کچن"
     }
   },
   "supervisor": {

@@ -25,6 +25,14 @@ export const routes: Routes = [
     loadComponent: () => import('./pos/pos.page').then((m) => m.PosPage),
   },
   {
+    // Kitchen Display (R4, ADR-0041): full screen on the kitchen's screen, outside the shell.
+    path: 'kds',
+    title: 'Kitchen Display',
+    canActivate: [authGuard, permissionGuard('pos.kitchen.view', 'pos.kitchen.prepare')],
+    providers: [provideTranslocoScope('pos')],
+    loadComponent: () => import('./pos/kds.page').then((m) => m.KdsPage),
+  },
+  {
     // Handheld scanner for warehouse staff: phone-sized, full screen, outside the shell (docs/08).
     path: 'm',
     canActivate: [authGuard, permissionGuard('wms.task.view')],

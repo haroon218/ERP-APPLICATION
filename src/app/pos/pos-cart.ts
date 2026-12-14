@@ -37,6 +37,8 @@ export interface CartLine {
   /** Restaurant: quantity already sent to the kitchen; the service charge line is marked `service`. */
   sent?: string;
   service?: boolean;
+  /** Kitchen ticket lines (server ids) holding what was sent, oldest first (R4, ADR-0041). */
+  kot?: { id: string; qty: string }[];
   /** Serial items (electronics): the item needs an IMEI per unit; `serials` are the ones scanned. */
   serial_item?: boolean;
   serials?: string[];
@@ -390,6 +392,9 @@ export function uuidv7(now: number = Date.now()): string {
 // ---------- restaurant (ADR-0035) ----------
 
 export interface KitchenLine {
+  /** The cart line it comes from. */
+  key?: number;
+  item_id?: string;
   name: string;
   qty: string;
   uom: string;
@@ -401,8 +406,41 @@ export interface KitchenLine {
 export function kitchenLines(lines: CartLine[]): KitchenLine[] {
   return lines
     .filter((l) => !l.service && !l.amount)
-    .map((l) => ({ name: l.name, qty: trimZeros(toFixed(dec(l.qty).minus(dec(l.sent || '0')), 6)), uom: l.uom, ...(lineChoices(l) ? { detail: lineChoices(l) } : {}) }))
+    .map((l) => ({ key: l.key, item_id: l.item_id, name: l.name, qty: trimZeros(toFixed(dec(l.qty).minus(dec(l.sent || '0')), 6)), uom: l.uom, ...(lineChoices(l) ? { detail: lineChoices(l) } : {}) }))
     .filter((k) => dec(k.qty).gt(0));
+}
+
+/** Records the kitchen ticket lines the server made for each cart line just sent. */
+export function withKot(lines: CartLine[], sent: { key?: number; id: string; qty: string }[]): CartLine[] {
+  return lines.map((l) => {
+    const mine = sent.filter((s) => s.key === l.key).map((s) => ({ id: s.id, qty: s.qty }));
+    return mine.length ? { ...l, kot: [...(l.kot ?? []), ...mine] } : l;
+  });
+}
+
+/**
+ * Which kitchen lines to take back to bring a sent line down to newQty: newest first, as { id, qty }.
+ * Null when some of it was sent without a server ticket (offline), so it cannot be taken back here.
+ */
+export function kotToVoid(l: CartLine, newQty: string): { id: string; qty: string }[] | null {
+  let left = dec(l.sent || '0').minus(dec(newQty));
+  if (!left.gt(0)) return [];
+  const out: { id: string; qty: string }[] = [];
+  for (const k of [...(l.kot ?? [])].reverse()) {
+    if (!left.gt(0)) break;
+    const take = dec(k.qty).lt(left) ? dec(k.qty) : left;
+    if (take.gt(0)) out.push({ id: k.id, qty: trimZeros(toFixed(take, 6)) });
+    left = left.minus(take);
+  }
+  return left.gt(0) ? null : out;
+}
+
+/** The cart line after kitchen lines were taken back: sent and kot reduced. */
+export function afterKotVoid(l: CartLine, voided: { id: string; qty: string }[]): CartLine {
+  const by = new Map(voided.map((v) => [v.id, dec(v.qty)]));
+  const kot = (l.kot ?? []).map((k) => ({ ...k, qty: trimZeros(toFixed(dec(k.qty).minus(by.get(k.id) ?? dec(0)), 6)) })).filter((k) => dec(k.qty).gt(0));
+  const total = voided.reduce((a, v) => a.plus(dec(v.qty)), dec(0));
+  return { ...l, kot, sent: trimZeros(toFixed(dec(l.sent || '0').minus(total), 6)) };
 }
 
 /** Marks every line as sent to the kitchen. */

@@ -135,7 +135,9 @@
       "purchaseReturns": "مرتجعات المشتريات",
       "menuChoices": "خيارات القائمة",
       "deals": "العروض",
-      "delivery": "التوصيل"
+      "delivery": "التوصيل",
+      "kitchenDisplay": "شاشة المطبخ",
+      "kitchens": "المطابخ"
     }
   },
   "supervisor": {

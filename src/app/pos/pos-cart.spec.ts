@@ -75,15 +75,15 @@ describe('POS cart: restaurant tables', () => {
   it('sends only what the kitchen has not seen, and bills the service charge as one line', () => {
     let lines = addToCart([], dish('karahi', '1800'), '1').lines;
     lines = addToCart(lines, dish('naan', '60'), '4').lines;
-    expect(kitchenLines(lines)).toEqual([
+    expect(kitchenLines(lines).map(({ key, item_id, ...k }) => k)).toEqual([
       { name: 'karahi', qty: '1', uom: 'pcs' },
       { name: 'naan', qty: '4', uom: 'pcs' },
     ]);
     lines = markSent(lines);
-    expect(kitchenLines(lines)).toEqual([]);
+    expect(kitchenLines(lines).map(({ key, item_id, ...k }) => k)).toEqual([]);
     // Two more naan later: the next ticket has only those.
     lines = addToCart(lines, dish('naan', '60'), '2').lines;
-    expect(kitchenLines(lines)).toEqual([{ name: 'naan', qty: '2', uom: 'pcs' }]);
+    expect(kitchenLines(lines).map(({ key, item_id, ...k }) => k)).toEqual([{ name: 'naan', qty: '2', uom: 'pcs' }]);
 
     // Bill: 1800 + 6 × 60 = 2160; 10% service = 216.00; recomputed, never stacked.
     let bill = withServiceCharge(lines, '10', svc);
@@ -91,7 +91,7 @@ describe('POS cart: restaurant tables', () => {
     expect(cartTotals(bill).total).toBe('2376.00');
     bill = withServiceCharge(bill, '10', svc);
     expect(bill.filter((l) => l.service).length).toBe(1);
-    expect(kitchenLines(bill)).toEqual([{ name: 'naan', qty: '2', uom: 'pcs' }]);
+    expect(kitchenLines(bill).map(({ key, item_id, ...k }) => k)).toEqual([{ name: 'naan', qty: '2', uom: 'pcs' }]);
     expect(withServiceCharge(bill, '0', svc).some((l) => l.service)).toBe(false);
   });
 });

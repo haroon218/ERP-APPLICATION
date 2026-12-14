@@ -282,7 +282,10 @@
     "sentTable": "Sent to the kitchen. Table {{ table }} stays open.",
     "saved": "Table {{ table }} saved.",
     "sent": "Sent to the kitchen.",
-    "sentQty": "{{ qty }} sent to kitchen"
+    "sentQty": "{{ qty }} sent to kitchen",
+    "voidOffline": "{{ item }} was sent to the kitchen without a ticket number (offline). Reconnect, or ask the kitchen and leave it.",
+    "voidReason": "Taken back at the till",
+    "takenBack": "{{ item }}: the kitchen was told to stop."
   },
   "serviceMissing": "The service charge needs a service item with code {{ code }}: save the register again in Settings → Registers.",
   "serialNeeded": "needs IMEI / serial (F9)",
@@ -358,5 +361,24 @@
     "notAtTable": "A table order is dine-in. Finish or hold the table first.",
     "settled": "{{ rider }} handed in {{ amount }}.",
     "cameBack": "Order {{ no }} came back: the receipt is voided."
+  },
+  "kds": {
+    "title": "Kitchen Display",
+    "all": "All stations",
+    "showServed": "Show served",
+    "minutes": "{{ n }} min",
+    "empty": "Nothing to cook. New tickets appear here.",
+    "status": {
+      "new": "New",
+      "preparing": "Cooking",
+      "ready": "Ready",
+      "served": "Served",
+      "voided": "Taken back"
+    },
+    "bump": {
+      "preparing": "Start all",
+      "ready": "All ready",
+      "served": "All served"
+    }
   }
 }

@@ -65,6 +65,9 @@ import {
   withChoices,
   withDeliveryCharge,
   OrderInfo,
+  withKot,
+  kotToVoid,
+  afterKotVoid,
 } from './pos-cart';
 import { PosDeliveryBoardComponent, PosDeliveryFormComponent, PosMenuGridComponent } from './pos-delivery';
 import { PosModalComponent } from './pos-modal';
@@ -386,10 +389,10 @@ export class PosPage {
       this.lines.set(bumpQty(this.lines(), sel.key, 1));
     } else if (e.key === '-' && sel) {
       e.preventDefault();
-      this.lines.set(bumpQty(this.lines(), sel.key, -1));
+      void this.bump(sel.key, -1);
     } else if (e.key === 'Delete' && sel) {
       e.preventDefault();
-      this.removeLine(sel.key);
+      void this.removeLine(sel.key);
     } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault();
       this.moveSelection(e.key === 'ArrowUp' ? -1 : 1);
@@ -503,14 +506,57 @@ export class PosPage {
     this.selectedKey.set(list[Math.min(list.length - 1, Math.max(0, i + step))].key);
   }
 
-  protected bump(key: number, step: 1 | -1): void {
+  protected async bump(key: number, step: 1 | -1): Promise<void> {
+    if (step < 0) {
+      const next = bumpQty(this.lines(), key, step).find((l) => l.key === key);
+      if (!(await this.takeBack(key, next ? next.qty : '0'))) return;
+    }
     this.lines.set(bumpQty(this.lines(), key, step));
     this.selectedKey.set(key);
   }
 
-  protected removeLine(key: number): void {
+  protected async removeLine(key: number): Promise<void> {
+    if (!(await this.takeBack(key, '0'))) return;
     this.lines.update((list) => list.filter((l) => l.key !== key));
     if (this.selectedKey() === key) this.selectedKey.set(null);
+  }
+
+  /**
+   * Bringing a dish the kitchen already has below what was sent takes it back from the kitchen first
+   * (R4, ADR-0041): pos.kitchen.void or a supervisor's PIN, logged on the server with the reason.
+   */
+  private async takeBack(key: number, newQty: string): Promise<boolean> {
+    const l = this.lines().find((x) => x.key === key);
+    if (!l || l.service || !dec(l.sent || '0').gt(dec(newQty || '0'))) return true;
+    const plan = kotToVoid(l, newQty || '0');
+    if (!plan) {
+      this.message.set({ tone: 'warning', key: 'pos.kitchen.voidOffline', params: { item: l.name } });
+      return false;
+    }
+    const reason = this.i18n.translate('pos.kitchen.voidReason');
+    for (const v of plan) {
+      let token: string | undefined;
+      for (;;) {
+        try {
+          await firstValueFrom(this.api.voidKitchenLine(v.id, { qty: v.qty, reason, override_token: token }));
+          this.lines.set(this.lines().map((x) => (x.key === key ? afterKotVoid(x, [v]) : x)));
+          break;
+        } catch (e: unknown) {
+          const p = toProblem(e);
+          const ask = overrideAsked(p);
+          if (!ask || token) {
+            this.problem.set(p);
+            this.message.set({ tone: 'danger', key: 'pos.failed', params: { reason: p.detail || p.title } });
+            return false;
+          }
+          const t = await this.supervisor.requestOverride(ask.action, ask.documentId ?? v.id, ask.amount, { branchId: this.reg.terminal()?.branch_id, reason });
+          if (!t) return false;
+          token = t;
+        }
+      }
+    }
+    this.message.set({ tone: 'success', key: 'pos.kitchen.takenBack', params: { item: l.name } });
+    return true;
   }
 
   // ---------- item search and customer ----------
@@ -591,10 +637,11 @@ export class PosPage {
     this.modal.set('qty');
   }
 
-  protected applyQty(): void {
+  protected async applyQty(): Promise<void> {
     const l = this.selected();
     const v = this.qtyValue();
     if (!l || !dec(v).gt(0)) return;
+    if (!this.byAmount() && !(await this.takeBack(l.key, v))) return;
     const w = this.weightValue();
     const lot = l.lots?.length ? { lot_id: this.lotValue() || undefined } : {};
     const serials = l.serial_item ? { serials: this.serialValue().split(/[\s,;]+/).filter(Boolean) } : {};
@@ -731,8 +778,27 @@ export class PosPage {
     const items = kitchenLines(this.lines());
     if (this.modal() || !this.tables().length || (!items.length && !t)) return;
     await this.guard(async () => {
-      const lines = markSent(this.lines());
+      let lines = markSent(this.lines());
       const covers = Number(this.covers()) || 0;
+      let no = 0;
+      if (items.length && this.sync.online()) {
+        try {
+          const ticket = await firstValueFrom(
+            this.api.sendTicket({
+              shift_id: this.reg.shift()!.id,
+              table_id: t?.id,
+              label: t ? this.i18n.translate('pos.tables.table', { code: t.code }) : this.i18n.translate('pos.orderType.' + (this.orderInfo()?.type ?? 'takeaway')),
+              order_type: this.orderInfo()?.type,
+              covers: covers || undefined,
+              lines: items.map((k) => ({ item_id: k.item_id!, name: k.name, detail: k.detail, qty: k.qty, uom: k.uom })),
+            }),
+          );
+          no = ticket.ticket_no;
+          lines = withKot(lines, items.map((k, i) => ({ key: k.key, id: ticket.lines[i].id, qty: k.qty })));
+        } catch {
+          // Offline or no kitchen module: the ticket prints from here only, with this till's own number.
+        }
+      }
       if (t) {
         const label = this.i18n.translate('pos.tables.table', { code: t.code });
         await this.reg.hold(label, { lines, customer: this.customer(), covers, kots: this.kots + (items.length ? 1 : 0) }, t.id);
@@ -741,7 +807,7 @@ export class PosPage {
         this.kots++;
         const l = (k: string): string => this.i18n.translate(`pos.kitchen.${k}`);
         this.printer.print(
-          kotHtml({ no: this.kots, table: t?.code ?? '', covers, at: new Date(), by: this.userName(), lines: items },
+          kotHtml({ no: no || this.kots, table: t?.code ?? '', covers, at: new Date(), by: this.userName(), lines: items },
             { title: l('title'), table: l('table'), takeaway: l('takeaway'), guests: l('guests'), ticket: l('ticket') }, this.paper(), this.language.dir()),
         );
       }

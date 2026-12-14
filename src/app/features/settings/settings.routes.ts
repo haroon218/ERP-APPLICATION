@@ -18,6 +18,7 @@ const tables = () => import('./tables.page').then((m) => m.TablesPage);
 const menuChoices = () => import('./menu-choices.page').then((m) => m.MenuChoicesPage);
 const deals = () => import('./deals.page').then((m) => m.DealsPage);
 const delivery = () => import('./delivery.page').then((m) => m.DeliveryPage);
+const kitchens = () => import('./kitchens.page').then((m) => m.KitchensPage);
 
 /** Company, branch and warehouse setup, users and POS registers. Text comes from the `settings` scope. */
 export const SETTINGS_ROUTES: Routes = [
@@ -49,6 +50,7 @@ export const SETTINGS_ROUTES: Routes = [
       { path: 'tables', title: 'Tables', canActivate: [permissionGuard('pos.table.manage')], loadComponent: tables },
       { path: 'menu-choices', title: 'Menu Choices', canActivate: [permissionGuard('pos.menu.manage')], loadComponent: menuChoices },
       { path: 'deals', title: 'Deals', canActivate: [permissionGuard('pos.menu.manage')], loadComponent: deals },
+      { path: 'kitchens', title: 'Kitchens', canActivate: [permissionGuard('pos.kitchen.setup')], loadComponent: kitchens },
       { path: 'delivery', title: 'Delivery', canActivate: [permissionGuard('pos.delivery.setup')], loadComponent: delivery },
     ],
   },
