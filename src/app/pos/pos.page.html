@@ -131,6 +131,9 @@
                         @if (l.promo_name) {
                           · <span class="promo" data-promo>{{ 'pos.promoLine' | transloco: { name: l.promo_name, amount: money(l.promo || '0') } }}</span>
                         }
+                        @if (l.schedule) {
+                          · <span class="rx-tag" data-rx>{{ 'pos.rx.' + l.schedule | transloco }}</span>
+                        }
                         @if (overLimit(l)) {
                           · <span class="warn">{{ 'pos.discountNeedsSupervisor' | transloco }}</span>
                         }
@@ -235,6 +238,11 @@
           <button type="button" class="pos-btn" (click)="openIfShift('cash')">{{ 'pos.cash.button' | transloco }} <kbd>Alt+M</kbd></button>
           <button type="button" class="pos-btn" (click)="openPriceCheck()">{{ 'pos.priceCheck.button' | transloco }} <kbd>Alt+Q</kbd></button>
           <button type="button" class="pos-btn" (click)="openGiftCard()">{{ 'pos.gift.button' | transloco }} <kbd>Alt+U</kbd></button>
+          @if (rxNeed() !== 'none') {
+            <button type="button" class="pos-btn" [class.primary]="!rx()" (click)="openRx()" data-rx-button>
+              {{ (rx() ? 'pos.rx.edit' : 'pos.rx.button') | transloco }} <kbd>Alt+I</kbd>
+            </button>
+          }
           @if (canX()) {
             <button type="button" class="pos-btn" (click)="xReport()">{{ 'pos.report.x' | transloco }} <kbd>Alt+X</kbd></button>
           }
@@ -542,6 +550,34 @@
       }
     </pos-modal>
   }
+  @case ('rx') {
+    <pos-modal [heading]="'pos.rx.title' | transloco" (closed)="closeModal()">
+      <div class="stack rx-form">
+        <p class="muted">{{ (rxNeed() === 'controlled' ? 'pos.rx.hintControlled' : 'pos.rx.hint') | transloco }}</p>
+        <label class="field">{{ 'pos.rx.doctor' | transloco }}
+          <input class="pos-input" [value]="rxDraft().doctor_name" (input)="setRx('doctor_name', $any($event.target).value)" [attr.aria-label]="'pos.rx.doctor' | transloco" data-rx-doctor />
+        </label>
+        <label class="field">{{ 'pos.rx.doctorReg' | transloco }}
+          <input class="pos-input" [value]="rxDraft().doctor_reg_no ?? ''" (input)="setRx('doctor_reg_no', $any($event.target).value)" [attr.aria-label]="'pos.rx.doctorReg' | transloco" />
+        </label>
+        <label class="field">{{ 'pos.rx.patient' | transloco }}
+          <input class="pos-input" [value]="rxDraft().patient_name" (input)="setRx('patient_name', $any($event.target).value)" [attr.aria-label]="'pos.rx.patient' | transloco" data-rx-patient />
+        </label>
+        <label class="field">{{ 'pos.rx.phone' | transloco }}
+          <input class="pos-input" inputmode="tel" [value]="rxDraft().patient_phone ?? ''" (input)="setRx('patient_phone', $any($event.target).value)" [attr.aria-label]="'pos.rx.phone' | transloco" />
+        </label>
+        <label class="field">{{ 'pos.rx.rxNo' | transloco }}
+          <input class="pos-input" [value]="rxDraft().rx_no ?? ''" (input)="setRx('rx_no', $any($event.target).value)" [attr.aria-label]="'pos.rx.rxNo' | transloco" data-rx-no />
+        </label>
+        @if (rxError() && rxDraftProblem(); as k) {
+          <p class="note note-warning" role="alert">{{ 'pos.rx.' + k | transloco }}</p>
+        }
+        <div class="pos-row end">
+          <button type="button" class="pos-btn primary" (click)="saveRx()">{{ 'pos.rx.save' | transloco }}</button>
+        </div>
+      </div>
+    </pos-modal>
+  }
   @case ('pricecheck') {
     <pos-modal [heading]="'pos.priceCheck.title' | transloco" (closed)="closeModal()">
       <div class="stack">
@@ -553,6 +589,22 @@
             <p class="muted">{{ 'pos.priceCheck.stock' | transloco: { qty: qtyText(r.item.stock), uom: r.item.base_uom } }}</p>
             @if (r.promo) {
               <p class="promo" data-pc-offer>{{ 'pos.priceCheck.offer' | transloco: { name: r.promo, one: money(r.one ?? r.item.price), ten: money(r.ten ?? '0') } }}</p>
+            }
+            @if (r.item.generic_name) {
+              <p class="muted" data-pc-generic>
+                {{ 'pos.rx.generic' | transloco: { generic: r.item.generic_name } }}
+                @if (r.item.mrp) {
+                  <span>· {{ 'pos.rx.mrp' | transloco: { mrp: money(r.item.mrp) } }}</span>
+                }
+              </p>
+            }
+            @if (pcSubs().length) {
+              <p class="strong">{{ 'pos.rx.substitutes' | transloco }}</p>
+              <ul class="subs" data-pc-subs>
+                @for (s of pcSubs(); track s.item_id) {
+                  <li>{{ s.name }} <span class="muted">{{ s.code }}</span> — {{ money(s.sale_price) }} · {{ 'pos.rx.onHand' | transloco: { qty: qtyText(s.on_hand) } }}</li>
+                }
+              </ul>
             }
           </div>
         } @else if (pcMissing()) {

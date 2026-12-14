@@ -103,6 +103,24 @@ export interface CreateItemRequest {
   reorder_level?: string;
 }
 
+/** GET/PUT /inventory/items/{id}/pharma (ADR-0048). */
+export interface ItemPharma {
+  item_id?: string;
+  generic_name: string;
+  strength: string;
+  dosage_form: string;
+  schedule: 'otc' | 'prescription' | 'controlled' | string;
+  drap_reg_no: string;
+  /** Printed retail price per base unit; null = no cap. */
+  mrp: string | null;
+}
+
+/** Why the drug details cannot be saved, or '' when they can. */
+export function pharmaProblem(p: ItemPharma): string {
+  if (p.mrp && !(Number(p.mrp) > 0)) return 'MRP must be more than zero.';
+  return '';
+}
+
 /** GET /inventory/items/{id}/uoms row: 1 uom = factor base units. */
 export interface ItemUomRow {
   id: string;
@@ -198,9 +216,14 @@ export function stockQuery(f: StockFilter): Record<string, string | boolean | nu
 }
 
 /** Level badge of a stock row: Low at or below the reorder level, OK above it, nothing without a level. */
-export function reorderState(r: Pick<StockRow, 'below_reorder' | 'reorder_level'>): { label: string; tone: 'warning' | 'success' | 'neutral' } {
+export function reorderState(r: Pick<StockRow, 'below_reorder' | 'reorder_level'>): {
+  label: string;
+  tone: 'warning' | 'success' | 'neutral';
+} {
   if (r.below_reorder) return { label: 'Low', tone: 'warning' };
-  return r.reorder_level !== null && r.reorder_level !== undefined && dec(r.reorder_level).gt(0) ? { label: 'OK', tone: 'success' } : { label: '', tone: 'neutral' };
+  return r.reorder_level !== null && r.reorder_level !== undefined && dec(r.reorder_level).gt(0)
+    ? { label: 'OK', tone: 'success' }
+    : { label: '', tone: 'neutral' };
 }
 
 /** One line of the item story (reports StoryLine). */
@@ -258,7 +281,8 @@ export interface ItemStory {
   totals: StoryTotals;
 }
 
-export type StorySectionKey = 'bought' | 'made' | 'components_bought' | 'used_in' | 'sold' | 'returned' | 'adjusted';
+export type StorySectionKey =
+  'bought' | 'made' | 'components_bought' | 'used_in' | 'sold' | 'returned' | 'adjusted';
 
 /** Story sections in reading order: where it came from, then where it went. */
 export const STORY_SECTIONS: { key: StorySectionKey; title: string; sale: boolean }[] = [
@@ -272,9 +296,13 @@ export const STORY_SECTIONS: { key: StorySectionKey; title: string; sale: boolea
 ];
 
 /** The sections of a story that have lines. */
-export function storySections(st: ItemStory | null): { key: StorySectionKey; title: string; sale: boolean; lines: StoryLine[] }[] {
+export function storySections(
+  st: ItemStory | null,
+): { key: StorySectionKey; title: string; sale: boolean; lines: StoryLine[] }[] {
   if (!st) return [];
-  return STORY_SECTIONS.map((s) => ({ ...s, lines: st[s.key] ?? [] })).filter((s) => s.lines.length > 0);
+  return STORY_SECTIONS.map((s) => ({ ...s, lines: st[s.key] ?? [] })).filter(
+    (s) => s.lines.length > 0,
+  );
 }
 
 /** GET /inventory/stock/{item_id} row: stock of one item by warehouse, lot and state. */
@@ -317,6 +345,23 @@ export interface StockMove {
 export class ItemsApi {
   private readonly api = inject(ApiClient);
 
+  /** A pharmacy item's drug details; an item without any comes back as empty OTC details. */
+  pharma(id: string): Observable<ItemPharma> {
+    return this.api.get<ItemPharma>(`/inventory/items/${id}/pharma`, undefined, { silent: true });
+  }
+
+  savePharma(id: string, p: ItemPharma): Observable<ItemPharma> {
+    const body = {
+      generic_name: p.generic_name,
+      strength: p.strength,
+      dosage_form: p.dosage_form,
+      schedule: p.schedule,
+      drap_reg_no: p.drap_reg_no,
+      mrp: p.mrp || null,
+    };
+    return this.api.put<ItemPharma>(`/inventory/items/${id}/pharma`, body, { silent: true });
+  }
+
   /** Items in name order (the API's only order). */
   list(q: string, cursor: string | null): Observable<Page<ItemRow>> {
     return this.api.list<ItemRow>('/inventory/items', { q, cursor, limit: 50 }, { silent: true });
@@ -327,36 +372,63 @@ export class ItemsApi {
   }
 
   formSchema(id: string): Observable<WireFormSchema> {
-    return this.api.get<WireFormSchema>(`/inventory/items/${id}/form-schema`, undefined, { silent: true });
+    return this.api.get<WireFormSchema>(`/inventory/items/${id}/form-schema`, undefined, {
+      silent: true,
+    });
   }
 
   /** opts.cost_by_lot goes with the lot feature (each batch keeps its own cost). */
-  setFeature(id: string, feature: string, on: boolean, opts: { cost_by_lot?: boolean } | DualUnitInput = {}): Observable<ItemDetail> {
-    return this.api.put<ItemDetail>(`/inventory/items/${id}/features/${feature}`, { on, ...opts }, { silent: true });
+  setFeature(
+    id: string,
+    feature: string,
+    on: boolean,
+    opts: { cost_by_lot?: boolean } | DualUnitInput = {},
+  ): Observable<ItemDetail> {
+    return this.api.put<ItemDetail>(
+      `/inventory/items/${id}/features/${feature}`,
+      { on, ...opts },
+      { silent: true },
+    );
   }
 
   /** Sizes and colours made from this item. */
   variants(id: string): Observable<ItemDetail[]> {
-    return this.api.get<{ items: ItemDetail[] | null }>(`/inventory/items/${id}/variants`, undefined, { silent: true }).pipe(map((r) => r.items ?? []));
+    return this.api
+      .get<{ items: ItemDetail[] | null }>(`/inventory/items/${id}/variants`, undefined, {
+        silent: true,
+      })
+      .pipe(map((r) => r.items ?? []));
   }
 
   /** Makes the missing combinations; answers with all the variants. */
   makeVariants(id: string, body: VariantInput): Observable<ItemDetail[]> {
-    return this.api.post<{ items: ItemDetail[] | null }>(`/inventory/items/${id}/variants`, body, { silent: true }).pipe(map((r) => r.items ?? []));
+    return this.api
+      .post<{ items: ItemDetail[] | null }>(`/inventory/items/${id}/variants`, body, {
+        silent: true,
+      })
+      .pipe(map((r) => r.items ?? []));
   }
 
   /** The item's other units, largest first. */
   units(id: string): Observable<ItemUomRow[]> {
-    return this.api.get<{ items: ItemUomRow[] | null }>(`/inventory/items/${id}/uoms`, undefined, { silent: true }).pipe(map((r) => r.items ?? []));
+    return this.api
+      .get<{ items: ItemUomRow[] | null }>(`/inventory/items/${id}/uoms`, undefined, {
+        silent: true,
+      })
+      .pipe(map((r) => r.items ?? []));
   }
 
   /** Adds or changes a unit; answers with all the item's units. */
   setUnit(id: string, body: ItemUomInput): Observable<ItemUomRow[]> {
-    return this.api.put<{ items: ItemUomRow[] | null }>(`/inventory/items/${id}/uoms`, body, { silent: true }).pipe(map((r) => r.items ?? []));
+    return this.api
+      .put<{ items: ItemUomRow[] | null }>(`/inventory/items/${id}/uoms`, body, { silent: true })
+      .pipe(map((r) => r.items ?? []));
   }
 
   removeUnit(id: string, uom: string): Observable<void> {
-    return this.api.delete<void>(`/inventory/items/${id}/uoms/${encodeURIComponent(uom)}`, { silent: true });
+    return this.api.delete<void>(`/inventory/items/${id}/uoms/${encodeURIComponent(uom)}`, {
+      silent: true,
+    });
   }
 
   create(body: CreateItemRequest): Observable<ItemDetail> {
@@ -369,7 +441,11 @@ export class ItemsApi {
 
   /** Stock on hand report (needs reports.inventory.view). Totals come with the first page. */
   stock(f: StockFilter, cursor: string | null): Observable<ReportPage<StockRow, StockTotals>> {
-    return this.api.report<StockRow, StockTotals>('/reports/stock', { ...stockQuery(f), cursor, limit: 100 }, { silent: true });
+    return this.api.report<StockRow, StockTotals>(
+      '/reports/stock',
+      { ...stockQuery(f), cursor, limit: 100 },
+      { silent: true },
+    );
   }
 
   /** The whole stock report as CSV (needs reports.export too). */
@@ -378,16 +454,31 @@ export class ItemsApi {
   }
 
   /** Item story (needs reports.inventory.view). Dates are YYYY-MM-DD; empty means all time. */
-  story(itemId: string, from: string, to: string, lotId: string | null = null): Observable<ItemStory> {
-    return this.api.get<ItemStory>(`/reports/items/${itemId}/story`, { from: from || null, to: to || null, lot_id: lotId }, { silent: true });
+  story(
+    itemId: string,
+    from: string,
+    to: string,
+    lotId: string | null = null,
+  ): Observable<ItemStory> {
+    return this.api.get<ItemStory>(
+      `/reports/items/${itemId}/story`,
+      { from: from || null, to: to || null, lot_id: lotId },
+      { silent: true },
+    );
   }
 
   stockDetail(itemId: string): Observable<StockDetailRow[]> {
-    return this.api.list<StockDetailRow>(`/inventory/stock/${itemId}`, undefined, { silent: true }).pipe(map((p) => p.data));
+    return this.api
+      .list<StockDetailRow>(`/inventory/stock/${itemId}`, undefined, { silent: true })
+      .pipe(map((p) => p.data));
   }
 
   moves(itemId: string, cursor: string | null): Observable<Page<StockMove>> {
-    return this.api.list<StockMove>('/inventory/stock-moves', { item_id: itemId, cursor, limit: 100 }, { silent: true });
+    return this.api.list<StockMove>(
+      '/inventory/stock-moves',
+      { item_id: itemId, cursor, limit: 100 },
+      { silent: true },
+    );
   }
 }
 
@@ -408,10 +499,36 @@ export const ITEM_TYPES: Options = [
 function basicFields(units: Options, categories: Options): Record<string, FormField> {
   return {
     name: { key: 'name', label: 'Name', type: 'text', required: true },
-    barcode: { key: 'barcode', label: 'Barcode', type: 'text', hint: 'Scan or type. Leave empty if the item has none.', createOnly: true },
-    unit: { key: 'unit', label: 'Unit', type: 'select', required: true, options: units, createOnly: true },
-    cost_price: { key: 'cost_price', label: 'Cost price', type: 'decimal', precision: 2, createOnly: true, hint: 'Later purchases update the cost.' },
-    sale_price: { key: 'sale_price', label: 'Sale price', type: 'decimal', precision: 2, required: true },
+    barcode: {
+      key: 'barcode',
+      label: 'Barcode',
+      type: 'text',
+      hint: 'Scan or type. Leave empty if the item has none.',
+      createOnly: true,
+    },
+    unit: {
+      key: 'unit',
+      label: 'Unit',
+      type: 'select',
+      required: true,
+      options: units,
+      createOnly: true,
+    },
+    cost_price: {
+      key: 'cost_price',
+      label: 'Cost price',
+      type: 'decimal',
+      precision: 2,
+      createOnly: true,
+      hint: 'Later purchases update the cost.',
+    },
+    sale_price: {
+      key: 'sale_price',
+      label: 'Sale price',
+      type: 'decimal',
+      precision: 2,
+      required: true,
+    },
     category: { key: 'category_id', label: 'Category', type: 'select', options: categories },
     reorder_level: {
       key: 'reorder_level',
@@ -425,13 +542,41 @@ function basicFields(units: Options, categories: Options): Record<string, FormFi
 
 /** Advanced sections the API can switch on per item, in the order the form shows them. */
 export const ITEM_FEATURES: Omit<FeatureOption, 'enabled'>[] = [
-  { key: 'multi_unit', label: 'More than one unit', description: 'Buy in bags or cartons, sell in kg or pieces.' },
-  { key: 'lot', label: 'Batches (lots)', description: 'Track each batch, optionally with its own cost.' },
-  { key: 'expiry', label: 'Expiry dates', description: 'Warn before stock expires; sell oldest first.' },
-  { key: 'serial', label: 'Serial numbers', description: 'One number per piece, e.g. phones and machines.' },
-  { key: 'dual_unit', label: 'Count and weight', description: 'Keep both, e.g. pieces and kg of fish.' },
-  { key: 'recipe', label: 'Made from other items', description: 'A recipe for assembly and its costing.' },
-  { key: 'variants', label: 'Sizes and colours', description: 'Each size and colour gets its own code, barcode, price and stock.' },
+  {
+    key: 'multi_unit',
+    label: 'More than one unit',
+    description: 'Buy in bags or cartons, sell in kg or pieces.',
+  },
+  {
+    key: 'lot',
+    label: 'Batches (lots)',
+    description: 'Track each batch, optionally with its own cost.',
+  },
+  {
+    key: 'expiry',
+    label: 'Expiry dates',
+    description: 'Warn before stock expires; sell oldest first.',
+  },
+  {
+    key: 'serial',
+    label: 'Serial numbers',
+    description: 'One number per piece, e.g. phones and machines.',
+  },
+  {
+    key: 'dual_unit',
+    label: 'Count and weight',
+    description: 'Keep both, e.g. pieces and kg of fish.',
+  },
+  {
+    key: 'recipe',
+    label: 'Made from other items',
+    description: 'A recipe for assembly and its costing.',
+  },
+  {
+    key: 'variants',
+    label: 'Sizes and colours',
+    description: 'Each size and colour gets its own code, barcode, price and stock.',
+  },
   { key: 'bins', label: 'Shelf locations', description: 'A default bin in the warehouse.' },
 ];
 
@@ -458,11 +603,15 @@ const FIELD_LABELS: Record<string, string> = {
  * count and weight) get one below the text; costing by batch lives in the Costing card.
  */
 export const SECTION_TEXT: Record<string, string> = {
-  multi_unit: 'Units the item is bought or sold in besides its base unit. Stock is always kept in the base unit.',
+  multi_unit:
+    'Units the item is bought or sold in besides its base unit. Stock is always kept in the base unit.',
   lot: 'Each purchase records a batch number. Sales and transfers take stock from a batch, and stock reports show each batch.',
-  expiry: 'Each batch has an expiry date, entered when it is bought. Stock reports show it next to the batch.',
-  serial: 'Each piece has its own serial number, entered when it is bought and picked when it is sold.',
-  dual_unit: 'Stock is kept in two units at once, e.g. pieces and kg of fish. Each purchase records both.',
+  expiry:
+    'Each batch has an expiry date, entered when it is bought. Stock reports show it next to the batch.',
+  serial:
+    'Each piece has its own serial number, entered when it is bought and picked when it is sold.',
+  dual_unit:
+    'Stock is kept in two units at once, e.g. pieces and kg of fish. Each purchase records both.',
 };
 
 /** Advanced sections the item form edits in place. */
@@ -472,7 +621,21 @@ export const SECTION_EDITORS = new Set(['multi_unit', 'dual_unit']);
 export function simpleItemSchema(units: Options, categories: Options): ItemFormSchema {
   const f = basicFields(units, categories);
   return {
-    sections: [{ id: 'basic', title: 'Item', fields: [f['name'], f['barcode'], f['unit'], f['cost_price'], f['sale_price'], f['category'], f['reorder_level']] }],
+    sections: [
+      {
+        id: 'basic',
+        title: 'Item',
+        fields: [
+          f['name'],
+          f['barcode'],
+          f['unit'],
+          f['cost_price'],
+          f['sale_price'],
+          f['category'],
+          f['reorder_level'],
+        ],
+      },
+    ],
     available_features: [],
   };
 }
@@ -499,7 +662,9 @@ export function toFormSchema(
       id: s.key,
       title: titles.get(s.key) ?? s.key,
       fields: [],
-      note: SECTION_TEXT[s.key] ?? `Covers ${s.fields.map((k) => FIELD_LABELS[k] ?? k.replace(/_/g, ' ')).join(', ')}.`,
+      note:
+        SECTION_TEXT[s.key] ??
+        `Covers ${s.fields.map((k) => FIELD_LABELS[k] ?? k.replace(/_/g, ' ')).join(', ')}.`,
     };
   });
   return {
@@ -520,12 +685,18 @@ export function valuesOf(item: ItemDetail): ItemValues {
   };
 }
 
-const str = (v: string | boolean | null | undefined): string => (typeof v === 'string' ? v.trim() : '');
+const str = (v: string | boolean | null | undefined): string =>
+  typeof v === 'string' ? v.trim() : '';
 
 /** POST body for a new item; empty optional values are left out (the API rejects "" for numbers and ids). */
 export function createRequest(v: ItemValues): CreateItemRequest {
-  const body: CreateItemRequest = { name: str(v['name']), unit: str(v['unit']), sale_price: str(v['sale_price']) };
-  if (str(v['item_type']) && str(v['item_type']) !== 'stockable') body.item_type = str(v['item_type']);
+  const body: CreateItemRequest = {
+    name: str(v['name']),
+    unit: str(v['unit']),
+    sale_price: str(v['sale_price']),
+  };
+  if (str(v['item_type']) && str(v['item_type']) !== 'stockable')
+    body.item_type = str(v['item_type']);
   if (str(v['barcode'])) body.barcode = str(v['barcode']);
   if (str(v['cost_price'])) body.cost_price = str(v['cost_price']);
   if (str(v['category_id'])) body.category_id = str(v['category_id']);

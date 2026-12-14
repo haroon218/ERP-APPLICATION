@@ -438,5 +438,27 @@
     "stock": "In stock: {{qty}} {{uom}}",
     "notFound": "No item has this code.",
     "offer": "{{name}}: 1 for {{one}}, 10 for {{ten}}"
+  },
+  "rx": {
+    "button": "Prescription",
+    "edit": "Prescription ✓",
+    "title": "Prescription",
+    "hint": "This sale has a prescription medicine: enter the doctor and the patient.",
+    "hintControlled": "This sale has a controlled medicine: enter the doctor, the patient and the prescription number for the register.",
+    "doctor": "Doctor",
+    "doctorReg": "Doctor registration no. (PMDC)",
+    "patient": "Patient",
+    "phone": "Patient phone",
+    "rxNo": "Prescription no.",
+    "save": "Save and pay",
+    "needDoctor": "Enter the doctor.",
+    "needPatient": "Enter the patient.",
+    "needRxNo": "Enter the prescription number (controlled medicine).",
+    "prescription": "Rx",
+    "controlled": "Controlled",
+    "generic": "Generic: {{generic}}",
+    "mrp": "MRP {{mrp}}",
+    "substitutes": "Same medicine, other brands",
+    "onHand": "{{qty}} on hand"
   }
 }

@@ -1,4 +1,12 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  DestroyRef,
+  computed,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { Observable, forkJoin, map, of, switchMap } from 'rxjs';
 import { ProblemDetails, fieldErrors, toProblem } from '../../core/errors/problem';
@@ -31,6 +39,8 @@ import {
   valuesOf,
 } from './items.api';
 import { CostingCardComponent } from './costing-card';
+import { PharmaCardComponent } from './pharma-card';
+import { ContextStore } from '../../core/context/context.store';
 import { DualUnitComponent } from './dual-unit-card';
 import { ItemUnitsComponent } from './units-card';
 import { RecipeCardComponent } from './recipe-card';
@@ -38,13 +48,18 @@ import { VariantsCardComponent } from './variants-card';
 import { recipeKind } from './recipe.api';
 
 /** Validates values against the schema. Returns messages keyed by field. */
-export function validateItem(schema: ItemFormSchema, values: ItemValues, editing = false): Record<string, string> {
+export function validateItem(
+  schema: ItemFormSchema,
+  values: ItemValues,
+  editing = false,
+): Record<string, string> {
   const errors: Record<string, string> = {};
   for (const section of schema.sections) {
     for (const f of section.fields) {
       if (editing && f.createOnly) continue;
       const v = values[f.key];
-      if (f.required && (v === undefined || v === null || v === '')) errors[f.key] = `${f.label} is required.`;
+      if (f.required && (v === undefined || v === null || v === ''))
+        errors[f.key] = `${f.label} is required.`;
     }
   }
   return errors;
@@ -72,16 +87,22 @@ export function validateItem(schema: ItemFormSchema, values: ItemValues, editing
     RecipeCardComponent,
     VariantsCardComponent,
     CostingCardComponent,
+    PharmaCardComponent,
     ItemUnitsComponent,
     DualUnitComponent,
   ],
   template: `
-    <erp-page-header [title]="id() ? 'Edit item' : 'New item'" subtitle="Only the basics are needed. Switch on advanced options when an item needs them.">
+    <erp-page-header
+      [title]="id() ? 'Edit item' : 'New item'"
+      subtitle="Only the basics are needed. Switch on advanced options when an item needs them."
+    >
       @if (id()) {
         <a erp-button [routerLink]="['/items', id(), 'story']">Item Story</a>
       }
       <a erp-button routerLink="/items">Cancel</a>
-      <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">Save <kbd>Ctrl S</kbd></button>
+      <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">
+        Save <kbd>Ctrl S</kbd>
+      </button>
     </erp-page-header>
 
     @if (loadError(); as err) {
@@ -116,19 +137,51 @@ export function validateItem(schema: ItemFormSchema, values: ItemValues, editing
             @if (section.fields.length) {
               <div class="grid">
                 @for (f of section.fields; track f.key) {
-                  <erp-form-field [label]="f.label" [required]="!!f.required && !locked(f)" [hint]="locked(f) ? 'Set when the item was created.' : (f.hint ?? '')" [error]="errors()[f.key]">
+                  <erp-form-field
+                    [label]="f.label"
+                    [required]="!!f.required && !locked(f)"
+                    [hint]="locked(f) ? 'Set when the item was created.' : (f.hint ?? '')"
+                    [error]="errors()[f.key]"
+                  >
                     @switch (f.type) {
                       @case ('decimal') {
-                        <erp-decimal-input [value]="text(f)" (valueChange)="set(f.key, $event)" [precision]="f.precision ?? 2" [disabled]="locked(f)" [invalid]="!!errors()[f.key]" [ariaLabel]="f.label" />
+                        <erp-decimal-input
+                          [value]="text(f)"
+                          (valueChange)="set(f.key, $event)"
+                          [precision]="f.precision ?? 2"
+                          [disabled]="locked(f)"
+                          [invalid]="!!errors()[f.key]"
+                          [ariaLabel]="f.label"
+                        />
                       }
                       @case ('select') {
-                        <erp-select [options]="f.options ?? []" [value]="text(f) || null" (valueChange)="set(f.key, $event)" [disabled]="locked(f)" [invalid]="!!errors()[f.key]" [clearable]="!f.required" [ariaLabel]="f.label" />
+                        <erp-select
+                          [options]="f.options ?? []"
+                          [value]="text(f) || null"
+                          (valueChange)="set(f.key, $event)"
+                          [disabled]="locked(f)"
+                          [invalid]="!!errors()[f.key]"
+                          [clearable]="!f.required"
+                          [ariaLabel]="f.label"
+                        />
                       }
                       @case ('bool') {
-                        <input type="checkbox" [checked]="values()[f.key] === true" [disabled]="locked(f)" (change)="set(f.key, $any($event.target).checked)" [attr.aria-label]="f.label" />
+                        <input
+                          type="checkbox"
+                          [checked]="values()[f.key] === true"
+                          [disabled]="locked(f)"
+                          (change)="set(f.key, $any($event.target).checked)"
+                          [attr.aria-label]="f.label"
+                        />
                       }
                       @default {
-                        <erp-input [value]="text(f)" (valueChange)="set(f.key, $event)" [disabled]="locked(f)" [invalid]="!!errors()[f.key]" [ariaLabel]="f.label" />
+                        <erp-input
+                          [value]="text(f)"
+                          (valueChange)="set(f.key, $event)"
+                          [disabled]="locked(f)"
+                          [invalid]="!!errors()[f.key]"
+                          [ariaLabel]="f.label"
+                        />
                       }
                     }
                   </erp-form-field>
@@ -141,15 +194,27 @@ export function validateItem(schema: ItemFormSchema, values: ItemValues, editing
         @if (dualSetup() && detail(); as it) {
           <erp-card title="Count and weight">
             <p class="muted">{{ dualText }}</p>
-            <erp-dual-unit [item]="it" (changed)="featureSaved($event)" (cancelled)="dualSetup.set(false)" />
+            <erp-dual-unit
+              [item]="it"
+              (changed)="featureSaved($event)"
+              (cancelled)="dualSetup.set(false)"
+            />
           </erp-card>
         }
 
         @if (!id()) {
           <erp-card title="Kind of item">
             <div class="kind">
-              <erp-form-field label="This item is a" hint="Most items are stock items. A kit is put together from parts; a combo sells parts together.">
-                <erp-select [options]="itemTypes" [value]="text({ key: 'item_type', label: '', type: 'select' }) || 'stockable'" (valueChange)="set('item_type', $event)" ariaLabel="Kind of item" />
+              <erp-form-field
+                label="This item is a"
+                hint="Most items are stock items. A kit is put together from parts; a combo sells parts together."
+              >
+                <erp-select
+                  [options]="itemTypes"
+                  [value]="text({ key: 'item_type', label: '', type: 'select' }) || 'stockable'"
+                  (valueChange)="set('item_type', $event)"
+                  ariaLabel="Kind of item"
+                />
               </erp-form-field>
             </div>
           </erp-card>
@@ -163,6 +228,10 @@ export function validateItem(schema: ItemFormSchema, values: ItemValues, editing
           <erp-item-variants [item]="it" />
         }
 
+        @if (pharmacy() && id()) {
+          <erp-pharma-card [itemId]="id()" />
+        }
+
         @if (stockItem(); as it) {
           <erp-costing-card [item]="it" (changed)="costingChanged($event)" />
         }
@@ -174,15 +243,26 @@ export function validateItem(schema: ItemFormSchema, values: ItemValues, editing
               @for (f of schema()!.available_features; track f.key) {
                 <li>
                   <label>
-                    <input type="checkbox" [checked]="f.enabled" [disabled]="toggling() === f.key" (change)="toggleFeature(f.key, $any($event.target))" />
-                    <span><strong>{{ f.label }}</strong><br /><span class="muted">{{ f.description }}</span></span>
+                    <input
+                      type="checkbox"
+                      [checked]="f.enabled"
+                      [disabled]="toggling() === f.key"
+                      (change)="toggleFeature(f.key, $any($event.target))"
+                    />
+                    <span
+                      ><strong>{{ f.label }}</strong
+                      ><br /><span class="muted">{{ f.description }}</span></span
+                    >
                   </label>
                 </li>
               }
             </ul>
           </erp-card>
         } @else if (!id()) {
-          <p class="muted">Batches, expiry, serial numbers, more units and recipes can be switched on after the item is saved.</p>
+          <p class="muted">
+            Batches, expiry, serial numbers, more units and recipes can be switched on after the
+            item is saved.
+          </p>
         }
       </form>
     }
@@ -224,6 +304,7 @@ export class ItemFormPage {
   private readonly lookups = inject(LookupApi);
   private readonly router = inject(Router);
   private readonly toast = inject(ToastService);
+  private readonly context = inject(ContextStore);
 
   /** Route param; empty for a new item. */
   readonly id = input<string>('');
@@ -236,6 +317,8 @@ export class ItemFormPage {
   protected readonly saving = signal(false);
   protected readonly toggling = signal<string | null>(null);
   protected readonly editing = computed(() => !!this.id());
+  /** Pharmacy companies keep drug details on each item (ADR-0048). */
+  protected readonly pharmacy = computed(() => this.context.industry() === 'pharmacy');
   protected readonly detail = signal<ItemDetail | null>(null);
   /** Count and weight need a second unit before they can be switched on: this opens their setup. */
   protected readonly dualSetup = signal(false);
@@ -245,7 +328,9 @@ export class ItemFormPage {
   /** Items that hold stock have a cost method; combos and services do not. */
   protected readonly stockItem = computed(() => {
     const d = this.detail();
-    return d && (d.item_type === 'stockable' || d.item_type === 'stock' || d.item_type === 'kit') ? d : null;
+    return d && (d.item_type === 'stockable' || d.item_type === 'stock' || d.item_type === 'kit')
+      ? d
+      : null;
   });
   /** An item with sizes and colours switched on (not itself a variant) lists and makes its variants. */
   protected readonly variantItem = computed(() => {
@@ -257,7 +342,10 @@ export class ItemFormPage {
     return d && recipeKind(d.item_type) ? d : null;
   });
   private version = 0;
-  private options: { units: { value: string; label: string }[]; categories: { value: string; label: string }[] } = { units: [], categories: [] };
+  private options: {
+    units: { value: string; label: string }[];
+    categories: { value: string; label: string }[];
+  } = { units: [], categories: [] };
 
   constructor() {
     inject(ShortcutService).registerFor(inject(DestroyRef), [
@@ -274,7 +362,10 @@ export class ItemFormPage {
       .pipe(
         switchMap(([uoms, cats]) => {
           this.options = {
-            units: uoms.map((u) => ({ value: u.code, label: u.name ? `${u.name} (${u.code})` : u.code })),
+            units: uoms.map((u) => ({
+              value: u.code,
+              label: u.name ? `${u.name} (${u.code})` : u.code,
+            })),
             categories: cats.map((c) => ({ value: c.id, label: c.name })),
           };
           if (!id) {
@@ -304,7 +395,11 @@ export class ItemFormPage {
   private schemaFor(item: ItemDetail): Observable<ItemFormSchema> {
     return this.api
       .formSchema(item.id)
-      .pipe(map((wire) => toFormSchema(wire, this.options.units, this.options.categories, item.features)));
+      .pipe(
+        map((wire) =>
+          toFormSchema(wire, this.options.units, this.options.categories, item.features),
+        ),
+      );
   }
 
   /** Create-only fields (unit, opening cost, barcode) are shown but locked on an existing item. */
@@ -338,7 +433,10 @@ export class ItemFormPage {
   protected featureSaved(item: ItemDetail): void {
     this.itemChanged(item);
     this.dualSetup.set(false);
-    this.schemaFor(item).subscribe({ next: (s) => this.schema.set(s), error: (e: unknown) => this.toast.problem(toProblem(e)) });
+    this.schemaFor(item).subscribe({
+      next: (s) => this.schema.set(s),
+      error: (e: unknown) => this.toast.problem(toProblem(e)),
+    });
   }
 
   /** Switches an advanced section on or off, then reloads the sections the server shows. */
@@ -387,7 +485,9 @@ export class ItemFormPage {
       return;
     }
     this.saving.set(true);
-    const req = id ? this.api.update(id, patchRequest(this.version, this.values())) : this.api.create(createRequest(this.values()));
+    const req = id
+      ? this.api.update(id, patchRequest(this.version, this.values()))
+      : this.api.create(createRequest(this.values()));
     req.subscribe({
       next: (item) => {
         if (!id && recipeKind(item.item_type)) {
@@ -396,7 +496,10 @@ export class ItemFormPage {
           void this.router.navigate(['/items', item.id]);
           return;
         }
-        this.toast.success(id ? 'Item saved' : 'Item created', id ? undefined : `${item.name} · ${item.code}`);
+        this.toast.success(
+          id ? 'Item saved' : 'Item created',
+          id ? undefined : `${item.name} · ${item.code}`,
+        );
         void this.router.navigateByUrl('/items');
       },
       error: (e: unknown) => {

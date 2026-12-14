@@ -17,6 +17,8 @@ export interface CompanyAccess {
   name: string;
   base_currency: string;
   brand_color?: string | null;
+  /** The industry template the company was set up from, e.g. pharmacy; empty for a blank company. */
+  industry_template?: string;
   /** Not sent by /auth/me today; branches are loaded from GET /branches. Used when present. */
   branches?: BranchRef[];
 }

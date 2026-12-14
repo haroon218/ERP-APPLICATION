@@ -221,3 +221,13 @@
 .price-check p {
   margin: 0 0 var(--sp-1);
 }
+
+/* Pharmacy (X5): prescription tag on a line, substitutes in the price check. */
+.rx-tag {
+  color: var(--danger);
+  font-weight: 600;
+}
+.subs {
+  margin: 0;
+  padding-inline-start: 1.2em;
+}

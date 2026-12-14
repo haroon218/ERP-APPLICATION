@@ -57,6 +57,32 @@ export interface LookupResult {
   kg_price?: string;
   /** Batches the till may sell now, first to expire first; expired ones never come (pharmacy). */
   lots?: LookupLot[];
+  /** Pharmacy (X5): prescription and controlled medicines need the doctor and patient; MRP per base unit. */
+  schedule?: DrugSchedule;
+  generic_name?: string;
+  mrp?: string;
+}
+
+export type DrugSchedule = 'otc' | 'prescription' | 'controlled';
+
+/** Doctor and patient of a sale of prescription or controlled medicines (X5, ADR-0048). */
+export interface Prescription {
+  doctor_name: string;
+  doctor_reg_no?: string;
+  patient_name: string;
+  patient_phone?: string;
+  rx_no?: string;
+}
+
+/** Another brand of the same generic and strength (GET /inventory/items/{id}/substitutes). */
+export interface Substitute {
+  item_id: string;
+  code: string;
+  name: string;
+  strength: string;
+  sale_price: string;
+  mrp: string | null;
+  on_hand: string;
 }
 
 export interface LookupLot {
@@ -175,7 +201,8 @@ export interface CashMovement {
 }
 
 /** cod = cash on delivery: the rider collects it at the door (R3, ADR-0040). */
-export type TenderMethod = 'cash' | 'card' | 'bank' | 'wallet' | 'cheque' | 'cod' | 'gift_card' | 'points';
+export type TenderMethod =
+  'cash' | 'card' | 'bank' | 'wallet' | 'cheque' | 'cod' | 'gift_card' | 'points';
 
 export interface SaleLineInput {
   /** Serial numbers / IMEIs sold (serial items), one per unit. */
@@ -218,6 +245,8 @@ export interface SaleInput {
   client_uuid: string;
   /** When the receipt was rung up offline (RFC 3339). */
   offline_at?: string;
+  /** Pharmacy: doctor and patient (X5). */
+  prescription?: Prescription;
   /**
    * Supervisor approvals by action (pos.discount.override, sales.price.override,
    * sales.price.below_min), each a token from POST /auth/overrides bound to client_uuid.
@@ -436,7 +465,8 @@ export interface SaleResult {
   credit_amount: string;
   party_balance: string;
   warnings: string[] | null;
-  lines: { id: string; item_id: string; qty: string; unit_price: string; line_total: string }[] | null;
+  lines:
+    { id: string; item_id: string; qty: string; unit_price: string; line_total: string }[] | null;
   shift_id: string;
   terminal_id: string;
   cash_received: string;
@@ -626,17 +656,38 @@ export class PosApi {
     return this.api.get<ShiftReport>(`/pos/shifts/${shiftId}/z-report`, undefined, silent);
   }
 
-  closeShift(shiftId: string, denominations: Denomination[], notes: string, key: string): Observable<CloseResult> {
-    return this.api.post<CloseResult>(`/pos/shifts/${shiftId}/close`, { denominations, notes: notes || undefined }, { ...silent, idempotencyKey: key });
+  closeShift(
+    shiftId: string,
+    denominations: Denomination[],
+    notes: string,
+    key: string,
+  ): Observable<CloseResult> {
+    return this.api.post<CloseResult>(
+      `/pos/shifts/${shiftId}/close`,
+      { denominations, notes: notes || undefined },
+      { ...silent, idempotencyKey: key },
+    );
   }
 
   moveCash(shiftId: string, body: CashMovementRequest, key: string): Observable<CashMovement> {
-    return this.api.post<CashMovement>(`/pos/shifts/${shiftId}/cash-movements`, body, { ...silent, idempotencyKey: key });
+    return this.api.post<CashMovement>(`/pos/shifts/${shiftId}/cash-movements`, body, {
+      ...silent,
+      idempotencyKey: key,
+    });
   }
 
   /** No-sale drawer opening. A cashier without pos.drawer.open sends a supervisor's override token. */
-  openDrawer(shiftId: string, reason: string, key: string, overrideToken?: string): Observable<DrawerOpen> {
-    return this.api.post<DrawerOpen>(`/pos/shifts/${shiftId}/drawer-open`, { reason, override_token: overrideToken || undefined }, { ...silent, idempotencyKey: key });
+  openDrawer(
+    shiftId: string,
+    reason: string,
+    key: string,
+    overrideToken?: string,
+  ): Observable<DrawerOpen> {
+    return this.api.post<DrawerOpen>(
+      `/pos/shifts/${shiftId}/drawer-open`,
+      { reason, override_token: overrideToken || undefined },
+      { ...silent, idempotencyKey: key },
+    );
   }
 
   /**
@@ -654,8 +705,17 @@ export class PosApi {
   }
 
   /** A cashier without pos.sale.void sends a supervisor's token approved for this receipt and its total. */
-  void(invoiceId: string, reason: string, key: string, overrideToken?: string): Observable<{ invoice_id: string; status: string }> {
-    return this.api.post(`/pos/receipts/${invoiceId}/void`, { reason, override_token: overrideToken || undefined }, { ...silent, idempotencyKey: key });
+  void(
+    invoiceId: string,
+    reason: string,
+    key: string,
+    overrideToken?: string,
+  ): Observable<{ invoice_id: string; status: string }> {
+    return this.api.post(
+      `/pos/receipts/${invoiceId}/void`,
+      { reason, override_token: overrideToken || undefined },
+      { ...silent, idempotencyKey: key },
+    );
   }
 
   returnGoods(body: ReturnRequest, key: string): Observable<ReturnResult> {
@@ -667,7 +727,9 @@ export class PosApi {
   }
 
   held(terminalId: string): Observable<HeldCart[]> {
-    return this.api.list<HeldCart>('/pos/held-carts', { terminal_id: terminalId }, silent).pipe(map((p) => p.data));
+    return this.api
+      .list<HeldCart>('/pos/held-carts', { terminal_id: terminalId }, silent)
+      .pipe(map((p) => p.data));
   }
 
   resume(id: string): Observable<HeldCart> {
@@ -687,19 +749,31 @@ export class PosApi {
   // ---------- delivery (R3, ADR-0040) ----------
 
   zones(): Observable<DeliveryZone[]> {
-    return this.api.list<DeliveryZone>('/pos/delivery-zones', undefined, silent).pipe(map((p) => p.data));
+    return this.api
+      .list<DeliveryZone>('/pos/delivery-zones', undefined, silent)
+      .pipe(map((p) => p.data));
   }
 
-  saveZone(id: string | null, body: { name: string; charge: string; free_above?: string | null; is_active?: boolean }): Observable<DeliveryZone> {
-    return id ? this.api.put<DeliveryZone>(`/pos/delivery-zones/${id}`, body, silent) : this.api.post<DeliveryZone>('/pos/delivery-zones', body, silent);
+  saveZone(
+    id: string | null,
+    body: { name: string; charge: string; free_above?: string | null; is_active?: boolean },
+  ): Observable<DeliveryZone> {
+    return id
+      ? this.api.put<DeliveryZone>(`/pos/delivery-zones/${id}`, body, silent)
+      : this.api.post<DeliveryZone>('/pos/delivery-zones', body, silent);
   }
 
   riders(): Observable<Rider[]> {
     return this.api.list<Rider>('/pos/riders', undefined, silent).pipe(map((p) => p.data));
   }
 
-  saveRider(id: string | null, body: { name: string; phone?: string; is_active?: boolean }): Observable<Rider> {
-    return id ? this.api.put<Rider>(`/pos/riders/${id}`, body, silent) : this.api.post<Rider>('/pos/riders', body, silent);
+  saveRider(
+    id: string | null,
+    body: { name: string; phone?: string; is_active?: boolean },
+  ): Observable<Rider> {
+    return id
+      ? this.api.put<Rider>(`/pos/riders/${id}`, body, silent)
+      : this.api.post<Rider>('/pos/riders', body, silent);
   }
 
   settleRider(id: string, shiftId: string): Observable<Settlement> {
@@ -707,45 +781,84 @@ export class PosApi {
   }
 
   deliveries(status = ''): Observable<Delivery[]> {
-    return this.api.list<Delivery>('/pos/deliveries', status ? { status } : undefined, silent).pipe(map((p) => p.data));
+    return this.api
+      .list<Delivery>('/pos/deliveries', status ? { status } : undefined, silent)
+      .pipe(map((p) => p.data));
   }
 
   deliveryLookup(phone: string): Observable<DeliveryLookup> {
     return this.api.get<DeliveryLookup>('/pos/deliveries/lookup', { phone }, silent);
   }
 
-  moveDelivery(id: string, body: { action: 'dispatch' | 'delivered' | 'returned'; rider_id?: string; reason?: string; override_token?: string }): Observable<Delivery> {
+  moveDelivery(
+    id: string,
+    body: {
+      action: 'dispatch' | 'delivered' | 'returned';
+      rider_id?: string;
+      reason?: string;
+      override_token?: string;
+    },
+  ): Observable<Delivery> {
     return this.api.post<Delivery>(`/pos/deliveries/${id}/actions`, body, silent);
   }
 
   /** Items for the menu grid (restaurants), with their categories. */
   menuTiles(): Observable<MenuTile[]> {
-    return this.api.list<MenuTile>('/inventory/items', { status: 'active', limit: 200 }, silent).pipe(map((p) => p.data));
+    return this.api
+      .list<MenuTile>('/inventory/items', { status: 'active', limit: 200 }, silent)
+      .pipe(map((p) => p.data));
   }
 
   categories(): Observable<MenuCategory[]> {
-    return this.api.list<MenuCategory>('/inventory/categories', undefined, silent).pipe(map((p) => p.data));
+    return this.api
+      .list<MenuCategory>('/inventory/categories', undefined, silent)
+      .pipe(map((p) => p.data));
   }
 
   // ---------- coupons (R5, ADR-0042) ----------
 
   // ---------- gift cards and loyalty (ADR-0020, X1) ----------
 
-  sellGiftCard(body: { shift_id: string; amount: string; code?: string; method: string; reference?: string; customer_id?: string; expires_on?: string }): Observable<GiftCard> {
+  sellGiftCard(body: {
+    shift_id: string;
+    amount: string;
+    code?: string;
+    method: string;
+    reference?: string;
+    customer_id?: string;
+    expires_on?: string;
+  }): Observable<GiftCard> {
     return this.api.post<GiftCard>('/pos/gift-cards', body, silent);
   }
   giftCard(code: string): Observable<GiftCard> {
     return this.api.get<GiftCard>(`/pos/gift-cards/${encodeURIComponent(code)}`, undefined, silent);
   }
-  setGiftCardStatus(code: string, status: 'active' | 'blocked', reason: string): Observable<GiftCard> {
-    return this.api.post<GiftCard>(`/pos/gift-cards/${encodeURIComponent(code)}/status`, { status, reason }, silent);
+  setGiftCardStatus(
+    code: string,
+    status: 'active' | 'blocked',
+    reason: string,
+  ): Observable<GiftCard> {
+    return this.api.post<GiftCard>(
+      `/pos/gift-cards/${encodeURIComponent(code)}/status`,
+      { status, reason },
+      silent,
+    );
   }
   loyaltyProgram(): Observable<LoyaltyProgram> {
     return this.api.get<LoyaltyProgram>('/pos/loyalty/program', undefined, silent);
   }
-  saveLoyaltyProgram(body: Omit<LoyaltyProgram, 'version'> & { version: number }): Observable<LoyaltyProgram> {
+  saveLoyaltyProgram(
+    body: Omit<LoyaltyProgram, 'version'> & { version: number },
+  ): Observable<LoyaltyProgram> {
     return this.api.put<LoyaltyProgram>('/pos/loyalty/program', body, silent);
   }
+  /** Other brands of a medicine (X5). */
+  substitutes(itemId: string): Observable<Substitute[]> {
+    return this.api
+      .get<{ items: Substitute[] }>(`/inventory/items/${itemId}/substitutes`, undefined, silent)
+      .pipe(map((r) => r.items ?? []));
+  }
+
   loyaltyAccount(customerId: string): Observable<LoyaltyAccount> {
     return this.api.get<LoyaltyAccount>(`/pos/loyalty/accounts/${customerId}`, undefined, silent);
   }
@@ -754,8 +867,13 @@ export class PosApi {
     return this.api.list<Coupon>('/pos/coupons', undefined, silent).pipe(map((p) => p.data));
   }
 
-  saveCoupon(id: string | null, body: Partial<Coupon> & { code: string; kind: string; value: string }): Observable<Coupon> {
-    return id ? this.api.put<Coupon>(`/pos/coupons/${id}`, body, silent) : this.api.post<Coupon>('/pos/coupons', body, silent);
+  saveCoupon(
+    id: string | null,
+    body: Partial<Coupon> & { code: string; kind: string; value: string },
+  ): Observable<Coupon> {
+    return id
+      ? this.api.put<Coupon>(`/pos/coupons/${id}`, body, silent)
+      : this.api.post<Coupon>('/pos/coupons', body, silent);
   }
 
   /** What the promotions running now give each line of the cart (X1, ADR-0047). */
@@ -770,11 +888,24 @@ export class PosApi {
   // ---------- kitchens (R4, ADR-0041) ----------
 
   stations(): Observable<KitchenStation[]> {
-    return this.api.list<KitchenStation>('/pos/kitchen-stations', undefined, silent).pipe(map((p) => p.data));
+    return this.api
+      .list<KitchenStation>('/pos/kitchen-stations', undefined, silent)
+      .pipe(map((p) => p.data));
   }
 
-  saveStation(id: string | null, body: { name: string; sort: number; is_active: boolean; category_ids: string[]; item_ids: string[] }): Observable<KitchenStation> {
-    return id ? this.api.put<KitchenStation>(`/pos/kitchen-stations/${id}`, body, silent) : this.api.post<KitchenStation>('/pos/kitchen-stations', body, silent);
+  saveStation(
+    id: string | null,
+    body: {
+      name: string;
+      sort: number;
+      is_active: boolean;
+      category_ids: string[];
+      item_ids: string[];
+    },
+  ): Observable<KitchenStation> {
+    return id
+      ? this.api.put<KitchenStation>(`/pos/kitchen-stations/${id}`, body, silent)
+      : this.api.post<KitchenStation>('/pos/kitchen-stations', body, silent);
   }
 
   sendTicket(body: SendTicketBody): Observable<KitchenTicketRow> {
@@ -785,14 +916,28 @@ export class PosApi {
     const q: Record<string, string> = {};
     if (stationId) q['station_id'] = stationId;
     if (served) q['served'] = 'true';
-    return this.api.list<KitchenTicketRow>('/pos/kitchen-tickets', q, silent).pipe(map((p) => p.data));
+    return this.api
+      .list<KitchenTicketRow>('/pos/kitchen-tickets', q, silent)
+      .pipe(map((p) => p.data));
   }
 
-  moveKitchenLines(lineIds: string[], status: 'preparing' | 'ready' | 'served'): Observable<KitchenTicketLine[]> {
-    return this.api.post<{ items: KitchenTicketLine[] }>('/pos/kitchen-lines/status', { line_ids: lineIds, status }, silent).pipe(map((p) => p.items ?? []));
+  moveKitchenLines(
+    lineIds: string[],
+    status: 'preparing' | 'ready' | 'served',
+  ): Observable<KitchenTicketLine[]> {
+    return this.api
+      .post<{ items: KitchenTicketLine[] }>(
+        '/pos/kitchen-lines/status',
+        { line_ids: lineIds, status },
+        silent,
+      )
+      .pipe(map((p) => p.items ?? []));
   }
 
-  voidKitchenLine(id: string, body: { qty: string; reason: string; override_token?: string }): Observable<KitchenTicketLine> {
+  voidKitchenLine(
+    id: string,
+    body: { qty: string; reason: string; override_token?: string },
+  ): Observable<KitchenTicketLine> {
     return this.api.post<KitchenTicketLine>(`/pos/kitchen-lines/${id}/void`, body, silent);
   }
 

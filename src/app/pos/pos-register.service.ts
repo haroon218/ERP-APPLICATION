@@ -19,7 +19,16 @@ import {
 } from './pos-cart';
 import { POS_STORE_FACTORY, PosStore } from './pos-db';
 import { LocalReceipt, PosSync, isNetworkProblem } from './pos-sync.service';
-import { CloseResult, Denomination, LookupResult, PosApi, SaleResult, Shift, Terminal } from './pos.api';
+import {
+  CloseResult,
+  Denomination,
+  LookupResult,
+  PosApi,
+  SaleResult,
+  Shift,
+  Terminal,
+  Prescription,
+} from './pos.api';
 
 const SESSION_KEY = 'erp.pos.session';
 
@@ -102,7 +111,8 @@ export class PosRegister {
     let shift: Shift | null = null;
     try {
       terminal = await firstValueFrom(this.api.terminal(t.id));
-      if (terminal.open_shift_id) shift = await firstValueFrom(this.api.shift(terminal.open_shift_id));
+      if (terminal.open_shift_id)
+        shift = await firstValueFrom(this.api.shift(terminal.open_shift_id));
     } catch (e: unknown) {
       const p = toProblem(e);
       if (!isNetworkProblem(p)) throw p;
@@ -125,7 +135,15 @@ export class PosRegister {
   async openShift(openingFloat: string, businessDate: string, notes: string): Promise<Shift> {
     const t = this.need();
     const shift = await firstValueFrom(
-      this.api.openShift({ terminal_id: t.id, opening_float: openingFloat, business_date: businessDate || undefined, notes: notes.trim() || undefined }, uuidv7()),
+      this.api.openShift(
+        {
+          terminal_id: t.id,
+          opening_float: openingFloat,
+          business_date: businessDate || undefined,
+          notes: notes.trim() || undefined,
+        },
+        uuidv7(),
+      ),
     );
     this.shift.set(shift);
     this.terminal.set({ ...t, open_shift_id: shift.id });
@@ -192,7 +210,15 @@ export class PosRegister {
   async localCustomers(q: string): Promise<CartCustomer[]> {
     const all = (await this.store?.all<CartCustomer>('customers')) ?? [];
     const needle = q.trim().toLowerCase();
-    return all.filter((c) => !needle || c.name.toLowerCase().includes(needle) || c.code.toLowerCase().includes(needle) || (c.phone ?? '').includes(needle)).slice(0, 20);
+    return all
+      .filter(
+        (c) =>
+          !needle ||
+          c.name.toLowerCase().includes(needle) ||
+          c.code.toLowerCase().includes(needle) ||
+          (c.phone ?? '').includes(needle),
+      )
+      .slice(0, 20);
   }
 
   /**
@@ -214,6 +240,8 @@ export class PosRegister {
     order?: OrderInfo;
     /** A coupon applied to the bill (R5). */
     couponCode?: string;
+    /** Pharmacy: doctor and patient (X5). */
+    prescription?: Prescription | null;
   }): Promise<SellOutcome> {
     const t = this.need();
     const shift = this.shift();
@@ -244,13 +272,29 @@ export class PosRegister {
       change: o.pay.change,
       status: 'waiting',
     };
-    const base = { shiftId: shift.id, lines: o.lines, tenders: o.tenders, customer: o.customer, clientUuid: o.clientUuid, order: o.order, couponCode: o.couponCode };
+    const base = {
+      shiftId: shift.id,
+      lines: o.lines,
+      tenders: o.tenders,
+      customer: o.customer,
+      clientUuid: o.clientUuid,
+      order: o.order,
+      couponCode: o.couponCode,
+      prescription: o.prescription,
+    };
     if (this.sync.online()) {
       try {
         const overrides = o.overrides && Object.keys(o.overrides).length ? o.overrides : undefined;
         const res = await firstValueFrom(this.api.sell({ ...saleBody(base), overrides }, uuidv7()));
         this.sync.markOnline();
-        const receipt: LocalReceipt = { ...local, doc_no: res.doc_no, invoice_id: res.id, total: res.total, change: res.change_due, status: 'posted' };
+        const receipt: LocalReceipt = {
+          ...local,
+          doc_no: res.doc_no,
+          invoice_id: res.id,
+          total: res.total,
+          change: res.change_due,
+          status: 'posted',
+        };
         await this.store?.put('receipts', receipt.client_uuid, receipt);
         return { receipt, result: res, queued: false };
       } catch (e: unknown) {
@@ -281,7 +325,9 @@ export class PosRegister {
   async receipts(): Promise<LocalReceipt[]> {
     const shift = this.shift();
     const all = (await this.store?.all<LocalReceipt>('receipts')) ?? [];
-    return all.filter((r) => !shift || r.shift_id === shift.id).sort((a, b) => b.at.localeCompare(a.at));
+    return all
+      .filter((r) => !shift || r.shift_id === shift.id)
+      .sort((a, b) => b.at.localeCompare(a.at));
   }
 
   async receiptByNo(no: string): Promise<LocalReceipt | null> {
@@ -301,7 +347,17 @@ export class PosRegister {
     if (this.sync.online()) {
       try {
         const h = await firstValueFrom(
-          this.api.hold({ terminal_id: t.id, shift_id: shift?.id, customer_id: cart.customer?.id, table_id: tableId, label, cart }, uuidv7()),
+          this.api.hold(
+            {
+              terminal_id: t.id,
+              shift_id: shift?.id,
+              customer_id: cart.customer?.id,
+              table_id: tableId,
+              label,
+              cart,
+            },
+            uuidv7(),
+          ),
         );
         return { id: h.id, label: h.label, created_at: h.created_at, local: false, cart };
       } catch (e: unknown) {
@@ -318,14 +374,23 @@ export class PosRegister {
   /** Held carts of this register: the server's (when online) and this PC's. */
   async heldCarts(): Promise<HeldEntry[]> {
     const t = this.need();
-    const local = ((await this.store?.all<LocalHeld>('held')) ?? []).map((h) => ({ ...h, local: true }));
+    const local = ((await this.store?.all<LocalHeld>('held')) ?? []).map((h) => ({
+      ...h,
+      local: true,
+    }));
     let server: HeldEntry[] = [];
     if (this.sync.online()) {
       try {
         const list = await firstValueFrom(this.api.held(t.id));
         server = list
           .filter((h) => h.status === 'held' || !h.status)
-          .map((h) => ({ id: h.id, label: h.label, created_at: h.created_at, local: false, cart: asCart(h.cart) }));
+          .map((h) => ({
+            id: h.id,
+            label: h.label,
+            created_at: h.created_at,
+            local: false,
+            cart: asCart(h.cart),
+          }));
       } catch (e: unknown) {
         const p = toProblem(e);
         if (!isNetworkProblem(p)) throw p;
@@ -375,7 +440,10 @@ export class PosRegister {
     const terminal = this.terminal();
     if (!terminal) return;
     try {
-      localStorage.setItem(SESSION_KEY, JSON.stringify({ terminal, shift: this.shift() } satisfies SavedSession));
+      localStorage.setItem(
+        SESSION_KEY,
+        JSON.stringify({ terminal, shift: this.shift() } satisfies SavedSession),
+      );
     } catch {
       // Storage blocked: the register needs the server to start.
     }

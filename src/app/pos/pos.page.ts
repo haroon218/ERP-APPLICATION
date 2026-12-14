@@ -77,19 +77,80 @@ import {
   billDiscountAmount,
   spreadDiscount,
   equalShares,
+  rxNeed,
+  rxProblem,
 } from './pos-cart';
-import { PosDeliveryBoardComponent, PosDeliveryFormComponent, PosMenuGridComponent } from './pos-delivery';
+import {
+  PosDeliveryBoardComponent,
+  PosDeliveryFormComponent,
+  PosMenuGridComponent,
+} from './pos-delivery';
 import { PosModalComponent } from './pos-modal';
-import { PosCashComponent, PosHeldComponent, PosReceiptsComponent, PosReturnComponent, PosSyncPanelComponent } from './pos-panels';
+import {
+  PosCashComponent,
+  PosHeldComponent,
+  PosReceiptsComponent,
+  PosReturnComponent,
+  PosSyncPanelComponent,
+} from './pos-panels';
 import { PosPayComponent } from './pos-pay';
-import { Paper, PosPrinter, ReceiptLabels, kotHtml, offlineReceiptHtml, paperOf, savePaper } from './pos-printer';
+import {
+  Paper,
+  PosPrinter,
+  ReceiptLabels,
+  kotHtml,
+  offlineReceiptHtml,
+  paperOf,
+  savePaper,
+} from './pos-printer';
 import { HeldEntry, PosRegister } from './pos-register.service';
 import { PosCloseShiftComponent, PosShiftReportComponent } from './pos-shift';
 import { PosOpenShiftComponent, PosTerminalPickComponent } from './pos-setup';
 import { LocalReceipt, OutboxEntry, PosSync } from './pos-sync.service';
-import { CashKind, Delivery, DeliveryInput, DeliveryZone, Denomination, GiftCard, LookupResult, OrderType, POS_PERMS, PosApi, PosTable, ReturnRequest, Rider, ShiftReport, Terminal } from './pos.api';
+import {
+  CashKind,
+  Delivery,
+  Prescription,
+  Substitute,
+  DeliveryInput,
+  DeliveryZone,
+  Denomination,
+  GiftCard,
+  LookupResult,
+  OrderType,
+  POS_PERMS,
+  PosApi,
+  PosTable,
+  ReturnRequest,
+  Rider,
+  ShiftReport,
+  Terminal,
+} from './pos.api';
 
-type Modal = 'pricecheck' | 'giftcard' | 'choices' | 'tables' | 'delivery' | 'deliveries' | 'menu' | 'bill' | 'split' | 'pay' | 'held' | 'hold' | 'customer' | 'search' | 'discount' | 'qty' | 'receipts' | 'return' | 'cash' | 'report' | 'close' | 'sync';
+type Modal =
+  | 'rx'
+  | 'pricecheck'
+  | 'giftcard'
+  | 'choices'
+  | 'tables'
+  | 'delivery'
+  | 'deliveries'
+  | 'menu'
+  | 'bill'
+  | 'split'
+  | 'pay'
+  | 'held'
+  | 'hold'
+  | 'customer'
+  | 'search'
+  | 'discount'
+  | 'qty'
+  | 'receipts'
+  | 'return'
+  | 'cash'
+  | 'report'
+  | 'close'
+  | 'sync';
 
 interface Message {
   tone: 'info' | 'success' | 'warning' | 'danger';
@@ -160,7 +221,9 @@ export class PosPage {
   protected readonly customer = signal<CartCustomer | null>(null);
   protected readonly clientUuid = signal(uuidv7());
   protected readonly totals = computed(() => cartTotals(this.lines()));
-  protected readonly selected = computed(() => this.lines().find((l) => l.key === this.selectedKey()) ?? this.lines().at(-1) ?? null);
+  protected readonly selected = computed(
+    () => this.lines().find((l) => l.key === this.selectedKey()) ?? this.lines().at(-1) ?? null,
+  );
   protected readonly scanText = signal('');
 
   // Screen state
@@ -204,13 +267,27 @@ export class PosPage {
   protected readonly unsent = computed(() => kitchenLines(this.lines()).length);
   /** Floors: the tables' areas, shown as tabs ('' = every table). */
   protected readonly floor = signal('');
-  protected readonly floors = computed(() => [...new Set(this.tables().map((t) => t.area).filter(Boolean))].sort());
-  protected readonly floorTables = computed(() => (this.floor() ? this.tables().filter((t) => t.area === this.floor()) : this.tables()));
+  protected readonly floors = computed(() =>
+    [
+      ...new Set(
+        this.tables()
+          .map((t) => t.area)
+          .filter(Boolean),
+      ),
+    ].sort(),
+  );
+  protected readonly floorTables = computed(() =>
+    this.floor() ? this.tables().filter((t) => t.area === this.floor()) : this.tables(),
+  );
   // Order types and delivery (R3, ADR-0040).
-  protected readonly canDelivery = computed(() => this.auth.can('pos.delivery.view') || this.auth.can('pos.delivery.dispatch'));
+  protected readonly canDelivery = computed(
+    () => this.auth.can('pos.delivery.view') || this.auth.can('pos.delivery.dispatch'),
+  );
   protected readonly canDispatch = computed(() => this.auth.can('pos.delivery.dispatch'));
   /** A restaurant till asks how each order is served. */
-  protected readonly usesOrderTypes = computed(() => this.tables().length > 0 || this.canDelivery());
+  protected readonly usesOrderTypes = computed(
+    () => this.tables().length > 0 || this.canDelivery(),
+  );
   protected readonly orderType = signal<OrderType>('takeaway');
   protected readonly delivery = signal<DeliveryInput | null>(null);
   protected readonly zones = signal<DeliveryZone[]>([]);
@@ -219,22 +296,32 @@ export class PosPage {
   protected readonly dealIds = computed(() => Object.keys(this.menu()?.deals ?? {}));
   protected readonly chargeItems = computed(() => this.zones().map((z) => z.item_id));
   // Bill discount, coupon and split bill (R5, ADR-0042).
-  protected readonly billDisc = signal<{ kind: 'amount' | 'pct'; value: string; coupon?: string } | null>(null);
+  protected readonly billDisc = signal<{
+    kind: 'amount' | 'pct';
+    value: string;
+    coupon?: string;
+  } | null>(null);
   protected readonly billKind = signal<'amount' | 'pct'>('pct');
   protected readonly billValue = signal('');
   protected readonly couponText = signal('');
   protected readonly splitParts = signal(0);
   protected readonly splitN = signal('2');
   protected readonly splitPick = signal<number[]>([]);
-  protected readonly billPreview = computed(() => billDiscountAmount(this.lines(), this.billKind(), this.billValue()));
+  protected readonly billPreview = computed(() =>
+    billDiscountAmount(this.lines(), this.billKind(), this.billValue()),
+  );
   protected readonly shares = computed(() => equalShares(this.totals().total, this.splitParts()));
-  protected readonly deliveryZone = computed(() => this.zones().find((z) => z.id === this.delivery()?.zone_id) ?? null);
+  protected readonly deliveryZone = computed(
+    () => this.zones().find((z) => z.id === this.delivery()?.zone_id) ?? null,
+  );
   // Menu choices (R1, ADR-0038): sizes, toppings and add-ons asked when a dish is rung up.
   protected readonly menu = signal<PosMenu | null>(null);
   protected readonly choiceGroups = signal<MenuGroup[]>([]);
   protected readonly chosen = signal<string[]>([]);
   protected readonly choiceNote = signal('');
-  protected readonly choiceError = signal<{ key: string; params: Record<string, unknown> } | null>(null);
+  protected readonly choiceError = signal<{ key: string; params: Record<string, unknown> } | null>(
+    null,
+  );
   /** The line the dialog is for, and whether it was just added (closing the dialog then takes it off). */
   private choiceFor: { key: number; fresh: boolean } | null = null;
   protected readonly lineChoices = lineChoices;
@@ -245,7 +332,12 @@ export class PosPage {
   private promoTimer: ReturnType<typeof setTimeout> | undefined;
   protected readonly canChoose = computed(() => {
     const l = this.selected();
-    return !!l && !l.amount && !dec(l.sent || '0').gt(0) && menuGroupsFor(this.menu(), l.item_id).length > 0;
+    return (
+      !!l &&
+      !l.amount &&
+      !dec(l.sent || '0').gt(0) &&
+      menuGroupsFor(this.menu(), l.item_id).length > 0
+    );
   });
 
   protected expiresIn(l: CartLine): number | null {
@@ -255,7 +347,9 @@ export class PosPage {
   // Permissions (the server checks them again)
   protected readonly canOpenShift = computed(() => this.auth.can(POS_PERMS.openShift));
   protected readonly canClose = computed(() => this.auth.can(POS_PERMS.closeShift));
-  protected readonly canX = computed(() => this.auth.can(POS_PERMS.viewShift) || this.auth.can(POS_PERMS.closeShift));
+  protected readonly canX = computed(
+    () => this.auth.can(POS_PERMS.viewShift) || this.auth.can(POS_PERMS.closeShift),
+  );
   protected readonly canCash = computed(() => this.auth.can(POS_PERMS.cash));
   protected readonly canReturn = computed(() => this.auth.can(POS_PERMS.return));
   protected readonly canVoid = computed(() => this.auth.can(POS_PERMS.void));
@@ -264,10 +358,15 @@ export class PosPage {
   protected readonly userName = computed(() => this.auth.me()?.user.full_name ?? '');
   protected readonly status = computed(() => {
     const n = this.sync.waiting();
-    if (!this.sync.online()) return { key: 'pos.status.offline', params: { count: n }, tone: 'offline' };
-    return n > 0 ? { key: 'pos.status.onlineWaiting', params: { count: n }, tone: 'waiting' } : { key: 'pos.status.online', params: {}, tone: 'online' };
+    if (!this.sync.online())
+      return { key: 'pos.status.offline', params: { count: n }, tone: 'offline' };
+    return n > 0
+      ? { key: 'pos.status.onlineWaiting', params: { count: n }, tone: 'waiting' }
+      : { key: 'pos.status.online', params: {}, tone: 'online' };
   });
-  protected readonly maxDiscount = computed(() => this.reg.terminal()?.max_line_discount_pct ?? null);
+  protected readonly maxDiscount = computed(
+    () => this.reg.terminal()?.max_line_discount_pct ?? null,
+  );
 
   protected readonly itemLabel = itemLabel;
   protected readonly itemDetail = itemDetail;
@@ -282,13 +381,19 @@ export class PosPage {
     effect(() => this.paper.set(paperOf(this.reg.terminal()?.printer)));
     // The cursor goes back to the scan box whenever no dialog is open.
     effect(() => {
-      if (!this.modal() && !this.supervisor.pending() && this.reg.shift()) queueMicrotask(() => this.focusScan());
+      if (!this.modal() && !this.supervisor.pending() && this.reg.shift())
+        queueMicrotask(() => this.focusScan());
     });
     // A named customer's points, for the pay dialog.
     effect(() => {
       const c = this.customer();
       this.pointsWorth.set(null);
-      if (c?.id) untracked(() => this.api.loyaltyAccount(c.id).subscribe({ next: (a) => this.pointsWorth.set(a.value), error: () => undefined }));
+      if (c?.id)
+        untracked(() =>
+          this.api
+            .loyaltyAccount(c.id)
+            .subscribe({ next: (a) => this.pointsWorth.set(a.value), error: () => undefined }),
+        );
     });
     // Promotions follow the cart: ask the server again a moment after it changes (online only).
     effect(() => {
@@ -299,7 +404,13 @@ export class PosPage {
       this.promoTimer = setTimeout(() => {
         this.api.quotePromotions(promoQuoteLines(lines)).subscribe({
           next: (q) => {
-            if (untracked(() => this.promoCart()) === key) this.lines.set(withPromos(untracked(() => this.lines()), q));
+            if (untracked(() => this.promoCart()) === key)
+              this.lines.set(
+                withPromos(
+                  untracked(() => this.lines()),
+                  q,
+                ),
+              );
           },
           error: () => undefined, // offline: the lines keep what they had; the receipt syncs as rung up
         });
@@ -317,30 +428,109 @@ export class PosPage {
     };
     inject(ShortcutService).registerFor(inject(DestroyRef), [
       { combo: 'f1', description: 'New sale', handler: ignoreWhilePin(() => this.newSale()) },
-      { combo: 'f3', description: 'Search item', handler: ignoreWhilePin(() => this.openIfSelling('search')) },
-      { combo: 'f4', description: 'Customer', handler: ignoreWhilePin(() => this.openIfSelling('customer')) },
+      {
+        combo: 'f3',
+        description: 'Search item',
+        handler: ignoreWhilePin(() => this.openIfSelling('search')),
+      },
+      {
+        combo: 'f4',
+        description: 'Customer',
+        handler: ignoreWhilePin(() => this.openIfSelling('customer')),
+      },
       { combo: 'f6', description: 'Hold cart', handler: ignoreWhilePin(() => this.askHold()) },
-      { combo: 'f7', description: 'Recall cart', handler: ignoreWhilePin(() => void this.openHeld()) },
+      {
+        combo: 'f7',
+        description: 'Recall cart',
+        handler: ignoreWhilePin(() => void this.openHeld()),
+      },
       { combo: 'f8', description: 'Discount', handler: ignoreWhilePin(() => this.openDiscount()) },
       { combo: 'f9', description: 'Quantity', handler: ignoreWhilePin(() => this.openQty()) },
       { combo: 'f10', description: 'Pay', handler: ignoreWhilePin(() => this.openPay()) },
-      { combo: 'f12', description: 'Exact cash and finish', handler: ignoreWhilePin(() => void this.exactCash()) },
-      { combo: 'alt+c', description: 'Menu choices', handler: ignoreWhilePin(() => this.openChoices()) },
-      { combo: 'alt+t', description: 'Tables', handler: ignoreWhilePin(() => void this.openTables()) },
-      { combo: 'alt+d', description: 'Deliveries', handler: ignoreWhilePin(() => this.openIfShift('deliveries')) },
-      { combo: 'alt+g', description: 'Menu grid', handler: ignoreWhilePin(() => this.openIfSelling('menu')) },
-      { combo: 'alt+b', description: 'Bill discount or coupon', handler: ignoreWhilePin(() => this.openBill()) },
-      { combo: 'alt+l', description: 'Split bill', handler: ignoreWhilePin(() => this.openSplit()) },
-      { combo: 'alt+p', description: 'Print the bill (guest check)', handler: ignoreWhilePin(() => void this.printBill()) },
-      { combo: 'alt+k', description: 'Send to kitchen', handler: ignoreWhilePin(() => void this.sendToKitchen()) },
+      {
+        combo: 'f12',
+        description: 'Exact cash and finish',
+        handler: ignoreWhilePin(() => void this.exactCash()),
+      },
+      {
+        combo: 'alt+c',
+        description: 'Menu choices',
+        handler: ignoreWhilePin(() => this.openChoices()),
+      },
+      {
+        combo: 'alt+t',
+        description: 'Tables',
+        handler: ignoreWhilePin(() => void this.openTables()),
+      },
+      {
+        combo: 'alt+d',
+        description: 'Deliveries',
+        handler: ignoreWhilePin(() => this.openIfShift('deliveries')),
+      },
+      {
+        combo: 'alt+g',
+        description: 'Menu grid',
+        handler: ignoreWhilePin(() => this.openIfSelling('menu')),
+      },
+      {
+        combo: 'alt+b',
+        description: 'Bill discount or coupon',
+        handler: ignoreWhilePin(() => this.openBill()),
+      },
+      {
+        combo: 'alt+l',
+        description: 'Split bill',
+        handler: ignoreWhilePin(() => this.openSplit()),
+      },
+      {
+        combo: 'alt+p',
+        description: 'Print the bill (guest check)',
+        handler: ignoreWhilePin(() => void this.printBill()),
+      },
+      {
+        combo: 'alt+k',
+        description: 'Send to kitchen',
+        handler: ignoreWhilePin(() => void this.sendToKitchen()),
+      },
       { combo: 'alt+r', description: 'Return', handler: ignoreWhilePin(() => this.openReturn()) },
-      { combo: 'alt+q', description: 'Price check', handler: ignoreWhilePin(() => this.openPriceCheck()) },
-      { combo: 'alt+u', description: 'Gift card', handler: ignoreWhilePin(() => this.openGiftCard()) },
-      { combo: 'alt+v', description: 'Receipts and voids', handler: ignoreWhilePin(() => void this.openReceipts()) },
-      { combo: 'alt+m', description: 'Cash in / out / drop', handler: ignoreWhilePin(() => this.openIfShift('cash')) },
-      { combo: 'alt+x', description: 'X report', handler: ignoreWhilePin(() => void this.xReport()) },
+      {
+        combo: 'alt+q',
+        description: 'Price check',
+        handler: ignoreWhilePin(() => this.openPriceCheck()),
+      },
+      {
+        combo: 'alt+i',
+        description: 'Prescription',
+        handler: ignoreWhilePin(() => {
+          if (this.rxNeed() !== 'none') this.openRx();
+        }),
+      },
+      {
+        combo: 'alt+u',
+        description: 'Gift card',
+        handler: ignoreWhilePin(() => this.openGiftCard()),
+      },
+      {
+        combo: 'alt+v',
+        description: 'Receipts and voids',
+        handler: ignoreWhilePin(() => void this.openReceipts()),
+      },
+      {
+        combo: 'alt+m',
+        description: 'Cash in / out / drop',
+        handler: ignoreWhilePin(() => this.openIfShift('cash')),
+      },
+      {
+        combo: 'alt+x',
+        description: 'X report',
+        handler: ignoreWhilePin(() => void this.xReport()),
+      },
       { combo: 'alt+s', description: 'Sync', handler: ignoreWhilePin(() => void this.openSync()) },
-      { combo: 'escape', description: 'Close dialog', handler: ignoreWhilePin(() => this.escape()) },
+      {
+        combo: 'escape',
+        description: 'Close dialog',
+        handler: ignoreWhilePin(() => this.escape()),
+      },
     ]);
   }
 
@@ -363,7 +553,12 @@ export class PosPage {
   }
 
   protected overLimit(l: CartLine): boolean {
-    return dec(l.discount).gt(0) && !l.amount && !this.canDiscountOver() && !discountWithinLimit(l, l.discount, this.maxDiscount());
+    return (
+      dec(l.discount).gt(0) &&
+      !l.amount &&
+      !this.canDiscountOver() &&
+      !discountWithinLimit(l, l.discount, this.maxDiscount())
+    );
   }
 
   // ---------- register and shift ----------
@@ -420,7 +615,14 @@ export class PosPage {
     setTimeout(() => {
       if (this.modal() || this.supervisor.pending()) return;
       const a = document.activeElement;
-      if (!a || a === document.body || a.tagName === 'BUTTON' || a.tagName === 'TR' || a.tagName === 'TD') this.focusScan();
+      if (
+        !a ||
+        a === document.body ||
+        a.tagName === 'BUTTON' ||
+        a.tagName === 'TR' ||
+        a.tagName === 'TD'
+      )
+        this.focusScan();
     });
   }
 
@@ -458,7 +660,11 @@ export class PosPage {
       const item = await this.reg.find(code);
       if (!item) {
         beep();
-        this.message.set({ tone: 'danger', key: this.sync.online() ? 'pos.unknownCode' : 'pos.unknownCodeOffline', params: { code } });
+        this.message.set({
+          tone: 'danger',
+          key: this.sync.online() ? 'pos.unknownCode' : 'pos.unknownCodeOffline',
+          params: { code },
+        });
         return;
       }
       this.add(item, qty);
@@ -494,7 +700,13 @@ export class PosPage {
 
   // ---------- menu choices ----------
 
-  private askChoices(key: number, groups: MenuGroup[], chosen: string[], note: string, fresh: boolean): void {
+  private askChoices(
+    key: number,
+    groups: MenuGroup[],
+    chosen: string[],
+    note: string,
+    fresh: boolean,
+  ): void {
     this.choiceFor = { key, fresh };
     this.choiceGroups.set(groups);
     // What needs no thought is filled in (Regular; a deal's only side), so a plain order is one tap.
@@ -508,7 +720,13 @@ export class PosPage {
   protected openChoices(): void {
     const l = this.selected();
     if (!l || this.modal() || !this.canChoose()) return;
-    this.askChoices(l.key, menuGroupsFor(this.menu(), l.item_id), l.modifiers ?? [], l.note ?? '', false);
+    this.askChoices(
+      l.key,
+      menuGroupsFor(this.menu(), l.item_id),
+      l.modifiers ?? [],
+      l.note ?? '',
+      false,
+    );
   }
 
   protected pickChoice(optionId: string): void {
@@ -536,10 +754,17 @@ export class PosPage {
     if (!f || !l) return this.closeModal();
     const bad = choiceProblem(this.choiceGroups(), this.chosen());
     if (bad) {
-      this.choiceError.set({ key: bad.kind === 'required' ? 'pos.choices.required' : 'pos.choices.tooMany', params: { group: bad.group, n: bad.n } });
+      this.choiceError.set({
+        key: bad.kind === 'required' ? 'pos.choices.required' : 'pos.choices.tooMany',
+        params: { group: bad.group, n: bad.n },
+      });
       return;
     }
-    this.lines.set(this.lines().map((x) => (x.key === f.key ? withChoices(x, this.choiceGroups(), this.chosen(), this.choiceNote()) : x)));
+    this.lines.set(
+      this.lines().map((x) =>
+        x.key === f.key ? withChoices(x, this.choiceGroups(), this.chosen(), this.choiceNote()) : x,
+      ),
+    );
     this.choiceFor = null;
     this.modal.set(null);
   }
@@ -551,7 +776,10 @@ export class PosPage {
   private moveSelection(step: number): void {
     const list = this.lines();
     if (list.length === 0) return;
-    const i = Math.max(0, list.findIndex((l) => l.key === this.selected()?.key));
+    const i = Math.max(
+      0,
+      list.findIndex((l) => l.key === this.selected()?.key),
+    );
     this.selectedKey.set(list[Math.min(list.length - 1, Math.max(0, i + step))].key);
   }
 
@@ -579,7 +807,11 @@ export class PosPage {
     if (!l || l.service || !dec(l.sent || '0').gt(dec(newQty || '0'))) return true;
     const plan = kotToVoid(l, newQty || '0');
     if (!plan) {
-      this.message.set({ tone: 'warning', key: 'pos.kitchen.voidOffline', params: { item: l.name } });
+      this.message.set({
+        tone: 'warning',
+        key: 'pos.kitchen.voidOffline',
+        params: { item: l.name },
+      });
       return false;
     }
     const reason = this.i18n.translate('pos.kitchen.voidReason');
@@ -587,7 +819,9 @@ export class PosPage {
       let token: string | undefined;
       for (;;) {
         try {
-          await firstValueFrom(this.api.voidKitchenLine(v.id, { qty: v.qty, reason, override_token: token }));
+          await firstValueFrom(
+            this.api.voidKitchenLine(v.id, { qty: v.qty, reason, override_token: token }),
+          );
           this.lines.set(this.lines().map((x) => (x.key === key ? afterKotVoid(x, [v]) : x)));
           break;
         } catch (e: unknown) {
@@ -595,10 +829,19 @@ export class PosPage {
           const ask = overrideAsked(p);
           if (!ask || token) {
             this.problem.set(p);
-            this.message.set({ tone: 'danger', key: 'pos.failed', params: { reason: p.detail || p.title } });
+            this.message.set({
+              tone: 'danger',
+              key: 'pos.failed',
+              params: { reason: p.detail || p.title },
+            });
             return false;
           }
-          const t = await this.supervisor.requestOverride(ask.action, ask.documentId ?? v.id, ask.amount, { branchId: this.reg.terminal()?.branch_id, reason });
+          const t = await this.supervisor.requestOverride(
+            ask.action,
+            ask.documentId ?? v.id,
+            ask.amount,
+            { branchId: this.reg.terminal()?.branch_id, reason },
+          );
           if (!t) return false;
           token = t;
         }
@@ -610,7 +853,8 @@ export class PosPage {
 
   // ---------- item search and customer ----------
 
-  protected readonly searchItems = (q: string): Observable<ItemRef[]> => (this.sync.online() ? this.lookups.searchItems(q) : of([]));
+  protected readonly searchItems = (q: string): Observable<ItemRef[]> =>
+    this.sync.online() ? this.lookups.searchItems(q) : of([]);
 
   protected async pickItem(item: ItemRef): Promise<void> {
     this.modal.set(null);
@@ -650,7 +894,9 @@ export class PosPage {
     const l = this.selected();
     if (!l) return '0.00';
     const v = dec(this.discountValue());
-    return this.discountMode() === 'pct' ? toFixed(dec(lineGross(l)).times(v).div(100), 2) : toFixed(v, 2);
+    return this.discountMode() === 'pct'
+      ? toFixed(dec(lineGross(l)).times(v).div(100), 2)
+      : toFixed(v, 2);
   });
 
   protected readonly discountTooBig = computed(() => {
@@ -660,7 +906,11 @@ export class PosPage {
 
   protected readonly discountNeedsSupervisor = computed(() => {
     const l = this.selected();
-    return !!l && !this.canDiscountOver() && !discountWithinLimit(l, this.discountAmount(), this.maxDiscount());
+    return (
+      !!l &&
+      !this.canDiscountOver() &&
+      !discountWithinLimit(l, this.discountAmount(), this.maxDiscount())
+    );
   });
 
   protected discountPctOf(l: CartLine): string {
@@ -693,14 +943,36 @@ export class PosPage {
     if (!this.byAmount() && !(await this.takeBack(l.key, v))) return;
     const w = this.weightValue();
     const lot = l.lots?.length ? { lot_id: this.lotValue() || undefined } : {};
-    const serials = l.serial_item ? { serials: this.serialValue().split(/[\s,;]+/).filter(Boolean) } : {};
+    const serials = l.serial_item
+      ? {
+          serials: this.serialValue()
+            .split(/[\s,;]+/)
+            .filter(Boolean),
+        }
+      : {};
     if (weighable(l) && !this.byAmount() && dec(w || '0').gt(0)) {
       if (!dec(this.kgPriceValue() || '0').gt(0)) return;
-      this.lines.set(setLine(this.lines(), l.key, { qty: v, weight: w, kg_price: this.kgPriceValue(), amount: undefined, discount: '0' }));
+      this.lines.set(
+        setLine(this.lines(), l.key, {
+          qty: v,
+          weight: w,
+          kg_price: this.kgPriceValue(),
+          amount: undefined,
+          discount: '0',
+        }),
+      );
       this.modal.set(null);
       return;
     }
-    this.lines.set(setLine(this.lines(), l.key, this.byAmount() ? { amount: v, discount: '0', weight: undefined } : { qty: v, amount: undefined, weight: undefined, ...lot, ...serials }));
+    this.lines.set(
+      setLine(
+        this.lines(),
+        l.key,
+        this.byAmount()
+          ? { amount: v, discount: '0', weight: undefined }
+          : { qty: v, amount: undefined, weight: undefined, ...lot, ...serials },
+      ),
+    );
     this.modal.set(null);
   }
 
@@ -717,6 +989,7 @@ export class PosPage {
   }
 
   private resetCart(): void {
+    this.rx.set(null);
     this.table.set(null);
     this.billDisc.set(null);
     this.splitParts.set(0);
@@ -738,7 +1011,10 @@ export class PosPage {
 
   protected askHold(): void {
     if (this.modal() || this.lines().length === 0) return;
-    this.holdLabel.set(this.customer()?.name ?? `${this.i18n.translate('pos.hold.cart')} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`);
+    this.holdLabel.set(
+      this.customer()?.name ??
+        `${this.i18n.translate('pos.hold.cart')} ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`,
+    );
     this.modal.set('hold');
   }
 
@@ -749,7 +1025,11 @@ export class PosPage {
       const h = await this.reg.hold(label, { lines: this.lines(), customer: this.customer() });
       this.resetCart();
       this.modal.set(null);
-      this.message.set({ tone: 'success', key: h.local ? 'pos.hold.doneLocal' : 'pos.hold.done', params: { label } });
+      this.message.set({
+        tone: 'success',
+        key: h.local ? 'pos.hold.doneLocal' : 'pos.hold.done',
+        params: { label },
+      });
     });
   }
 
@@ -840,33 +1120,69 @@ export class PosPage {
             this.api.sendTicket({
               shift_id: this.reg.shift()!.id,
               table_id: t?.id,
-              label: t ? this.i18n.translate('pos.tables.table', { code: t.code }) : this.i18n.translate('pos.orderType.' + (this.orderInfo()?.type ?? 'takeaway')),
+              label: t
+                ? this.i18n.translate('pos.tables.table', { code: t.code })
+                : this.i18n.translate('pos.orderType.' + (this.orderInfo()?.type ?? 'takeaway')),
               order_type: this.orderInfo()?.type,
               covers: covers || undefined,
-              lines: items.map((k) => ({ item_id: k.item_id!, name: k.name, detail: k.detail, qty: k.qty, uom: k.uom })),
+              lines: items.map((k) => ({
+                item_id: k.item_id!,
+                name: k.name,
+                detail: k.detail,
+                qty: k.qty,
+                uom: k.uom,
+              })),
             }),
           );
           no = ticket.ticket_no;
-          lines = withKot(lines, items.map((k, i) => ({ key: k.key, id: ticket.lines[i].id, qty: k.qty })));
+          lines = withKot(
+            lines,
+            items.map((k, i) => ({ key: k.key, id: ticket.lines[i].id, qty: k.qty })),
+          );
         } catch {
           // Offline or no kitchen module: the ticket prints from here only, with this till's own number.
         }
       }
       if (t) {
         const label = this.i18n.translate('pos.tables.table', { code: t.code });
-        await this.reg.hold(label, { lines, customer: this.customer(), covers, kots: this.kots + (items.length ? 1 : 0) }, t.id);
+        await this.reg.hold(
+          label,
+          { lines, customer: this.customer(), covers, kots: this.kots + (items.length ? 1 : 0) },
+          t.id,
+        );
       }
       if (items.length) {
         this.kots++;
         const l = (k: string): string => this.i18n.translate(`pos.kitchen.${k}`);
         this.printer.print(
-          kotHtml({ no: no || this.kots, table: t?.code ?? '', covers, at: new Date(), by: this.userName(), lines: items },
-            { title: l('title'), table: l('table'), takeaway: l('takeaway'), guests: l('guests'), ticket: l('ticket') }, this.paper(), this.language.dir()),
+          kotHtml(
+            {
+              no: no || this.kots,
+              table: t?.code ?? '',
+              covers,
+              at: new Date(),
+              by: this.userName(),
+              lines: items,
+            },
+            {
+              title: l('title'),
+              table: l('table'),
+              takeaway: l('takeaway'),
+              guests: l('guests'),
+              ticket: l('ticket'),
+            },
+            this.paper(),
+            this.language.dir(),
+          ),
         );
       }
       if (t) {
         this.resetCart();
-        this.message.set({ tone: 'success', key: items.length ? 'pos.kitchen.sentTable' : 'pos.kitchen.saved', params: { table: t.code } });
+        this.message.set({
+          tone: 'success',
+          key: items.length ? 'pos.kitchen.sentTable' : 'pos.kitchen.saved',
+          params: { table: t.code },
+        });
         await this.loadTables();
       } else {
         this.lines.set(lines);
@@ -889,9 +1205,15 @@ export class PosPage {
     const pct = this.reg.terminal()?.service_charge_pct ?? '0';
     if (!this.table() || !dec(pct).gt(0)) return true;
     try {
-      this.serviceItem ??= await firstValueFrom(this.api.lookup(this.reg.terminal()!.id, SERVICE_CHARGE_CODE));
+      this.serviceItem ??= await firstValueFrom(
+        this.api.lookup(this.reg.terminal()!.id, SERVICE_CHARGE_CODE),
+      );
     } catch {
-      this.message.set({ tone: 'warning', key: 'pos.serviceMissing', params: { code: SERVICE_CHARGE_CODE } });
+      this.message.set({
+        tone: 'warning',
+        key: 'pos.serviceMissing',
+        params: { code: SERVICE_CHARGE_CODE },
+      });
       return false;
     }
     this.lines.set(withServiceCharge(this.lines(), pct, this.serviceItem));
@@ -903,7 +1225,10 @@ export class PosPage {
   private async loadDelivery(): Promise<void> {
     if (!this.canDelivery()) return;
     try {
-      const [zones, riders] = await Promise.all([firstValueFrom(this.api.zones()), firstValueFrom(this.api.riders())]);
+      const [zones, riders] = await Promise.all([
+        firstValueFrom(this.api.zones()),
+        firstValueFrom(this.api.riders()),
+      ]);
       this.zones.set(zones);
       this.riders.set(riders);
     } catch {
@@ -977,12 +1302,17 @@ export class PosPage {
     if (!this.usesOrderTypes() && !this.table()) return undefined;
     const t = this.table();
     if (t) return { type: 'dine_in', tableId: t.id, covers: Number(this.covers()) || undefined };
-    if (this.orderType() === 'delivery' && this.delivery()) return { type: 'delivery', delivery: this.delivery()! };
+    if (this.orderType() === 'delivery' && this.delivery())
+      return { type: 'delivery', delivery: this.delivery()! };
     return { type: this.orderType() === 'dine_in' ? 'dine_in' : 'takeaway' };
   }
 
   protected onSettled(e: { rider: string; amount: string }): void {
-    this.message.set({ tone: 'success', key: 'pos.delivery.settled', params: { rider: e.rider, amount: this.money(e.amount) } });
+    this.message.set({
+      tone: 'success',
+      key: 'pos.delivery.settled',
+      params: { rider: e.rider, amount: this.money(e.amount) },
+    });
   }
 
   protected onReturned(d: Delivery): void {
@@ -1011,7 +1341,9 @@ export class PosPage {
     const v = this.billValue();
     if (!dec(v || '0').gt(0)) return this.clearBill();
     this.billDisc.set({ kind: this.billKind(), value: v });
-    this.lines.set(spreadDiscount(this.lines(), billDiscountAmount(this.lines(), this.billKind(), v)));
+    this.lines.set(
+      spreadDiscount(this.lines(), billDiscountAmount(this.lines(), this.billKind(), v)),
+    );
     this.modal.set(null);
   }
 
@@ -1020,10 +1352,18 @@ export class PosPage {
     if (!code) return;
     await this.guard(async () => {
       const offer = await firstValueFrom(this.api.checkCoupon(code, billBase(this.lines())));
-      this.billDisc.set({ kind: offer.coupon.kind === 'percent' ? 'pct' : 'amount', value: offer.coupon.value, coupon: offer.coupon.code });
+      this.billDisc.set({
+        kind: offer.coupon.kind === 'percent' ? 'pct' : 'amount',
+        value: offer.coupon.value,
+        coupon: offer.coupon.code,
+      });
       this.lines.set(spreadDiscount(this.lines(), offer.discount));
       this.modal.set(null);
-      this.message.set({ tone: 'success', key: 'pos.bill.couponApplied', params: { code: offer.coupon.code, amount: this.money(offer.discount) } });
+      this.message.set({
+        tone: 'success',
+        key: 'pos.bill.couponApplied',
+        params: { code: offer.coupon.code, amount: this.money(offer.discount) },
+      });
     }, true);
   }
 
@@ -1038,7 +1378,9 @@ export class PosPage {
     const b = this.billDisc();
     if (!b) return true;
     if (!b.coupon) {
-      this.lines.set(spreadDiscount(this.lines(), billDiscountAmount(this.lines(), b.kind, b.value)));
+      this.lines.set(
+        spreadDiscount(this.lines(), billDiscountAmount(this.lines(), b.kind, b.value)),
+      );
       return true;
     }
     try {
@@ -1049,7 +1391,11 @@ export class PosPage {
       const p = toProblem(e);
       this.billDisc.set(null);
       this.lines.set(spreadDiscount(this.lines(), '0'));
-      this.message.set({ tone: 'warning', key: 'pos.bill.couponDropped', params: { reason: p.detail || p.title } });
+      this.message.set({
+        tone: 'warning',
+        key: 'pos.bill.couponDropped',
+        params: { reason: p.detail || p.title },
+      });
       return false;
     }
   }
@@ -1081,20 +1427,42 @@ export class PosPage {
     if (!now.some((l) => !l.service) || !rest.length) return;
     await this.guard(async () => {
       const t = this.table();
-      const label = t ? this.i18n.translate('pos.tables.table', { code: t.code }) : this.i18n.translate('pos.bill.restLabel');
-      await this.reg.hold(label, { lines: spreadDiscount(rest, '0'), customer: this.customer(), covers: Number(this.covers()) || 0, kots: this.kots }, t?.id);
+      const label = t
+        ? this.i18n.translate('pos.tables.table', { code: t.code })
+        : this.i18n.translate('pos.bill.restLabel');
+      await this.reg.hold(
+        label,
+        {
+          lines: spreadDiscount(rest, '0'),
+          customer: this.customer(),
+          covers: Number(this.covers()) || 0,
+          kots: this.kots,
+        },
+        t?.id,
+      );
       this.lines.set(now);
       this.billDisc.set(null);
       this.lines.set(spreadDiscount(this.lines(), '0'));
       this.modal.set(null);
-      this.message.set({ tone: 'success', key: t ? 'pos.bill.restAtTable' : 'pos.bill.restHeld', params: { table: t?.code ?? '' } });
+      this.message.set({
+        tone: 'success',
+        key: t ? 'pos.bill.restAtTable' : 'pos.bill.restHeld',
+        params: { table: t?.code ?? '' },
+      });
     });
     if (!this.problem()) await this.openPay();
   }
 
   /** The guest check: the bill as it stands, printed before paying (not a receipt). */
   protected async printBill(): Promise<void> {
-    if (this.modal() || this.lines().length === 0 || !(await this.serviceCharge()) || !(await this.deliveryReady()) || !(await this.billReady())) return;
+    if (
+      this.modal() ||
+      this.lines().length === 0 ||
+      !(await this.serviceCharge()) ||
+      !(await this.deliveryReady()) ||
+      !(await this.billReady())
+    )
+      return;
     const totals = this.totals();
     const t = this.table();
     const labels = this.receiptLabels();
@@ -1110,7 +1478,16 @@ export class PosPage {
           shift_id: this.reg.shift()?.id ?? '',
           at: new Date().toISOString(),
           customer: this.customer()?.name ?? null,
-          lines: this.lines().map((l, i) => ({ line_no: i + 1, item_id: l.item_id, name: l.name, qty: lineQty(l), uom: l.uom, price: l.price, discount: l.amount ? '0' : lineDiscount(l), total: lineTotal(l) })),
+          lines: this.lines().map((l, i) => ({
+            line_no: i + 1,
+            item_id: l.item_id,
+            name: l.name,
+            qty: lineQty(l),
+            uom: l.uom,
+            price: l.price,
+            discount: l.amount ? '0' : lineDiscount(l),
+            total: lineTotal(l),
+          })),
           tenders: [],
           subtotal: totals.subtotal,
           discount: totals.discount,
@@ -1129,7 +1506,14 @@ export class PosPage {
   // ---------- payment ----------
 
   protected async openPay(): Promise<void> {
-    if (this.modal() || this.lines().length === 0 || !this.serialsReady() || !(await this.serviceCharge())) return;
+    if (
+      this.modal() ||
+      this.lines().length === 0 ||
+      !this.serialsReady() ||
+      !this.rxReady() ||
+      !(await this.serviceCharge())
+    )
+      return;
     if (!(await this.deliveryReady()) || !(await this.billReady())) return;
     this.problem.set(null);
     this.modal.set('pay');
@@ -1137,7 +1521,14 @@ export class PosPage {
 
   /** F12 on the cart: the whole bill in cash, exactly, and finish. */
   protected async exactCash(): Promise<void> {
-    if (this.modal() || this.lines().length === 0 || !this.serialsReady() || !(await this.serviceCharge())) return;
+    if (
+      this.modal() ||
+      this.lines().length === 0 ||
+      !this.serialsReady() ||
+      !this.rxReady() ||
+      !(await this.serviceCharge())
+    )
+      return;
     if (!(await this.deliveryReady()) || !(await this.billReady())) return;
     await this.finish([{ method: 'cash', amount: this.totals().total }]);
   }
@@ -1165,6 +1556,7 @@ export class PosPage {
             overrides,
             order: this.orderInfo(),
             couponCode: this.billDisc()?.coupon,
+            prescription: rxNeed(this.lines()) === 'none' ? null : this.rx(),
           });
           this.last.set({ receipt: out.receipt, queued: out.queued });
           const warnings = out.result?.warnings ?? [];
@@ -1172,7 +1564,12 @@ export class PosPage {
           this.resetCart();
           this.modal.set(null);
           if (wasTable) void this.loadTables();
-          if (warnings.length) this.message.set({ tone: 'warning', key: 'pos.saleWarnings', params: { list: warnings.join(', ') } });
+          if (warnings.length)
+            this.message.set({
+              tone: 'warning',
+              key: 'pos.saleWarnings',
+              params: { list: warnings.join(', ') },
+            });
           if (this.autoPrint()) void this.print(out.receipt);
           return;
         } catch (e: unknown) {
@@ -1180,12 +1577,22 @@ export class PosPage {
           const ask = overrideAsked(p);
           if (!ask) {
             this.problem.set(p);
-            if (this.modal() !== 'pay') this.message.set({ tone: 'danger', key: 'pos.saleRefused', params: { reason: p.detail || p.title } });
+            if (this.modal() !== 'pay')
+              this.message.set({
+                tone: 'danger',
+                key: 'pos.saleRefused',
+                params: { reason: p.detail || p.title },
+              });
             return;
           }
-          const token = await this.supervisor.requestOverride(ask.action, ask.documentId ?? this.clientUuid(), ask.amount, {
-            branchId: this.reg.terminal()?.branch_id,
-          });
+          const token = await this.supervisor.requestOverride(
+            ask.action,
+            ask.documentId ?? this.clientUuid(),
+            ask.amount,
+            {
+              branchId: this.reg.terminal()?.branch_id,
+            },
+          );
           if (!token) {
             this.problem.set(p);
             return;
@@ -1205,7 +1612,14 @@ export class PosPage {
     if (r.invoice_id && this.sync.online()) {
       try {
         const html = await firstValueFrom(
-          this.api.printHtml({ doc_type: 'pos.receipt', id: r.invoice_id, paper: this.paper(), output: 'html', reprint: reprint || undefined, locale: this.language.lang() }),
+          this.api.printHtml({
+            doc_type: 'pos.receipt',
+            id: r.invoice_id,
+            paper: this.paper(),
+            output: 'html',
+            reprint: reprint || undefined,
+            locale: this.language.lang(),
+          }),
         );
         this.printer.print(html);
         return;
@@ -1213,7 +1627,9 @@ export class PosPage {
         // Fall back to the register's own layout below.
       }
     }
-    this.printer.print(offlineReceiptHtml(r, this.receiptLabels(), this.paper(), this.language.dir()));
+    this.printer.print(
+      offlineReceiptHtml(r, this.receiptLabels(), this.paper(), this.language.dir()),
+    );
   }
 
   private receiptLabels(): ReceiptLabels {
@@ -1229,7 +1645,12 @@ export class PosPage {
       total: t('total'),
       change: t('change'),
       thanks: t('thanks'),
-      tenders: Object.fromEntries(['cash', 'card', 'bank', 'wallet', 'cheque'].map((m) => [m, this.i18n.translate(`pos.tender.${m}`)])),
+      tenders: Object.fromEntries(
+        ['cash', 'card', 'bank', 'wallet', 'cheque'].map((m) => [
+          m,
+          this.i18n.translate(`pos.tender.${m}`),
+        ]),
+      ),
     };
   }
 
@@ -1255,12 +1676,24 @@ export class PosPage {
           await firstValueFrom(this.api.void(id, v.reason, uuidv7(), token));
           await this.reg.markVoid(v.receipt);
           this.receipts.set(await this.reg.receipts());
-          this.message.set({ tone: 'success', key: 'pos.receipts.voided', params: { no: v.receipt.doc_no ?? v.receipt.local_no } });
+          this.message.set({
+            tone: 'success',
+            key: 'pos.receipts.voided',
+            params: { no: v.receipt.doc_no ?? v.receipt.local_no },
+          });
           return;
         } catch (e: unknown) {
           const p = toProblem(e);
           const ask = overrideAsked(p);
-          const got = ask && !token ? await this.supervisor.requestOverride(ask.action, ask.documentId ?? id, ask.amount, { branchId: this.reg.terminal()?.branch_id, reason: v.reason }) : null;
+          const got =
+            ask && !token
+              ? await this.supervisor.requestOverride(
+                  ask.action,
+                  ask.documentId ?? id,
+                  ask.amount,
+                  { branchId: this.reg.terminal()?.branch_id, reason: v.reason },
+                )
+              : null;
           if (!got) {
             this.problem.set(p);
             return;
@@ -1276,7 +1709,60 @@ export class PosPage {
   // ---------- price check (X1): price, stock and the offer running now, without ringing it up ----------
 
   protected readonly pcCode = signal('');
-  protected readonly pcResult = signal<{ item: LookupResult; promo: string; one?: string; ten?: string } | null>(null);
+  // ---------- prescriptions (X5, ADR-0048) ----------
+
+  /** Doctor and patient of the cart, asked for before payment when it has prescription or controlled medicines. */
+  protected readonly rx = signal<Prescription | null>(null);
+  protected readonly rxDraft = signal<Prescription>({ doctor_name: '', patient_name: '' });
+  protected readonly rxNeed = computed(() => rxNeed(this.lines()));
+  protected readonly rxDraftProblem = computed(() => rxProblem(this.rxDraft(), this.rxNeed()));
+  protected readonly rxError = signal(false);
+
+  /** False (and the prescription dialog opens) while the cart needs a prescription that is missing. */
+  private rxReady(): boolean {
+    if (!rxProblem(this.rx(), this.rxNeed())) return true;
+    this.openRx();
+    return false;
+  }
+
+  protected openRx(): void {
+    if (this.modal()) return;
+    this.rxDraft.set({
+      doctor_name: '',
+      doctor_reg_no: '',
+      patient_name: '',
+      patient_phone: '',
+      rx_no: '',
+      ...(this.rx() ?? {}),
+    });
+    this.rxError.set(false);
+    this.modal.set('rx');
+  }
+
+  protected setRx(k: keyof Prescription, v: string): void {
+    this.rxDraft.update((d) => ({ ...d, [k]: v }));
+  }
+
+  protected saveRx(): void {
+    if (this.rxDraftProblem()) {
+      this.rxError.set(true);
+      return;
+    }
+    const d = this.rxDraft();
+    this.rx.set({ ...d, doctor_name: d.doctor_name.trim(), patient_name: d.patient_name.trim() });
+    this.modal.set(null);
+    void this.openPay();
+  }
+
+  /** Other brands of the medicine in the price check (X5). */
+  protected readonly pcSubs = signal<Substitute[]>([]);
+
+  protected readonly pcResult = signal<{
+    item: LookupResult;
+    promo: string;
+    one?: string;
+    ten?: string;
+  } | null>(null);
   protected readonly pcMissing = signal(false);
 
   protected openPriceCheck(): void {
@@ -1304,18 +1790,36 @@ export class PosPage {
       return;
     }
     this.pcResult.set({ item, promo: '' });
+    this.pcSubs.set([]);
+    if (item.generic_name)
+      this.api.substitutes(item.item_id).subscribe({
+        next: (s) => {
+          if (this.pcResult()?.item === item) this.pcSubs.set(s);
+        },
+        error: () => undefined,
+      });
     // The offer for one unit, or for the bigger quantities a buy-X or mix-and-match needs (shown by name).
-    this.api.quotePromotions([{ item_id: item.item_id, qty: '1.000000', unit_price: toMoneyString(item.price) }, { item_id: item.item_id, qty: '10.000000', unit_price: toMoneyString(item.price) }]).subscribe({
-      next: (q) => {
-        const hit = q.lines.find((l) => dec(l.discount || '0').gt(0));
-        if (!hit || this.pcResult()?.item !== item) return;
-        const price = dec(item!.price);
-        const one = price.minus(dec(q.lines[0]?.discount || '0'));
-        const ten = price.times(10).minus(dec(q.lines[1]?.discount || '0'));
-        this.pcResult.set({ item: item!, promo: hit.name ?? '', one: toMoneyString(one), ten: toMoneyString(ten) });
-      },
-      error: () => undefined,
-    });
+    this.api
+      .quotePromotions([
+        { item_id: item.item_id, qty: '1.000000', unit_price: toMoneyString(item.price) },
+        { item_id: item.item_id, qty: '10.000000', unit_price: toMoneyString(item.price) },
+      ])
+      .subscribe({
+        next: (q) => {
+          const hit = q.lines.find((l) => dec(l.discount || '0').gt(0));
+          if (!hit || this.pcResult()?.item !== item) return;
+          const price = dec(item!.price);
+          const one = price.minus(dec(q.lines[0]?.discount || '0'));
+          const ten = price.times(10).minus(dec(q.lines[1]?.discount || '0'));
+          this.pcResult.set({
+            item: item!,
+            promo: hit.name ?? '',
+            one: toMoneyString(one),
+            ten: toMoneyString(ten),
+          });
+        },
+        error: () => undefined,
+      });
     this.pcCode.set('');
   }
 
@@ -1339,7 +1843,9 @@ export class PosPage {
   protected readonly gcCode = signal('');
   protected readonly gcMethod = signal<'cash' | 'card'>('cash');
   protected readonly gcCard = signal<GiftCard | null>(null);
-  protected readonly gcAmountOk = computed(() => /^\d+(\.\d{1,2})?$/.test(this.gcAmount().trim()) && dec(this.gcAmount().trim()).gt(0));
+  protected readonly gcAmountOk = computed(
+    () => /^\d+(\.\d{1,2})?$/.test(this.gcAmount().trim()) && dec(this.gcAmount().trim()).gt(0),
+  );
 
   protected openGiftCard(): void {
     if (this.modal() || !this.reg.shift()) return;
@@ -1356,18 +1862,25 @@ export class PosPage {
     this.busy.set(true);
     this.problem.set(null);
     const code = this.gcCode().trim();
-    this.api.sellGiftCard({ shift_id: shift.id, amount: toMoneyString(this.gcAmount().trim()), method: this.gcMethod(), ...(code ? { code } : {}) }).subscribe({
-      next: (c) => {
-        this.busy.set(false);
-        this.gcCard.set(c);
-        this.gcAmount.set('');
-        this.gcCode.set(c.code);
-      },
-      error: (e: unknown) => {
-        this.busy.set(false);
-        this.problem.set(toProblem(e));
-      },
-    });
+    this.api
+      .sellGiftCard({
+        shift_id: shift.id,
+        amount: toMoneyString(this.gcAmount().trim()),
+        method: this.gcMethod(),
+        ...(code ? { code } : {}),
+      })
+      .subscribe({
+        next: (c) => {
+          this.busy.set(false);
+          this.gcCard.set(c);
+          this.gcAmount.set('');
+          this.gcCode.set(c.code);
+        },
+        error: (e: unknown) => {
+          this.busy.set(false);
+          this.problem.set(toProblem(e));
+        },
+      });
   }
 
   protected checkGiftCard(): void {
@@ -1400,7 +1913,15 @@ export class PosPage {
     await this.guard(async () => {
       const res = await firstValueFrom(this.api.returnGoods(body, uuidv7()));
       this.modal.set(null);
-      this.message.set({ tone: 'success', key: 'pos.return.done', params: { no: res.doc_no, refunded: this.money(res.refunded), credit: this.money(res.credit_kept) } });
+      this.message.set({
+        tone: 'success',
+        key: 'pos.return.done',
+        params: {
+          no: res.doc_no,
+          refunded: this.money(res.refunded),
+          credit: this.money(res.credit_kept),
+        },
+      });
     }, true);
   }
 
@@ -1410,9 +1931,19 @@ export class PosPage {
     const shift = this.reg.shift();
     if (!shift) return;
     await this.guard(async () => {
-      const res = await firstValueFrom(this.api.moveCash(shift.id, { kind: v.kind, amount: v.amount, reason: v.reason || undefined }, uuidv7()));
+      const res = await firstValueFrom(
+        this.api.moveCash(
+          shift.id,
+          { kind: v.kind, amount: v.amount, reason: v.reason || undefined },
+          uuidv7(),
+        ),
+      );
       this.modal.set(null);
-      this.message.set({ tone: 'success', key: `pos.cash.done.${v.kind}`, params: { amount: this.money(v.amount), drawer: this.money(res.drawer_cash) } });
+      this.message.set({
+        tone: 'success',
+        key: `pos.cash.done.${v.kind}`,
+        params: { amount: this.money(v.amount), drawer: this.money(res.drawer_cash) },
+      });
     }, true);
   }
 
@@ -1434,7 +1965,13 @@ export class PosPage {
         } catch (e: unknown) {
           const p = toProblem(e);
           const ask = overrideAsked(p);
-          const got = ask && !token ? await this.supervisor.requestOverride(ask.action, null, ask.amount, { branchId: this.reg.terminal()?.branch_id, reason: why }) : null;
+          const got =
+            ask && !token
+              ? await this.supervisor.requestOverride(ask.action, null, ask.amount, {
+                  branchId: this.reg.terminal()?.branch_id,
+                  reason: why,
+                })
+              : null;
           if (!got) {
             this.problem.set(p);
             return;
@@ -1528,7 +2065,12 @@ export class PosPage {
     } catch (e: unknown) {
       const p = toProblem(e);
       this.problem.set(p);
-      if (!inline && !this.modal()) this.message.set({ tone: 'danger', key: 'pos.failed', params: { reason: p.detail || p.title } });
+      if (!inline && !this.modal())
+        this.message.set({
+          tone: 'danger',
+          key: 'pos.failed',
+          params: { reason: p.detail || p.title },
+        });
     } finally {
       this.busy.set(false);
     }
@@ -1536,7 +2078,13 @@ export class PosPage {
 }
 
 function toCustomer(p: PartyRef): CartCustomer {
-  return { id: p.id, code: p.code, name: p.name, phone: p.phone ?? null, credit_limit: p.customer?.credit_limit ?? null };
+  return {
+    id: p.id,
+    code: p.code,
+    name: p.name,
+    phone: p.phone ?? null,
+    credit_limit: p.customer?.credit_limit ?? null,
+  };
 }
 
 function readAutoPrint(): boolean {

@@ -1,5 +1,24 @@
-import { DecimalLike, dec, mul, sum, toFixed, toMoneyString, toQtyString } from '../shared/util/decimal';
-import { LookupLot, LookupResult, SaleInput, SaleLineInput, TenderInput, TenderMethod, DeliveryInput, DeliveryZone, OrderType } from './pos.api';
+import {
+  DecimalLike,
+  dec,
+  mul,
+  sum,
+  toFixed,
+  toMoneyString,
+  toQtyString,
+} from '../shared/util/decimal';
+import {
+  LookupLot,
+  LookupResult,
+  Prescription,
+  SaleInput,
+  SaleLineInput,
+  TenderInput,
+  TenderMethod,
+  DeliveryInput,
+  DeliveryZone,
+  OrderType,
+} from './pos.api';
 
 /**
  * Register logic with no Angular in it: cart lines, totals, tenders, change and the sale body.
@@ -45,6 +64,8 @@ export interface CartLine {
   /** Serial items (electronics): the item needs an IMEI per unit; `serials` are the ones scanned. */
   serial_item?: boolean;
   serials?: string[];
+  /** Pharmacy (X5): a prescription or controlled medicine (the sale needs the doctor and patient). */
+  schedule?: 'prescription' | 'controlled';
   /** Menu choices (R1, ADR-0038): option ids, their names for the screen and kitchen, the price they add per unit, and the cook's note. */
   modifiers?: string[];
   mod_label?: string;
@@ -134,7 +155,26 @@ export function lineFromLookup(r: LookupResult, qty: string = '1'): CartLine {
     lots: r.lots?.length ? r.lots : undefined,
     serial_item: r.tracking === 'serial' || undefined,
     serials: r.serial ? [r.serial] : undefined,
+    schedule: r.schedule === 'prescription' || r.schedule === 'controlled' ? r.schedule : undefined,
   };
+}
+
+/** What the cart needs on paper (X5): nothing, a prescription, or a prescription with its number (controlled). */
+export function rxNeed(lines: CartLine[]): 'none' | 'prescription' | 'controlled' {
+  if (lines.some((l) => l.schedule === 'controlled')) return 'controlled';
+  return lines.some((l) => l.schedule === 'prescription') ? 'prescription' : 'none';
+}
+
+/** The first thing missing from a prescription for this cart, as an i18n key under pos.rx, or null. */
+export function rxProblem(
+  rx: Prescription | null,
+  need: 'none' | 'prescription' | 'controlled',
+): string | null {
+  if (need === 'none') return null;
+  if (!rx?.doctor_name?.trim()) return 'needDoctor';
+  if (!rx.patient_name?.trim()) return 'needPatient';
+  if (need === 'controlled' && !rx.rx_no?.trim()) return 'needRxNo';
+  return null;
 }
 
 /** Gives lines brought back from a held cart fresh keys for this screen. */
@@ -143,10 +183,26 @@ export function rekey(lines: CartLine[]): CartLine[] {
 }
 
 /** Adds a scanned item: the same item in the same unit gets more quantity, otherwise a new line. */
-export function addToCart(lines: CartLine[], r: LookupResult, qty: string = '1'): { lines: CartLine[]; key: number } {
-  const same = lines.find((l) => l.item_id === r.item_id && l.uom_id === r.uom_id && !l.amount && !l.weight && !l.lot_id && !l.serial_item && !l.modifiers?.length && !l.note);
+export function addToCart(
+  lines: CartLine[],
+  r: LookupResult,
+  qty: string = '1',
+): { lines: CartLine[]; key: number } {
+  const same = lines.find(
+    (l) =>
+      l.item_id === r.item_id &&
+      l.uom_id === r.uom_id &&
+      !l.amount &&
+      !l.weight &&
+      !l.lot_id &&
+      !l.serial_item &&
+      !l.modifiers?.length &&
+      !l.note,
+  );
   if (same) {
-    const next = lines.map((l) => (l === same ? { ...l, qty: trimZeros(toFixed(dec(l.qty).plus(dec(qty)), 6)) } : l));
+    const next = lines.map((l) =>
+      l === same ? { ...l, qty: trimZeros(toFixed(dec(l.qty).plus(dec(qty)), 6)) } : l,
+    );
     return { lines: next, key: same.key };
   }
   const line = lineFromLookup(r, qty);
@@ -166,7 +222,14 @@ export function unitPrice(l: CartLine): string {
 
 /** What the customer pays for the line. */
 export function lineTotal(l: CartLine): string {
-  return l.amount ? toFixed(l.amount, 2) : toFixed(dec(lineGross(l)).minus(dec(l.discount)).minus(dec(l.promo || '0')), 2);
+  return l.amount
+    ? toFixed(l.amount, 2)
+    : toFixed(
+        dec(lineGross(l))
+          .minus(dec(l.discount))
+          .minus(dec(l.promo || '0')),
+        2,
+      );
 }
 
 /** All the money off a line: the till's discount and the promotion's. */
@@ -195,7 +258,12 @@ export interface CartTotals {
 export function cartTotals(lines: CartLine[]): CartTotals {
   const subtotal = sum(lines.map(lineGross));
   const discount = sum(lines.map((l) => (l.amount ? '0' : lineDiscount(l))));
-  return { items: lines.length, subtotal: toFixed(subtotal, 2), discount: toFixed(discount, 2), total: toFixed(subtotal.minus(discount), 2) };
+  return {
+    items: lines.length,
+    subtotal: toFixed(subtotal, 2),
+    discount: toFixed(discount, 2),
+    total: toFixed(subtotal.minus(discount), 2),
+  };
 }
 
 export function setLine(lines: CartLine[], key: number, patch: Partial<CartLine>): CartLine[] {
@@ -221,7 +289,11 @@ export function discountPct(l: CartLine, discount: DecimalLike = l.discount): st
  * Whether the cashier may give this discount without a supervisor: within the register's line
  * limit (no limit set = allowed) and never more than the line is worth.
  */
-export function discountWithinLimit(l: CartLine, discount: DecimalLike, maxPct: string | null): boolean {
+export function discountWithinLimit(
+  l: CartLine,
+  discount: DecimalLike,
+  maxPct: string | null,
+): boolean {
   if (dec(discount).gt(dec(lineGross(l)))) return false;
   if (maxPct === null || maxPct === undefined || maxPct === '') return true;
   return dec(discountPct(l, discount)).lte(dec(maxPct));
@@ -262,7 +334,11 @@ export function payState(total: DecimalLike, tenders: TenderLine[]): PayState {
 }
 
 /** Fills one tender with what is still due (F-keys on the pay screen). */
-export function fillTender(tenders: TenderLine[], method: TenderMethod, total: DecimalLike): TenderLine[] {
+export function fillTender(
+  tenders: TenderLine[],
+  method: TenderMethod,
+  total: DecimalLike,
+): TenderLine[] {
   const others = tenders.filter((x) => x.method !== method);
   const left = dec(total).minus(sum(others.map((x) => x.amount || '0')));
   const amount = left.gt(0) ? toFixed(left, 2) : '0.00';
@@ -292,27 +368,45 @@ export function saleBody(o: {
   date?: string;
   order?: OrderInfo;
   couponCode?: string;
+  prescription?: Prescription | null;
 }): SaleInput {
   const lines: SaleLineInput[] = o.lines.map((l) =>
     l.weight
-      ? { item_id: l.item_id, uom_id: l.uom_id, qty: toQtyString(l.qty), price_basis: 'qty2', price_uom: 'kg', qty2: toQtyString(l.weight), unit_price: toMoneyString(l.kg_price || '0') }
-      : l.amount
-      ? { item_id: l.item_id, uom_id: l.uom_id, unit_price: toMoneyString(l.price), amount: toMoneyString(l.amount) }
-      : {
+      ? {
           item_id: l.item_id,
           uom_id: l.uom_id,
           qty: toQtyString(l.qty),
-          unit_price: toMoneyString(l.price),
-          discount: dec(lineDiscount(l)).gt(0) ? toMoneyString(lineDiscount(l)) : undefined,
-          ...(l.lot_id ? { lot_id: l.lot_id } : {}),
-          ...(l.serials?.length ? { serials: l.serials } : {}),
-          ...(l.modifiers?.length ? { modifiers: l.modifiers } : {}),
-          ...(l.note?.trim() ? { note: l.note.trim() } : {}),
-        },
+          price_basis: 'qty2',
+          price_uom: 'kg',
+          qty2: toQtyString(l.weight),
+          unit_price: toMoneyString(l.kg_price || '0'),
+        }
+      : l.amount
+        ? {
+            item_id: l.item_id,
+            uom_id: l.uom_id,
+            unit_price: toMoneyString(l.price),
+            amount: toMoneyString(l.amount),
+          }
+        : {
+            item_id: l.item_id,
+            uom_id: l.uom_id,
+            qty: toQtyString(l.qty),
+            unit_price: toMoneyString(l.price),
+            discount: dec(lineDiscount(l)).gt(0) ? toMoneyString(lineDiscount(l)) : undefined,
+            ...(l.lot_id ? { lot_id: l.lot_id } : {}),
+            ...(l.serials?.length ? { serials: l.serials } : {}),
+            ...(l.modifiers?.length ? { modifiers: l.modifiers } : {}),
+            ...(l.note?.trim() ? { note: l.note.trim() } : {}),
+          },
   );
   const tenders: TenderInput[] = o.tenders
     .filter((t) => t.amount !== '' && dec(t.amount).gt(0))
-    .map((t) => ({ method: t.method, amount: toMoneyString(t.amount), reference: t.reference?.trim() || undefined }));
+    .map((t) => ({
+      method: t.method,
+      amount: toMoneyString(t.amount),
+      reference: t.reference?.trim() || undefined,
+    }));
   return {
     shift_id: o.shiftId,
     customer_id: o.customer?.id || undefined,
@@ -323,6 +417,7 @@ export function saleBody(o: {
     offline_at: o.offlineAt,
     ...orderFields(o.order),
     ...(o.couponCode ? { coupon_code: o.couponCode } : {}),
+    ...(o.prescription ? { prescription: o.prescription } : {}),
   };
 }
 
@@ -344,7 +439,11 @@ function afterPromo(l: CartLine): string {
 }
 
 /** A % or an amount off the bill, as money (an amount is capped at the bill). */
-export function billDiscountAmount(lines: CartLine[], kind: 'amount' | 'pct', value: DecimalLike): string {
+export function billDiscountAmount(
+  lines: CartLine[],
+  kind: 'amount' | 'pct',
+  value: DecimalLike,
+): string {
   const base = dec(billBase(lines));
   const v = dec(value || '0');
   if (!v.gt(0) || !base.gt(0)) return '0.00';
@@ -371,7 +470,8 @@ export function spreadDiscount(lines: CartLine[], amount: DecimalLike): CartLine
     if (dec(afterPromo(lines[i])).gt(dec(afterPromo(lines[largest])))) largest = i;
   }
   const rest = total.minus(given);
-  if (!rest.eq(0)) out[largest] = { ...out[largest], discount: toFixed(dec(out[largest].discount).plus(rest), 2) };
+  if (!rest.eq(0))
+    out[largest] = { ...out[largest], discount: toFixed(dec(out[largest].discount).plus(rest), 2) };
   return out;
 }
 
@@ -411,14 +511,22 @@ function totalWithout(lines: CartLine[], itemId: string): string {
  * A delivery bill carries its zone's charge once, as a line of the zone's charge item; an order of at
  * least free_above delivers free. Any other zone's charge line is taken off.
  */
-export function withDeliveryCharge(lines: CartLine[], zone: DeliveryZone | null, all: DeliveryZone[], item: LookupResult | null): CartLine[] {
+export function withDeliveryCharge(
+  lines: CartLine[],
+  zone: DeliveryZone | null,
+  all: DeliveryZone[],
+  item: LookupResult | null,
+): CartLine[] {
   const others = new Set(all.filter((z) => z.id !== zone?.id).map((z) => z.item_id));
   let out = lines.filter((l) => !others.has(l.item_id));
   if (!zone || !item) return out;
   const free = zone.free_above && dec(totalWithout(out, zone.item_id)).gte(dec(zone.free_above));
   out = out.filter((l) => l.item_id !== zone.item_id);
   if (free || !dec(zone.charge).gt(0)) return out;
-  return [...out, { ...lineFromLookup({ ...item, price: zone.charge }, '1'), min_price: '0', service: true }];
+  return [
+    ...out,
+    { ...lineFromLookup({ ...item, price: zone.charge }, '1'), min_price: '0', service: true },
+  ];
 }
 
 /** "3*8964000123" sells 3; a plain code sells 1. */
@@ -474,12 +582,22 @@ export interface KitchenLine {
 export function kitchenLines(lines: CartLine[]): KitchenLine[] {
   return lines
     .filter((l) => !l.service && !l.amount)
-    .map((l) => ({ key: l.key, item_id: l.item_id, name: l.name, qty: trimZeros(toFixed(dec(l.qty).minus(dec(l.sent || '0')), 6)), uom: l.uom, ...(lineChoices(l) ? { detail: lineChoices(l) } : {}) }))
+    .map((l) => ({
+      key: l.key,
+      item_id: l.item_id,
+      name: l.name,
+      qty: trimZeros(toFixed(dec(l.qty).minus(dec(l.sent || '0')), 6)),
+      uom: l.uom,
+      ...(lineChoices(l) ? { detail: lineChoices(l) } : {}),
+    }))
     .filter((k) => dec(k.qty).gt(0));
 }
 
 /** Records the kitchen ticket lines the server made for each cart line just sent. */
-export function withKot(lines: CartLine[], sent: { key?: number; id: string; qty: string }[]): CartLine[] {
+export function withKot(
+  lines: CartLine[],
+  sent: { key?: number; id: string; qty: string }[],
+): CartLine[] {
   return lines.map((l) => {
     const mine = sent.filter((s) => s.key === l.key).map((s) => ({ id: s.id, qty: s.qty }));
     return mine.length ? { ...l, kot: [...(l.kot ?? []), ...mine] } : l;
@@ -506,7 +624,9 @@ export function kotToVoid(l: CartLine, newQty: string): { id: string; qty: strin
 /** The cart line after kitchen lines were taken back: sent and kot reduced. */
 export function afterKotVoid(l: CartLine, voided: { id: string; qty: string }[]): CartLine {
   const by = new Map(voided.map((v) => [v.id, dec(v.qty)]));
-  const kot = (l.kot ?? []).map((k) => ({ ...k, qty: trimZeros(toFixed(dec(k.qty).minus(by.get(k.id) ?? dec(0)), 6)) })).filter((k) => dec(k.qty).gt(0));
+  const kot = (l.kot ?? [])
+    .map((k) => ({ ...k, qty: trimZeros(toFixed(dec(k.qty).minus(by.get(k.id) ?? dec(0)), 6)) }))
+    .filter((k) => dec(k.qty).gt(0));
   const total = voided.reduce((a, v) => a.plus(dec(v.qty)), dec(0));
   return { ...l, kot, sent: trimZeros(toFixed(dec(l.sent || '0').minus(total), 6)) };
 }
@@ -520,7 +640,11 @@ export function markSent(lines: CartLine[]): CartLine[] {
  * The bill of a table: the service charge line (a service item) replaced by pct of the other lines'
  * total, rounded to 2 places; pct 0 removes it.
  */
-export function withServiceCharge(lines: CartLine[], pct: DecimalLike, svc: LookupResult): CartLine[] {
+export function withServiceCharge(
+  lines: CartLine[],
+  pct: DecimalLike,
+  svc: LookupResult,
+): CartLine[] {
   const food = lines.filter((l) => !l.service);
   if (!dec(pct).gt(0)) return food;
   const amount = toFixed(mul(cartTotals(food).total, pct).div(100), 2);
@@ -530,7 +654,10 @@ export function withServiceCharge(lines: CartLine[], pct: DecimalLike, svc: Look
 
 /** A serial line is ready when it has one IMEI per unit. */
 export function serialsMissing(l: CartLine): boolean {
-  return !!l.serial_item && String(l.serials?.length ?? 0) !== trimZeros(toFixed(dec(l.qty).times(dec(l.factor || '1')), 6));
+  return (
+    !!l.serial_item &&
+    String(l.serials?.length ?? 0) !== trimZeros(toFixed(dec(l.qty).times(dec(l.factor || '1')), 6))
+  );
 }
 
 // ---------- menu choices (R1, ADR-0038) ----------
@@ -589,7 +716,9 @@ export function dealOpen(w: DealWindow | undefined, now: Date = new Date()): boo
   if (!(w.days & (1 << (isoDow - 1)))) return false;
   if (w.from_time && w.to_time) {
     const t = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
-    return w.from_time < w.to_time ? t >= w.from_time && t < w.to_time : t >= w.from_time || t < w.to_time;
+    return w.from_time < w.to_time
+      ? t >= w.from_time && t < w.to_time
+      : t >= w.from_time || t < w.to_time;
   }
   return true;
 }
@@ -606,11 +735,15 @@ export function menuGroupsFor(menu: PosMenu | null, itemId: string): MenuGroup[]
 }
 
 /** A group whose rule the choice breaks: fewer than its minimum or more than its maximum. */
-export function choiceProblem(groups: MenuGroup[], chosen: string[]): { group: string; kind: 'required' | 'tooMany'; n: number } | null {
+export function choiceProblem(
+  groups: MenuGroup[],
+  chosen: string[],
+): { group: string; kind: 'required' | 'tooMany'; n: number } | null {
   for (const g of groups) {
     const n = pickedIn(g, chosen);
     if (n < g.min_choices) return { group: g.name, kind: 'required', n: g.min_choices };
-    if (g.max_choices > 0 && n > g.max_choices) return { group: g.name, kind: 'tooMany', n: g.max_choices };
+    if (g.max_choices > 0 && n > g.max_choices)
+      return { group: g.name, kind: 'tooMany', n: g.max_choices };
   }
   return null;
 }
@@ -635,12 +768,15 @@ export function toggleChoice(groups: MenuGroup[], chosen: string[], optionId: st
   if (g.kind === 'slot') {
     const inGroup = g.options.map((o) => o.id);
     if (g.max_choices === 1) return [...chosen.filter((x) => !inGroup.includes(x)), optionId];
-    return g.max_choices > 0 && pickedIn(g, chosen) >= g.max_choices ? chosen : [...chosen, optionId];
+    return g.max_choices > 0 && pickedIn(g, chosen) >= g.max_choices
+      ? chosen
+      : [...chosen, optionId];
   }
   if (chosen.includes(optionId)) return chosen.filter((x) => x !== optionId);
   const inGroup = g.options.map((o) => o.id);
   if (g.max_choices === 1) return [...chosen.filter((x) => !inGroup.includes(x)), optionId];
-  if (g.max_choices > 0 && chosen.filter((x) => inGroup.includes(x)).length >= g.max_choices) return chosen;
+  if (g.max_choices > 0 && chosen.filter((x) => inGroup.includes(x)).length >= g.max_choices)
+    return chosen;
   return [...chosen, optionId];
 }
 
@@ -654,15 +790,24 @@ export function dropChoice(chosen: string[], optionId: string): string[] {
 export function startChoices(groups: MenuGroup[]): string[] {
   const out: string[] = [];
   for (const g of groups) {
-    if (g.kind === 'slot' && g.options.length === 1) for (let i = 0; i < Math.max(1, g.min_choices); i++) out.push(g.options[0].id);
-    else if (g.kind !== 'slot' && g.min_choices === 1 && g.max_choices === 1) out.push(g.options[0].id);
+    if (g.kind === 'slot' && g.options.length === 1)
+      for (let i = 0; i < Math.max(1, g.min_choices); i++) out.push(g.options[0].id);
+    else if (g.kind !== 'slot' && g.min_choices === 1 && g.max_choices === 1)
+      out.push(g.options[0].id);
   }
   return out;
 }
 
 /** Puts the choices on a line: ids in menu order (repeats kept), names, the price they add to one unit, and the note. */
-export function withChoices(l: CartLine, groups: MenuGroup[], chosen: string[], note: string): CartLine {
-  const opts = groups.flatMap((g) => g.options.flatMap((o) => Array.from({ length: timesPicked(chosen, o.id) }, () => o)));
+export function withChoices(
+  l: CartLine,
+  groups: MenuGroup[],
+  chosen: string[],
+  note: string,
+): CartLine {
+  const opts = groups.flatMap((g) =>
+    g.options.flatMap((o) => Array.from({ length: timesPicked(chosen, o.id) }, () => o)),
+  );
   const extra = sum(opts.map((o) => o.price || '0'));
   const names: string[] = [];
   for (const o of opts) {
@@ -722,6 +867,8 @@ export function withPromos(lines: CartLine[], q: PromoQuote): CartLine[] {
     let off = p && dec(p.discount || '0').gt(0) ? dec(p.discount) : dec(0);
     const room = dec(lineGross(l)).minus(dec(l.discount || '0'));
     if (off.gt(room)) off = room.gt(0) ? room : dec(0);
-    return off.gt(0) ? { ...l, promo: toFixed(off, 2), promo_name: p!.name } : { ...l, promo: undefined, promo_name: undefined };
+    return off.gt(0)
+      ? { ...l, promo: toFixed(off, 2), promo_name: p!.name }
+      : { ...l, promo: undefined, promo_name: undefined };
   });
 }

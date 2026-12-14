@@ -30,6 +30,8 @@ export class ContextStore {
 
   readonly companyId = computed(() => this.company()?.id ?? null);
   readonly currency = computed(() => this.company()?.base_currency ?? 'PKR');
+  /** The company's industry template (e.g. pharmacy), for screens that add trade-specific fields. */
+  readonly industry = computed(() => this.company()?.industry_template ?? '');
 
   /** Active branches of the company that the user's scope allows. */
   readonly branches = computed<BranchRef[]>(() => {
