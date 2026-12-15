@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { catchError, of } from 'rxjs';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
@@ -60,6 +61,7 @@ export function moved<T>(list: T[], i: number, d: number): T[] {
   selector: 'erp-sales-routes-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    RouterLink,
     MoneyPipe,
     AutocompleteComponent,
     BadgeComponent,
@@ -76,6 +78,8 @@ export function moved<T>(list: T[], i: number, d: number): T[] {
   ],
   template: `
     <erp-page-header title="Routes and Targets" subtitle="Van routes, the customers on each, and what each salesperson should sell">
+      @if (tab() === 'routes') {<a erp-button [routerLink]="['/reports']" [queryParams]="{ report: 'sales.van_stock' }">Van settlement</a>}
+      @if (tab() === 'targets') {<a erp-button [routerLink]="['/reports']" [queryParams]="{ report: 'sales.salesman_performance' }">Salesman performance</a>}
       @if (tab() === 'routes' && canCreate) {<button erp-button variant="primary" type="button" data-new-route (click)="startRoute(null)">New route</button>}
       @if (tab() === 'targets' && canSetTarget) {<button erp-button variant="primary" type="button" data-new-target (click)="startTarget(null)">Set a target</button>}
     </erp-page-header>
