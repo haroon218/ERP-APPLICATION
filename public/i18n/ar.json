@@ -145,7 +145,8 @@
       "stockCount": "جرد المخزون",
       "shelfLabels": "ملصقات الرفوف",
       "routesAndTargets": "المسارات والأهداف",
-      "customerGroups": "مجموعات العملاء"
+      "customerGroups": "مجموعات العملاء",
+      "markdowns": "تخفيضات الأسعار"
     }
   },
   "supervisor": {

@@ -145,7 +145,8 @@
       "stockCount": "Stock Count",
       "shelfLabels": "Shelf Labels",
       "routesAndTargets": "Routes and Targets",
-      "customerGroups": "Customer Groups"
+      "customerGroups": "Customer Groups",
+      "markdowns": "Markdowns"
     }
   },
   "supervisor": {

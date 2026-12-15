@@ -49,8 +49,8 @@ import { TenderMethod } from './pos.api';
           @if (t.method !== 'cash' && t.method !== 'cod' && t.method !== 'points' && amountOf(t.method)) {
             <input
               class="pos-input ref"
-              [attr.aria-label]="(t.method === 'gift_card' ? 'pos.pay.cardNumber' : 'pos.pay.reference') | transloco"
-              [placeholder]="(t.method === 'gift_card' ? 'pos.pay.cardNumber' : 'pos.pay.reference') | transloco"
+              [attr.aria-label]="(t.method === 'gift_card' || t.method === 'store_credit' ? 'pos.pay.cardNumber' : 'pos.pay.reference') | transloco"
+              [placeholder]="(t.method === 'gift_card' || t.method === 'store_credit' ? 'pos.pay.cardNumber' : 'pos.pay.reference') | transloco"
               [value]="refOf(t.method)"
               (input)="setRef(t.method, $any($event.target).value)"
             />
@@ -164,12 +164,13 @@ export class PosPayComponent {
     ...TENDERS,
     ...(this.cod() ? [{ method: 'cod' as TenderMethod, key: 'F5' }] : []),
     { method: 'gift_card' as TenderMethod, key: 'Alt+J' },
+    { method: 'store_credit' as TenderMethod, key: 'Alt+O' },
     ...(this.points() && dec(this.points()!).gt(0) ? [{ method: 'points' as TenderMethod, key: 'Alt+Y' }] : []),
   ]);
   /** A gift card needs its number; points cannot pay more than they are worth. */
   private readonly storedValueOk = computed(() =>
     this.tenders().every((t) =>
-      t.method === 'gift_card' ? !dec(t.amount || '0').gt(0) || !!t.reference?.trim() : t.method === 'points' ? !dec(t.amount || '0').gt(dec(this.points() || '0')) : true,
+      t.method === 'gift_card' || t.method === 'store_credit' ? !dec(t.amount || '0').gt(0) || !!t.reference?.trim() : t.method === 'points' ? !dec(t.amount || '0').gt(dec(this.points() || '0')) : true,
     ),
   );
   protected readonly tenders = signal<TenderLine[]>([]);
@@ -186,6 +187,7 @@ export class PosPayComponent {
       ...keys,
       { combo: 'f5', description: 'Cash on delivery', handler: () => this.cod() && this.fill('cod') },
       { combo: 'alt+j', description: 'Pay by gift card', handler: () => this.fill('gift_card') },
+      { combo: 'alt+o', description: 'Pay by store credit voucher', handler: () => this.fill('store_credit') },
       { combo: 'alt+y', description: 'Pay with points', handler: () => this.points() && this.fillPoints() },
       { combo: 'enter', description: 'Complete the sale', inInputs: true, handler: () => this.done() },
       { combo: 'f12', description: 'Exact cash and complete', handler: () => this.exactAndComplete() },

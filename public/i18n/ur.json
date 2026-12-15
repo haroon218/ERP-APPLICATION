@@ -145,7 +145,8 @@
       "stockCount": "اسٹاک گنتی",
       "shelfLabels": "شیلف لیبل",
       "routesAndTargets": "روٹ اور ٹارگٹ",
-      "customerGroups": "گاہکوں کے گروپ"
+      "customerGroups": "گاہکوں کے گروپ",
+      "markdowns": "قیمتوں میں کمی"
     }
   },
   "supervisor": {

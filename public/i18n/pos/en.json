@@ -98,7 +98,8 @@
     "cheque": "Cheque",
     "cod": "Cash on delivery",
     "gift_card": "Gift card",
-    "points": "Points"
+    "points": "Points",
+    "store_credit": "Store credit"
   },
   "done": {
     "posted": "Receipt {{ no }} posted.",
@@ -147,7 +148,7 @@
     "void": "Voided"
   },
   "return": {
-    "title": "Return against a receipt",
+    "title": "Return or exchange",
     "button": "Return",
     "receiptNo": "Receipt number",
     "find": "Find",
@@ -163,7 +164,15 @@
     "submit": "Post return",
     "done": "Return {{ no }} posted. Refunded {{ refunded }}, kept on account {{ credit }}.",
     "notSynced": "That receipt is still waiting to sync. Return it once it has posted.",
-    "offline": "Returns need the server. Try again when the register is online."
+    "offline": "Returns need the server. Try again when the register is online.",
+    "noReceipt": "No receipt (exchange or return without a receipt)",
+    "scan": "Scan or type the item code",
+    "add": "Add",
+    "price": "Price",
+    "priceOf": "Refund price of {{ item }}",
+    "remove": "Remove {{ item }}",
+    "noReceiptHint": "Scan each item the customer brings back. It comes back at today's price unless you change it.",
+    "doneVoucher": "Return {{ no }} posted. Store credit voucher {{ code }} for {{ amount }}: take it as payment for the exchange (Alt+O in Pay)."
   },
   "cash": {
     "title": "Cash in / out / drop",

@@ -34,6 +34,9 @@ export interface ItemDetail {
   features?: Record<string, boolean> | null;
   /** Set on a size/colour variant: the item it was made from. */
   template_id?: string | null;
+  /** Apparel (X6): a variant takes its style's. */
+  season?: string | null;
+  collection?: string | null;
   status: string;
   version: number;
   /** Not in the item record today; shown when a stock-aware list sends it. */
@@ -158,6 +161,21 @@ export interface ItemPatch {
   reorder_level?: string;
   /** '' = back to the company setting. Refused while the item holds stock. */
   valuation_method?: string;
+  /** '' clears; a style's change goes to its variants (X6). */
+  season?: string;
+  collection?: string;
+}
+
+/** GET /inventory/items/{id}/variant-grid (X6): sizes × colours with stock. */
+export interface VariantGrid {
+  row_axis: string;
+  col_axis: string;
+  rows: string[];
+  cols: string[];
+  cells: { item_id: string; code: string; barcode: string; sale_price: string; on_hand: string; row: string; col: string }[];
+  row_totals: string[] | null;
+  col_totals: string[] | null;
+  total: string;
 }
 
 /**
@@ -401,6 +419,10 @@ export class ItemsApi {
   }
 
   /** Makes the missing combinations; answers with all the variants. */
+  variantGrid(id: string): Observable<VariantGrid> {
+    return this.api.get<VariantGrid>(`/inventory/items/${id}/variant-grid`, undefined, { silent: true });
+  }
+
   makeVariants(id: string, body: VariantInput): Observable<ItemDetail[]> {
     return this.api
       .post<{ items: ItemDetail[] | null }>(`/inventory/items/${id}/variants`, body, {

@@ -202,7 +202,7 @@ export interface CashMovement {
 
 /** cod = cash on delivery: the rider collects it at the door (R3, ADR-0040). */
 export type TenderMethod =
-  'cash' | 'card' | 'bank' | 'wallet' | 'cheque' | 'cod' | 'gift_card' | 'points';
+  'cash' | 'card' | 'bank' | 'wallet' | 'cheque' | 'cod' | 'gift_card' | 'store_credit' | 'points';
 
 export interface SaleLineInput {
   /** Serial numbers / IMEIs sold (serial items), one per unit. */
@@ -535,8 +535,11 @@ export interface ReturnRequest {
   invoice_id?: string;
   lines: { invoice_line_id?: string; line_no?: number; qty: string }[];
   /** Empty: walk-in receipts get cash back; a customer's credit stays on the account. */
-  refund_method?: '' | 'cash' | 'bank';
+  refund_method?: '' | 'cash' | 'bank' | 'store_credit';
   reason: string;
+  /** Without a receipt (X6): items back at today's price (or the one given); needs pos.return.no_receipt. */
+  no_receipt?: boolean;
+  items?: { item_id: string; qty: string; unit_price?: string }[];
 }
 
 export interface ReturnResult {
@@ -550,6 +553,8 @@ export interface ReturnResult {
   shift_id: string;
   invoice_id: string;
   refund_method: string;
+  /** The store-credit voucher a refund to store credit issued. */
+  voucher?: { code: string; balance: string } | null;
 }
 
 /** pos.HeldCart. `cart` is whatever the register saved (see HeldCartBody). */

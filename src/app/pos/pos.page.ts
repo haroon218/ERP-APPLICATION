@@ -1910,10 +1910,20 @@ export class PosPage {
     if (r && !r.doc_no) this.message.set({ tone: 'warning', key: 'pos.return.notSynced' });
   }
 
+  /** Item lookup for a return without a receipt (X6). */
+  protected readonly returnLookup = async (code: string): Promise<{ item_id: string; name: string; price: string } | null> => {
+    const r = await this.reg.find(code);
+    return r ? { item_id: r.item_id, name: r.name, price: r.price } : null;
+  };
+
   protected async sendReturn(body: ReturnRequest): Promise<void> {
     await this.guard(async () => {
       const res = await firstValueFrom(this.api.returnGoods(body, uuidv7()));
       this.modal.set(null);
+      if (res.voucher) {
+        this.message.set({ tone: 'success', key: 'pos.return.doneVoucher', params: { no: res.doc_no, code: res.voucher.code, amount: this.money(res.voucher.balance) } });
+        return;
+      }
       this.message.set({
         tone: 'success',
         key: 'pos.return.done',

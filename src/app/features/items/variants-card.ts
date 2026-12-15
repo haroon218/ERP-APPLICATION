@@ -1,10 +1,10 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
 import { AuthStore } from '../../core/auth/auth.store';
 import { toProblem } from '../../core/errors/problem';
 import { ToastService } from '../../core/notify/toast.service';
 import { ButtonComponent, CardComponent, DecimalInputComponent, FormFieldComponent, InputComponent } from '../../shared/ui';
-import { formatMoney } from '../../shared/util/decimal';
-import { ItemDetail, ItemsApi, VariantInput } from './items.api';
+import { formatMoney, formatQty } from '../../shared/util/decimal';
+import { ItemDetail, ItemsApi, VariantGrid, VariantInput } from './items.api';
 
 /** "S, M , L,," -> ["S", "M", "L"]: comma separated, trimmed, repeats dropped. */
 export function axisValues(text: string): string[] {
@@ -37,6 +37,11 @@ export function variantBody(sizes: string, colours: string, extra: Record<string
   return { axes, overrides };
 }
 
+/** The grid cell of a row and column, or null when that combination was not made. */
+export function gridCell(g: VariantGrid | null, row: string, col: string): VariantGrid['cells'][number] | null {
+  return g?.cells.find((c) => c.row === row && c.col === col) ?? null;
+}
+
 /**
  * Sizes and colours of an apparel or footwear item. Each combination becomes its own item (own code,
  * barcode, price and stock) under this one; running it again only adds the missing combinations.
@@ -47,6 +52,46 @@ export function variantBody(sizes: string, colours: string, extra: Record<string
   imports: [ButtonComponent, CardComponent, DecimalInputComponent, FormFieldComponent, InputComponent],
   template: `
     <erp-card title="Sizes and colours">
+      <div class="axes" data-season>
+        <erp-form-field label="Season" hint="e.g. Summer 2027. Its variants take it; markdowns and sell-through go by it.">
+          <erp-input [(value)]="season" ariaLabel="Season" placeholder="Summer 2027" />
+        </erp-form-field>
+        <erp-form-field label="Collection" hint="e.g. Eid, Winter basics.">
+          <erp-input [(value)]="collection" ariaLabel="Collection" />
+        </erp-form-field>
+      </div>
+      @if (canSave() && seasonChanged()) {
+        <div class="go"><button erp-button type="button" data-save-season [loading]="busy()" (click)="saveSeason()">Save season and collection</button></div>
+      }
+      @if (grid(); as g) {
+        @if (g.cells.length) {
+          <table class="erp-table grid" aria-label="Stock by size and colour" data-grid>
+            <thead>
+              <tr>
+                <th>{{ g.row_axis || 'Variant' }} × {{ g.col_axis || '' }}</th>
+                @for (c of g.cols; track c) {<th class="num">{{ c || '—' }}</th>}
+                <th class="num">Total</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of g.rows; track r; let i = $index) {
+                <tr>
+                  <th>{{ r }}</th>
+                  @for (c of g.cols; track c) {
+                    <td class="num" [title]="cell(r, c)?.code ?? ''">{{ cell(r, c) ? qty(cell(r, c)!.on_hand) : '·' }}</td>
+                  }
+                  <td class="num"><strong>{{ qty(g.row_totals?.[i] ?? '0') }}</strong></td>
+                </tr>
+              }
+              <tr>
+                <th>Total</th>
+                @for (c of g.cols; track c; let j = $index) {<td class="num"><strong>{{ qty(g.col_totals?.[j] ?? '0') }}</strong></td>}
+                <td class="num"><strong>{{ qty(g.total) }}</strong></td>
+              </tr>
+            </tbody>
+          </table>
+        }
+      }
       @if (rows().length) {
         <table class="erp-table" aria-label="Variants">
           <thead>
@@ -102,7 +147,8 @@ export function variantBody(sizes: string, colours: string, extra: Record<string
       gap: var(--sp-3) var(--sp-4);
       margin-top: var(--sp-3);
     }
-    .new {
+    .new,
+    .grid {
       margin-top: var(--sp-3);
     }
     .go {
@@ -122,6 +168,8 @@ export class VariantsCardComponent {
   private readonly auth = inject(AuthStore);
 
   readonly item = input.required<ItemDetail>();
+  /** The item after season or collection was saved (its version moved on). */
+  readonly changed = output<ItemDetail>();
 
   protected readonly rows = signal<ItemDetail[]>([]);
   protected readonly loaded = signal(false);
@@ -130,9 +178,21 @@ export class VariantsCardComponent {
   protected readonly colours = signal('');
   protected readonly extra = signal<Record<string, { barcode?: string; price?: string }>>({});
   protected readonly canEdit = computed(() => this.auth.can('inventory.item.create'));
+  protected readonly canSave = computed(() => this.auth.can('inventory.item.edit'));
+  protected readonly grid = signal<VariantGrid | null>(null);
+  protected readonly season = signal('');
+  protected readonly collection = signal('');
+  protected readonly seasonChanged = computed(
+    () => this.season().trim() !== (this.item().season ?? '') || this.collection().trim() !== (this.item().collection ?? ''),
+  );
   protected readonly combos = computed(() => variantCombos(this.sizes(), this.colours()));
 
   constructor() {
+    queueMicrotask(() => {
+      this.season.set(this.item().season ?? '');
+      this.collection.set(this.item().collection ?? '');
+      this.loadGrid();
+    });
     queueMicrotask(() =>
       this.api.variants(this.item().id).subscribe({
         next: (rows) => {
@@ -151,6 +211,33 @@ export class VariantsCardComponent {
     return formatMoney(v);
   }
 
+  protected qty(v: string): string {
+    return formatQty(v);
+  }
+
+  protected cell(row: string, col: string): VariantGrid['cells'][number] | null {
+    return gridCell(this.grid(), row, col);
+  }
+
+  private loadGrid(): void {
+    this.api.variantGrid(this.item().id).subscribe({ next: (g) => this.grid.set(g), error: () => this.grid.set(null) });
+  }
+
+  protected saveSeason(): void {
+    this.busy.set(true);
+    this.api.update(this.item().id, { version: this.item().version, season: this.season().trim(), collection: this.collection().trim() }).subscribe({
+      next: (it) => {
+        this.busy.set(false);
+        this.toast.success('Season and collection saved', 'Its variants have them too.');
+        this.changed.emit(it);
+      },
+      error: (e: unknown) => {
+        this.busy.set(false);
+        this.toast.problem(toProblem(e));
+      },
+    });
+  }
+
   protected setExtra(combo: string[], field: 'barcode' | 'price', v: string): void {
     const key = combo.join('/');
     this.extra.update((m) => ({ ...m, [key]: { ...m[key], [field]: v } }));
@@ -167,6 +254,7 @@ export class VariantsCardComponent {
         this.colours.set('');
         this.extra.set({});
         this.toast.success(`${rows.length - before} variants made.`);
+        this.loadGrid();
       },
       error: (e: unknown) => {
         this.busy.set(false);

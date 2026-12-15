@@ -225,7 +225,7 @@ export function validateItem(
         }
 
         @if (variantItem(); as it) {
-          <erp-item-variants [item]="it" />
+          <erp-item-variants [item]="it" (changed)="costingChanged($event)" />
         }
 
         @if (pharmacy() && id()) {

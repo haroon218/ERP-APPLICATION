@@ -244,6 +244,40 @@ interface ReturnRow {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [TranslocoPipe, ProblemNoteComponent],
   template: `
+    <label class="pos-check" data-no-receipt>
+      <input type="checkbox" [checked]="noReceipt()" (change)="noReceipt.set($any($event.target).checked)" /> {{ 'pos.return.noReceipt' | transloco }}
+    </label>
+    @if (noReceipt()) {
+      <div class="pos-row">
+        <label class="pos-field grow">
+          <span>{{ 'pos.return.scan' | transloco }}</span>
+          <input class="pos-input" type="text" data-nr-scan [value]="scanCode()" (input)="scanCode.set($any($event.target).value)" (keydown.enter)="addCode()" />
+        </label>
+        <button type="button" class="pos-btn" (click)="addCode()">{{ 'pos.return.add' | transloco }}</button>
+      </div>
+      <table class="erp-table">
+        <thead>
+          <tr>
+            <th>{{ 'pos.item' | transloco }}</th>
+            <th class="num">{{ 'pos.return.qty' | transloco }}</th>
+            <th class="num">{{ 'pos.return.price' | transloco }}</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (r of nrItems(); track r.item_id; let i = $index) {
+            <tr>
+              <td>{{ r.name }}</td>
+              <td class="num"><input class="pos-input num qty" inputmode="decimal" [attr.aria-label]="'pos.return.qtyOf' | transloco: { item: r.name }" [value]="r.qty" (input)="setNr(i, 'qty', $any($event.target).value)" /></td>
+              <td class="num"><input class="pos-input num qty" inputmode="decimal" [attr.aria-label]="'pos.return.priceOf' | transloco: { item: r.name }" [value]="r.price" (input)="setNr(i, 'price', $any($event.target).value)" /></td>
+              <td><button type="button" class="pos-btn" (click)="dropNr(i)" [attr.aria-label]="'pos.return.remove' | transloco: { item: r.name }">×</button></td>
+            </tr>
+          } @empty {
+            <tr><td colspan="4" class="muted">{{ 'pos.return.noReceiptHint' | transloco }}</td></tr>
+          }
+        </tbody>
+      </table>
+    } @else {
     <div class="pos-row">
       <label class="pos-field grow">
         <span>{{ 'pos.return.receiptNo' | transloco }}</span>
@@ -293,6 +327,7 @@ interface ReturnRow {
         </label>
       </div>
     }
+    }
     <div class="pos-row">
       <label class="pos-field">
         <span>{{ 'pos.return.refund' | transloco }}</span>
@@ -300,6 +335,7 @@ interface ReturnRow {
           <option value="">{{ 'pos.return.refundAuto' | transloco }}</option>
           <option value="cash">{{ 'pos.tender.cash' | transloco }}</option>
           <option value="bank">{{ 'pos.tender.bank' | transloco }}</option>
+          <option value="store_credit">{{ 'pos.tender.store_credit' | transloco }}</option>
         </select>
       </label>
       <label class="pos-field grow">
@@ -344,11 +380,18 @@ export class PosReturnComponent {
   readonly problem = input<ProblemDetails | null>(null);
   readonly find = output<string>();
   readonly send = output<ReturnRequest>();
+  /** Looks an item up by code or barcode, for a return without a receipt. */
+  readonly lookup = input<((code: string) => Promise<{ item_id: string; name: string; price: string } | null>) | null>(null);
+
+  /** Without a receipt (X6): items scanned here come back at today's price, which may be changed. */
+  protected readonly noReceipt = signal(false);
+  protected readonly scanCode = signal('');
+  protected readonly nrItems = signal<{ item_id: string; name: string; qty: string; price: string }[]>([]);
 
   protected readonly receiptNo = signal('');
   protected readonly manualLine = signal('');
   protected readonly manualQty = signal('1');
-  protected readonly refund = signal<'' | 'cash' | 'bank'>('');
+  protected readonly refund = signal<'' | 'cash' | 'bank' | 'store_credit'>('');
   protected readonly reason = signal('');
   private readonly edits = signal<Record<number, string>>({});
 
@@ -358,11 +401,28 @@ export class PosReturnComponent {
 
   /** What the customer gets back, at the receipt's prices (the server is the authority). */
   protected readonly estimate = computed(() => {
+    if (this.noReceipt()) {
+      const items = this.nrItems().filter((r) => dec(r.qty).gt(0));
+      return items.length ? toFixed(sum(items.map((r) => mul(r.qty, r.price || '0'))), 2) : null;
+    }
     const rows = this.rows().filter((r) => dec(r.qty).gt(0));
     return rows.length ? toFixed(sum(rows.map((r) => mul(r.qty, r.price))), 2) : null;
   });
 
   readonly request = computed<ReturnRequest | null>(() => {
+    if (this.noReceipt()) {
+      const items = this.nrItems().filter((r) => dec(r.qty).gt(0));
+      if (!items.length || !this.reason().trim()) return null;
+      const body: ReturnRequest = {
+        shift_id: this.shiftId(),
+        no_receipt: true,
+        lines: [],
+        items: items.map((r) => ({ item_id: r.item_id, qty: dec(r.qty).toFixed(6), ...(r.price !== '' ? { unit_price: dec(r.price).toFixed(4) } : {}) })),
+        reason: this.reason().trim(),
+      };
+      if (this.refund()) body.refund_method = this.refund();
+      return body;
+    }
     const no = (this.receipt()?.doc_no ?? this.receiptNo()).trim();
     if (!no || !this.reason().trim()) return null;
     const lines = this.rows().length
@@ -390,6 +450,28 @@ export class PosReturnComponent {
     if (!row || (v !== '' && !/^\d*\.?\d{0,6}$/.test(v))) return;
     const capped = dec(v).gt(dec(row.sold)) ? row.sold : v;
     this.edits.update((e) => ({ ...e, [row.line_no]: capped }));
+  }
+
+  protected async addCode(): Promise<void> {
+    const code = this.scanCode().trim();
+    const find = this.lookup();
+    if (!code || !find) return;
+    this.scanCode.set('');
+    const it = await find(code);
+    if (!it) return;
+    const at = this.nrItems().findIndex((r) => r.item_id === it.item_id);
+    if (at >= 0) this.setNr(at, 'qty', toFixed(dec(this.nrItems()[at].qty || '0').plus(1), 0));
+    else this.nrItems.set([...this.nrItems(), { item_id: it.item_id, name: it.name, qty: '1', price: it.price }]);
+  }
+
+  protected setNr(i: number, key: 'qty' | 'price', raw: string): void {
+    const v = raw.replace(/,/g, '').trim();
+    if (v !== '' && !/^\d*\.?\d{0,6}$/.test(v)) return;
+    this.nrItems.update((list) => list.map((r, k) => (k === i ? { ...r, [key]: v } : r)));
+  }
+
+  protected dropNr(i: number): void {
+    this.nrItems.update((list) => list.filter((_, k) => k !== i));
   }
 
   protected submit(): void {

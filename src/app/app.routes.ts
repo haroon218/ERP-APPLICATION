@@ -86,6 +86,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/items/shelf-labels.page').then((m) => m.ShelfLabelsPage),
       },
       {
+        path: 'inventory/markdowns',
+        title: 'Markdowns',
+        canActivate: [permissionGuard('inventory.markdown.view')],
+        loadComponent: () => import('./features/items/markdowns.page').then((m) => m.MarkdownsPage),
+      },
+      {
         path: 'inventory/count',
         title: 'Stock count',
         canActivate: [permissionGuard('inventory.adjustment.create')],
