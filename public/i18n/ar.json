@@ -143,7 +143,9 @@
       "promotions": "العروض",
       "loyaltyAndGiftCards": "الولاء وبطاقات الهدايا",
       "stockCount": "جرد المخزون",
-      "shelfLabels": "ملصقات الرفوف"
+      "shelfLabels": "ملصقات الرفوف",
+      "routesAndTargets": "المسارات والأهداف",
+      "customerGroups": "مجموعات العملاء"
     }
   },
   "supervisor": {

@@ -143,7 +143,9 @@
       "promotions": "پروموشنز",
       "loyaltyAndGiftCards": "لائلٹی اور گفٹ کارڈز",
       "stockCount": "اسٹاک گنتی",
-      "shelfLabels": "شیلف لیبل"
+      "shelfLabels": "شیلف لیبل",
+      "routesAndTargets": "روٹ اور ٹارگٹ",
+      "customerGroups": "گاہکوں کے گروپ"
     }
   },
   "supervisor": {

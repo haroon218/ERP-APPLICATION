@@ -877,8 +877,8 @@ export class PosApi {
   }
 
   /** What the promotions running now give each line of the cart (X1, ADR-0047). */
-  quotePromotions(lines: PromoQuoteLine[]): Observable<PromoQuote> {
-    return this.api.post<PromoQuote>('/pos/promotions/quote', { lines }, silent);
+  quotePromotions(lines: PromoQuoteLine[], customerId?: string | null): Observable<PromoQuote> {
+    return this.api.post<PromoQuote>('/pos/promotions/quote', customerId ? { lines, customer_id: customerId } : { lines }, silent);
   }
 
   checkCoupon(code: string, subtotal: string): Observable<CouponOffer> {

@@ -70,6 +70,12 @@
     "warning": {
       "credit_limit_exceeded": "گاہک اب ادھار کی حد سے اوپر ہے۔",
       "credit_overdue": "گاہک کے بل واجب الادا ہیں۔"
-    }
+    },
+    "route": "روٹ",
+    "routeHint": "وین سیل: روٹ کی وین سے، اس کے سیلز مین کے نام۔",
+    "noRoute": "کوئی روٹ نہیں",
+    "applySchemes": "ٹریڈ اسکیمیں دیں",
+    "schemeFree": "{{item}}: {{scheme}} سے {{qty}} مفت",
+    "schemeOff": "{{item}}: {{scheme}} {{amount}} رعایت"
   }
 }

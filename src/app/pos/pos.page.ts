@@ -328,7 +328,8 @@ export class PosPage {
   protected readonly unitPrice = unitPrice;
   protected readonly lineDiscount = lineDiscount;
   /** Promotions (X1, ADR-0047): the cart the last quote was for; a quote for an older cart is dropped. */
-  private readonly promoCart = computed(() => promoKey(this.lines()));
+  /** Promotions limited to customer groups (X2) depend on the customer too. */
+  private readonly promoCart = computed(() => promoKey(this.lines()) + (this.customer()?.id ?? ''));
   private promoTimer: ReturnType<typeof setTimeout> | undefined;
   protected readonly canChoose = computed(() => {
     const l = this.selected();
@@ -402,7 +403,7 @@ export class PosPage {
       const lines = untracked(() => this.lines());
       if (!lines.length || !this.reg.shift()) return;
       this.promoTimer = setTimeout(() => {
-        this.api.quotePromotions(promoQuoteLines(lines)).subscribe({
+        this.api.quotePromotions(promoQuoteLines(lines), untracked(() => this.customer()?.id)).subscribe({
           next: (q) => {
             if (untracked(() => this.promoCart()) === key)
               this.lines.set(

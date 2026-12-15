@@ -70,6 +70,12 @@
     "warning": {
       "credit_limit_exceeded": "العميل الآن فوق حد الائتمان.",
       "credit_overdue": "لدى العميل فواتير متأخرة."
-    }
+    },
+    "route": "المسار",
+    "routeHint": "بيع من الشاحنة: من مخزن المسار ويُنسب إلى مندوبه.",
+    "noRoute": "بدون مسار",
+    "applySchemes": "تطبيق العروض التجارية",
+    "schemeFree": "{{item}}: {{scheme}} يعطي {{qty}} مجاناً",
+    "schemeOff": "{{item}}: {{scheme}} خصم {{amount}}"
   }
 }

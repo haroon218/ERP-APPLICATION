@@ -10,6 +10,8 @@ export type PromoKind = 'percent' | 'fixed' | 'buy_x_get_y' | 'mix_match';
 export interface PromoRule {
   item_ids?: string[];
   category_ids?: string[];
+  /** Trade scheme (X2): only customers in these groups get it, on sales; empty = everyone, at the till too. */
+  customer_group_ids?: string[];
   min_qty: string;
   percent: string;
   amount: string;
@@ -45,6 +47,7 @@ export interface PromoDraft {
   min_qty: string;
   items: ItemRef[];
   category_ids: string[];
+  group_ids: string[];
   valid_from: string;
   valid_to: string;
   days: number;
@@ -56,7 +59,7 @@ export interface PromoDraft {
 export const PROMO_KINDS: PromoKind[] = ['percent', 'fixed', 'buy_x_get_y', 'mix_match'];
 
 export const blankPromo = (): PromoDraft => ({
-  id: '', name: '', kind: 'percent', value: '', buy: '2', get: '1', size: '3', min_qty: '', items: [], category_ids: [],
+  id: '', name: '', kind: 'percent', value: '', buy: '2', get: '1', size: '3', min_qty: '', items: [], category_ids: [], group_ids: [],
   valid_from: '', valid_to: '', days: 127, from_time: '', to_time: '', priority: '0',
 });
 
@@ -70,7 +73,7 @@ export function promoToDraft(p: PromotionRow, items: ItemRef[]): PromoDraft {
   const value = p.kind === 'percent' ? r.percent : p.kind === 'fixed' ? r.amount : p.kind === 'mix_match' ? r.mix_price : '';
   return {
     id: p.id, name: p.name, kind: p.kind, value: num(value), buy: num(r.buy_qty) || '2', get: num(r.get_qty) || '1', size: num(r.mix_qty) || '3',
-    min_qty: num(r.min_qty), items, category_ids: [...(r.category_ids ?? [])], valid_from: day(p.valid_from), valid_to: day(p.valid_to),
+    min_qty: num(r.min_qty), items, category_ids: [...(r.category_ids ?? [])], group_ids: [...(r.customer_group_ids ?? [])], valid_from: day(p.valid_from), valid_to: day(p.valid_to),
     days: r.days || 127, from_time: r.from_time ?? '', to_time: r.to_time ?? '', priority: String(p.priority ?? 0),
   };
 }
@@ -114,6 +117,7 @@ export function promoBody(d: PromoDraft): Omit<PromotionRow, 'id' | 'is_active'>
     mix_price: d.kind === 'mix_match' ? v : '0',
     ...(d.items.length ? { item_ids: d.items.map((i) => i.id) } : {}),
     ...(d.category_ids.length ? { category_ids: d.category_ids } : {}),
+    ...(d.group_ids.length ? { customer_group_ids: d.group_ids } : {}),
     ...(d.days !== 127 ? { days: d.days } : {}),
     ...(d.from_time ? { from_time: d.from_time, to_time: d.to_time } : {}),
   };

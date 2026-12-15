@@ -143,7 +143,9 @@
       "promotions": "Promotions",
       "loyaltyAndGiftCards": "Loyalty and Gift Cards",
       "stockCount": "Stock Count",
-      "shelfLabels": "Shelf Labels"
+      "shelfLabels": "Shelf Labels",
+      "routesAndTargets": "Routes and Targets",
+      "customerGroups": "Customer Groups"
     }
   },
   "supervisor": {

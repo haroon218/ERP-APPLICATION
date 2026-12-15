@@ -20,6 +20,7 @@ import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
 import { loadState } from '../../shared/util/load';
 import { WEEKDAYS } from './deals.api';
 import { PROMO_KINDS, PromoDraft, PromoKind, PromotionRow, PromotionsApi, blankPromo, promoBody, promoOffer, promoProblem, promoToDraft } from './promotions.api';
+import { CustomerGroup, PartiesApi } from '../parties/parties.api';
 import { SETTINGS_FORM_STYLES } from './settings-shared';
 
 /**
@@ -134,6 +135,14 @@ import { SETTINGS_FORM_STYLES } from './settings-shared';
               }
             </div>
           }
+          @if (groups().length) {
+            <p class="muted">{{ 'settings.promotions.groups' | transloco }}</p>
+            <div class="cats" role="group" data-groups [attr.aria-label]="'settings.promotions.groups' | transloco">
+              @for (g of groups(); track g.id) {
+                <label><input type="checkbox" [checked]="v().group_ids.includes(g.id)" (change)="toggleGroup(g.id)" /> {{ g.name }}</label>
+              }
+            </div>
+          }
         </div>
         @if (problem(); as p) {
           <p class="muted">{{ 'settings.promotions.problems.' + p | transloco }}</p>
@@ -168,6 +177,7 @@ export class PromotionsPage {
   private readonly ctx = inject(ContextStore);
   private readonly toast = inject(ToastService);
   protected readonly lookups = inject(LookupApi);
+  private readonly parties = inject(PartiesApi);
   private readonly t = translator('settings');
 
   protected readonly kinds = PROMO_KINDS;
@@ -176,6 +186,7 @@ export class PromotionsPage {
   protected readonly itemDetail = itemDetail;
   protected readonly list = loadState<PromotionRow[]>();
   protected readonly categories = signal<Category[]>([]);
+  protected readonly groups = signal<CustomerGroup[]>([]);
   protected readonly v = signal<PromoDraft>(blankPromo());
   protected readonly saving = signal(false);
   protected readonly saveError = signal<ProblemDetails | null>(null);
@@ -195,6 +206,9 @@ export class PromotionsPage {
           const parts: string[] = [];
           if (p.rule.item_ids?.length) parts.push(t('settings.promotions.nItems', { n: p.rule.item_ids.length }));
           for (const id of p.rule.category_ids ?? []) parts.push(cats.get(id) ?? '?');
+          const groups = new Map(this.groups().map((g) => [g.id, g.name]));
+          const only = (p.rule.customer_group_ids ?? []).map((id) => groups.get(id) ?? '?');
+          if (only.length) return (parts.length ? parts.join(', ') : t('settings.promotions.everything')) + ' · ' + t('settings.promotions.onlyFor', { groups: only.join(', ') });
           return parts.length ? parts.join(', ') : t('settings.promotions.everything');
         },
       },
@@ -230,6 +244,7 @@ export class PromotionsPage {
   protected load(): void {
     this.list.run(this.api.list());
     this.lookups.categories().subscribe({ next: (c) => this.categories.set(c), error: () => this.categories.set([]) });
+    this.parties.customerGroups().subscribe({ next: (g) => this.groups.set(g), error: () => this.groups.set([]) });
   }
 
   /** Days are a bit mask, Monday = bit 0 (templates have no bitwise operators). */
@@ -255,6 +270,11 @@ export class PromotionsPage {
 
   protected dropItem(id: string): void {
     this.set({ items: this.v().items.filter((x) => x.id !== id) });
+  }
+
+  protected toggleGroup(id: string): void {
+    const on = this.v().group_ids;
+    this.set({ group_ids: on.includes(id) ? on.filter((x) => x !== id) : [...on, id] });
   }
 
   protected toggleCategory(id: string): void {

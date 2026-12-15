@@ -393,7 +393,9 @@
       "days": "Pick at least one day.",
       "times": "Give a start and an end time that differ, or neither.",
       "dates": "The end date is before the start date."
-    }
+    },
+    "groups": "Only for customer groups (a trade scheme: given on sales to these groups, not at the till)",
+    "onlyFor": "only {{groups}}"
   },
   "loyalty": {
     "title": "Loyalty and gift cards",

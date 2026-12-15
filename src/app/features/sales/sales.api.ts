@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, map } from 'rxjs';
 import { ApiClient, Page } from '../../core/http/api-client';
 import { PaymentMethod } from '../../shared/data/lookup.api';
 import { clean } from '../../shared/util/body';
@@ -43,6 +43,53 @@ export interface SaleRequest {
   /** Lets a sale through that the customer's credit policy blocks (needs sales.credit.override_limit). */
   override_credit?: boolean;
   notes?: string;
+  /** A van sale on a route (X2): the van is the warehouse, the route's salesperson is credited. */
+  route_id?: string;
+  /** Give the customer's trade schemes: free goods as extra lines, other schemes as line discounts. */
+  apply_schemes?: boolean;
+}
+
+/** GET /sales/routes row (X2, ADR-0049). */
+export interface SalesRoute {
+  id: string;
+  code: string;
+  name: string;
+  salesperson_id: string | null;
+  salesperson_name: string;
+  warehouse_id: string | null;
+  warehouse_name: string;
+  /** Visit days as bits, Monday = 1 ... Sunday = 64. */
+  days: number;
+  is_active: boolean;
+  customers: number;
+}
+
+export interface RouteCustomer {
+  party_id: string;
+  name: string;
+  seq: number;
+}
+
+/** What one line gets from the schemes (POST /sales/schemes/quote). */
+export interface SchemeLine {
+  promotion_id?: string;
+  name?: string;
+  discount: string;
+  free_qty: string;
+}
+
+export interface SchemeQuote {
+  lines: SchemeLine[];
+  discount_total: string;
+}
+
+export interface SalesTarget {
+  salesperson_id: string;
+  salesperson_name: string;
+  month: string;
+  target: string;
+  achieved: string;
+  percent: string;
 }
 
 export interface SaleResult {
@@ -228,6 +275,38 @@ export class SalesApi {
 
   quickSale(body: SaleRequest, idempotencyKey: string): Observable<SaleResult> {
     return this.api.post<SaleResult>('/sales/quick-sales', clean(body), { silent: true, idempotencyKey });
+  }
+
+  routes(): Observable<SalesRoute[]> {
+    return this.api.get<{ items: SalesRoute[] }>('/sales/routes', undefined, { silent: true }).pipe(map((r) => r.items ?? []));
+  }
+
+  saveRoute(id: string | null, body: Partial<SalesRoute> & { code: string; name: string }): Observable<SalesRoute> {
+    return id ? this.api.put<SalesRoute>(`/sales/routes/${id}`, body, { silent: true }) : this.api.post<SalesRoute>('/sales/routes', body, { silent: true });
+  }
+
+  routeCustomers(id: string): Observable<RouteCustomer[]> {
+    return this.api.get<{ items: RouteCustomer[] }>(`/sales/routes/${id}/customers`, undefined, { silent: true }).pipe(map((r) => r.items ?? []));
+  }
+
+  setRouteCustomers(id: string, customerIds: string[]): Observable<RouteCustomer[]> {
+    return this.api
+      .put<{ items: RouteCustomer[] }>(`/sales/routes/${id}/customers`, { customer_ids: customerIds }, { silent: true })
+      .pipe(map((r) => r.items ?? []));
+  }
+
+  quoteSchemes(body: { customer_id: string; date: string; lines: { item_id: string; qty: string; uom_id?: string; unit_price?: string }[] }): Observable<SchemeQuote> {
+    return this.api.post<SchemeQuote>('/sales/schemes/quote', body, { silent: true });
+  }
+
+  targets(month: string): Observable<SalesTarget[]> {
+    return this.api.get<{ items: SalesTarget[] }>('/sales/targets', { month }, { silent: true }).pipe(map((r) => r.items ?? []));
+  }
+
+  setTarget(salespersonId: string, month: string, amount: string): Observable<SalesTarget[]> {
+    return this.api
+      .put<{ items: SalesTarget[] }>('/sales/targets', { salesperson_id: salespersonId, month, amount }, { silent: true })
+      .pipe(map((r) => r.items ?? []));
   }
 
   outstanding(customerId: string): Observable<Outstanding> {

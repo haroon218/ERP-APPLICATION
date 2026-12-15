@@ -77,6 +77,9 @@ export function deliveryLines(lines: OrderDetailLine[], qty: Record<string, stri
         @if (canCancel()) {
           <button erp-button variant="danger" type="button" (click)="cancelOpen.set(true)">Cancel order</button>
         }
+        @if (canRelease()) {
+          <button erp-button variant="primary" type="button" data-release [loading]="busy()" (click)="release()">Release from hold</button>
+        }
         @if (canInvoice()) {
           <button erp-button type="button" (click)="startInvoice()">Invoice delivered goods</button>
         }
@@ -87,6 +90,12 @@ export function deliveryLines(lines: OrderDetailLine[], qty: Record<string, stri
 
       <div class="doc-stack">
         <erp-problem-note [problem]="actionError()" />
+        @if (o.status === 'on_hold') {
+          <p class="hold-note" data-hold-note>
+            On credit hold: this order would take the customer over the credit limit, or the customer has overdue invoices.
+            It cannot be delivered until someone who may approve orders releases it.
+          </p>
+        }
         <erp-card>
           <erp-status-stepper [steps]="steps" [current]="o.status" />
           <erp-facts [facts]="facts()" />
@@ -171,6 +180,13 @@ export function deliveryLines(lines: OrderDetailLine[], qty: Record<string, stri
     .err {
       color: var(--danger);
     }
+    .hold-note {
+      margin: 0;
+      padding: var(--sp-3) var(--sp-4);
+      border-radius: var(--radius-md, 6px);
+      background: var(--warning-bg, #fff7e6);
+      color: var(--warning-fg, #8a5a00);
+    }
   `,
 })
 export class SalesOrderDetailPage {
@@ -202,7 +218,11 @@ export class SalesOrderDetailPage {
 
   protected readonly open = computed(() => ['confirmed', 'on_hold', 'picking', 'partially_delivered'].includes(this.state.data()?.status ?? ''));
   protected readonly openLines = computed(() => (this.state.data()?.lines ?? []).filter((l) => toDeliver(l) !== '0'));
-  protected readonly canDeliver = computed(() => this.open() && this.openLines().length > 0 && this.auth.can('sales.delivery.post'));
+  protected readonly canDeliver = computed(
+    () => this.open() && this.state.data()?.status !== 'on_hold' && this.openLines().length > 0 && this.auth.can('sales.delivery.post'),
+  );
+  /** Credit hold (X2, ADR-0049): sales.order.approve lets the order go on. */
+  protected readonly canRelease = computed(() => this.state.data()?.status === 'on_hold' && this.auth.can('sales.order.approve'));
   protected readonly canInvoice = computed(
     () => (this.state.data()?.lines ?? []).some((l) => dec(l.qty_delivered).gt(dec(l.qty_invoiced))) && this.auth.can('sales.invoice.post'),
   );
@@ -291,6 +311,23 @@ export class SalesOrderDetailPage {
         this.busy.set(false);
         const p = toProblem(e);
         this.iError.set(p.detail || p.title);
+      },
+    });
+  }
+
+  protected release(): void {
+    const o = this.state.data();
+    if (!o || this.busy()) return;
+    this.busy.set(true);
+    this.api.releaseOrder(o.id).subscribe({
+      next: () => {
+        this.busy.set(false);
+        this.toast.success(`Order ${o.doc_no} released`, 'It can be delivered now.');
+        this.load();
+      },
+      error: (e: unknown) => {
+        this.busy.set(false);
+        this.actionError.set(toProblem(e));
       },
     });
   }

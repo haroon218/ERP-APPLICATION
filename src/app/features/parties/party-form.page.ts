@@ -90,6 +90,11 @@ import { PartiesApi, PartyInput, PartyKind, blankParty, partyToInput, validatePa
               <erp-form-field label="Over the limit" hint="Warn the seller, or stop the sale until a manager allows it.">
                 <erp-select [options]="policies" [value]="v().credit_policy" (valueChange)="set('credit_policy', $event ?? 'warn')" ariaLabel="Credit policy" />
               </erp-form-field>
+              @if (groups().length) {
+                <erp-form-field label="Customer group" hint="Trade schemes for the group apply to this customer.">
+                  <erp-select [options]="groups()" [value]="v().customer_group_id ?? ''" (valueChange)="set('customer_group_id', $event ?? '')" ariaLabel="Customer group" />
+                </erp-form-field>
+              }
               @if (staff().length) {
                 <erp-form-field label="Salesperson" hint="Earns the commission on this customer's sales.">
                   <erp-select [options]="staff()" [value]="v().salesperson_id" (valueChange)="set('salesperson_id', $event ?? '')" ariaLabel="Salesperson" />
@@ -150,12 +155,18 @@ export class PartyFormPage {
   protected readonly policies = [
     { value: 'warn' as const, label: 'Warn and allow' },
     { value: 'block' as const, label: 'Block the sale' },
+    { value: 'hold' as const, label: 'Hold orders for release' },
   ];
 
   /** Employees and users who can be the salesperson (empty without access to either list). */
   protected readonly staff = signal<{ value: string; label: string }[]>([]);
+  protected readonly groups = signal<{ value: string; label: string }[]>([]);
 
   constructor() {
+    this.api.customerGroups().subscribe({
+      next: (g) => this.groups.set(g.length ? [{ value: '', label: 'No group' }, ...g.map((x) => ({ value: x.id, label: x.name }))] : []),
+      error: () => this.groups.set([]),
+    });
     inject(SalesDocsApi)
       .salespeople()
       .subscribe((s) => this.staff.set(s.length ? [{ value: '', label: 'No salesperson' }, ...s] : []));

@@ -58,7 +58,7 @@ import { addDays } from '../../shared/util/dates';
 import { today } from '../../shared/util/load';
 import { LineInput, computeSaleTotals, creditCheck } from '../../shared/util/totals';
 import { opt } from '../../shared/util/body';
-import { CREDIT_BLOCK_CODES, Outstanding, SaleRequest, SalesApi } from './sales.api';
+import { CREDIT_BLOCK_CODES, Outstanding, SaleRequest, SalesApi, SalesRoute, SchemeLine, SchemeQuote } from './sales.api';
 
 interface PaymentRow {
   _id: number;
@@ -69,14 +69,36 @@ interface PaymentRow {
 let paySeq = 0;
 
 /** Lines of the grid as inputs of the totals calculation. Unfinished lines are skipped. */
-export function saleLineInputs(lines: ItemLine[]): LineInput[] {
+export function saleLineInputs(lines: ItemLine[], discounts: Record<number, string> = {}): LineInput[] {
   return lines
-    .filter((l) => l.item && l.price !== '' && (l.by_amount ? l.amount !== '' : l.qty !== ''))
-    .map((l) =>
+    .map((l, i) => ({ l, d: discounts[i] }))
+    .filter(({ l }) => l.item && l.price !== '' && (l.by_amount ? l.amount !== '' : l.qty !== ''))
+    .map(({ l, d }) =>
       l.by_amount
         ? { qty: 0, unitPrice: l.price, amount: l.amount, qtyPrecision: linePrecision(l) }
-        : { qty: l.qty, unitPrice: l.price, qtyPrecision: linePrecision(l) },
+        : { qty: l.qty, unitPrice: l.price, qtyPrecision: linePrecision(l), ...(d ? { discount: d } : {}) },
     );
+}
+
+/** The lines a scheme quote asks about (sold by quantity) and the grid row of each. */
+export function schemeQuoteLines(lines: ItemLine[]): { rows: number[]; lines: { item_id: string; qty: string; uom_id?: string; unit_price: string }[] } {
+  const rows: number[] = [];
+  const out: { item_id: string; qty: string; uom_id?: string; unit_price: string }[] = [];
+  lines.forEach((l, i) => {
+    if (!l.item || l.by_amount || l.price === '' || !dec(l.qty).gt(0)) return;
+    rows.push(i);
+    out.push({ item_id: l.item.id, qty: String(l.qty), uom_id: lineUnit(l).id, unit_price: toMoneyString(l.price) });
+  });
+  return { rows, lines: out };
+}
+
+/** A scheme quote by grid row: the discount, or the free goods, of each row. */
+export function schemesByRow(rows: number[], q: SchemeQuote | null): Record<number, SchemeLine> {
+  const out: Record<number, SchemeLine> = {};
+  (q?.lines ?? []).forEach((s, k) => {
+    if (k < rows.length && (dec(s.discount).gt(0) || dec(s.free_qty).gt(0))) out[rows[k]] = s;
+  });
+  return out;
 }
 
 export { addDays } from '../../shared/util/dates';
@@ -94,6 +116,10 @@ export interface QuickSaleForm {
   /** Total actually received (cash above the total is change and is not recorded). */
   paid: string;
   override: boolean;
+  /** A van sale on this route (X2). */
+  routeId?: string;
+  /** Give the customer's trade schemes (X2). */
+  applySchemes?: boolean;
 }
 
 /** The POST /sales/quick-sales body (SaleInput), empty optionals left out. */
@@ -130,6 +156,8 @@ export function quickSaleBody(f: QuickSaleForm): SaleRequest {
       }),
     payments,
     override_credit: f.override || undefined,
+    route_id: opt(f.routeId ?? ''),
+    apply_schemes: (f.applySchemes && !!f.customerId) || undefined,
   };
 }
 
@@ -200,6 +228,11 @@ export function quickSaleBody(f: QuickSaleForm): SaleRequest {
               <erp-form-field [label]="'sales.quick.sellFrom' | transloco" [required]="true" [error]="errors()['warehouse_id']">
                 <erp-select [options]="warehouseOptions()" [(value)]="warehouseId" [ariaLabel]="'sales.quick.warehouse' | transloco" />
               </erp-form-field>
+              @if (routes().length) {
+                <erp-form-field [label]="'sales.quick.route' | transloco" [hint]="'sales.quick.routeHint' | transloco">
+                  <erp-select data-route [options]="routeOptions()" [value]="routeId() ?? ''" (valueChange)="routeId.set($event || null)" [ariaLabel]="'sales.quick.route' | transloco" />
+                </erp-form-field>
+              }
             </div>
             @if (customer(); as c) {
               <div class="credit" aria-live="polite">
@@ -225,6 +258,20 @@ export function quickSaleBody(f: QuickSaleForm): SaleRequest {
           <erp-card [title]="'sales.quick.items' | transloco" [flush]="true">
             <erp-line-grid [columns]="columns()" [rows]="rows()" (rowsChange)="setRows($event)" [newRow]="newRow" (lookupPicked)="onItemPicked($event)" />
             <p class="tip muted">{{ 'sales.quick.tip' | transloco }}</p>
+            @if (customer()) {
+              <div class="schemes" data-schemes>
+                <label><input type="checkbox" [checked]="applySchemes()" (change)="applySchemes.set($any($event.target).checked)" /> {{ 'sales.quick.applySchemes' | transloco }}</label>
+                @for (n of schemeNotes(); track n.row) {
+                  <erp-badge tone="success">
+                    @if (hasFree(n.scheme.free_qty)) {
+                      {{ 'sales.quick.schemeFree' | transloco: { item: n.item, scheme: n.scheme.name, qty: n.scheme.free_qty } }}
+                    } @else {
+                      {{ 'sales.quick.schemeOff' | transloco: { item: n.item, scheme: n.scheme.name, amount: (n.scheme.discount | money) } }}
+                    }
+                  </erp-badge>
+                }
+              </div>
+            }
             @if (errors()['lines']; as msg) {
               <p class="line-error" role="alert">{{ msg }}</p>
             }
@@ -351,6 +398,14 @@ export function quickSaleBody(f: QuickSaleForm): SaleRequest {
     .warn {
       color: var(--warning);
     }
+    .schemes {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--sp-2);
+      align-items: center;
+      padding: 0 var(--sp-3) var(--sp-3);
+      font-size: 13px;
+    }
   `,
 })
 export class QuickSalePage {
@@ -365,6 +420,7 @@ export class QuickSalePage {
   protected readonly newRow = blankItemLine;
   protected readonly currency = this.ctx.currency;
   protected readonly canOverride = inject(AuthStore).can('sales.credit.override_limit');
+  private readonly canRoutes = inject(AuthStore).can('sales.route.view');
 
   private readonly warehouses = signal<Warehouse[]>([]);
   protected readonly methods = computed(() => {
@@ -382,6 +438,26 @@ export class QuickSalePage {
   protected readonly rows = signal<ItemLine[]>([blankItemLine()]);
   protected readonly payments = signal<PaymentRow[]>([{ _id: ++paySeq, method: 'cash', amount: '' }]);
   protected readonly dueDate = signal('');
+  /** Routes and van sales, trade schemes (X2, ADR-0049). */
+  protected readonly routes = signal<SalesRoute[]>([]);
+  protected readonly routeId = signal<string | null>(null);
+  protected readonly routeOptions = computed(() => [
+    { value: '', label: this.t()('sales.quick.noRoute') },
+    ...this.routes()
+      .filter((r) => r.is_active)
+      .map((r) => ({ value: r.id, label: r.code + ' · ' + r.name })),
+  ]);
+  protected readonly applySchemes = signal(true);
+  private readonly schemeQuote = signal<{ rows: number[]; quote: SchemeQuote } | null>(null);
+  protected readonly schemes = computed(() => {
+    const q = this.schemeQuote();
+    return q && this.applySchemes() && this.customer() ? schemesByRow(q.rows, q.quote) : {};
+  });
+  protected readonly schemeNotes = computed(() =>
+    Object.entries(this.schemes()).map(([i, s]) => ({ row: Number(i), item: this.rows()[Number(i)]?.item?.name ?? '', scheme: s })),
+  );
+  private schemeTimer: ReturnType<typeof setTimeout> | undefined;
+  protected readonly hasFree = (q: string) => dec(q).gt(0);
 
   protected readonly saving = signal(false);
   protected readonly saveError = signal<ProblemDetails | null>(null);
@@ -396,7 +472,7 @@ export class QuickSalePage {
 
   protected readonly totals = computed(() =>
     computeSaleTotals(
-      saleLineInputs(this.rows()),
+      saleLineInputs(this.rows(), Object.fromEntries(Object.entries(this.schemes()).map(([i, s]) => [i, s.discount]))),
       this.payments().map((p) => p.amount),
     ),
   );
@@ -480,11 +556,39 @@ export class QuickSalePage {
       });
       onCleanup(() => sub.unsubscribe());
     });
+    // Trade schemes follow the customer and the lines: ask the server a moment after they change.
+    effect((onCleanup) => {
+      const c = this.customer();
+      const on = this.applySchemes();
+      const q = schemeQuoteLines(this.rows());
+      const date = this.docDate();
+      clearTimeout(this.schemeTimer);
+      if (!c || !on || !q.lines.length) {
+        untracked(() => this.schemeQuote.set(null));
+        return;
+      }
+      this.schemeTimer = setTimeout(() => {
+        const sub = this.api.quoteSchemes({ customer_id: c.id, date, lines: q.lines }).subscribe({
+          next: (quote) => this.schemeQuote.set({ rows: q.rows, quote }),
+          error: () => this.schemeQuote.set(null),
+        });
+        onCleanup(() => sub.unsubscribe());
+      }, 300);
+    });
+    // A route's van is where its sales come from.
+    effect(() => {
+      const id = this.routeId();
+      const r = untracked(() => this.routes()).find((x) => x.id === id);
+      if (r?.warehouse_id) untracked(() => this.warehouseId.set(r.warehouse_id));
+    });
     this.loadMasters();
   }
 
   protected loadMasters(): void {
     this.mastersError.set(null);
+    if (this.canRoutes) {
+      this.api.routes().subscribe({ next: (r) => this.routes.set(r), error: () => undefined });
+    }
     this.lookups.warehouses().subscribe({
       next: (w) => {
         this.warehouses.set(w);
@@ -572,6 +676,8 @@ export class QuickSalePage {
       payments: this.payments(),
       paid: t.paid,
       override: confirmCredit,
+      routeId: this.routeId() ?? '',
+      applySchemes: this.applySchemes(),
     });
     this.confirmOpen.set(false);
     this.saving.set(true);

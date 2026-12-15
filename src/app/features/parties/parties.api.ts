@@ -37,12 +37,28 @@ export interface Party {
   email: string | null;
   tax_id: string | null;
   version: number;
-  customer?: { credit_limit: string; credit_days: number; credit_policy: string; payment_term_id?: string | null; salesperson_id?: string | null } | null;
+  customer?: {
+    credit_limit: string;
+    credit_days: number;
+    credit_policy: string;
+    payment_term_id?: string | null;
+    salesperson_id?: string | null;
+    customer_group_id?: string | null;
+    price_list_id?: string | null;
+  } | null;
   vendor?: { credit_days: number; lead_time_days: number; payment_term_id?: string | null } | null;
   addresses?: PartyAddress[] | null;
 }
 
 export type PartyRow = Party;
+
+/** core.customer_groups row: schemes (trade promotions) and a price list can be limited to a group. */
+export interface CustomerGroup {
+  id: string;
+  code: string;
+  name: string;
+  price_list_id: string | null;
+}
 
 /** The party form. */
 export interface PartyInput {
@@ -58,11 +74,15 @@ export interface PartyInput {
   credit_limit: string;
   credit_days: number;
   /** Sell past the limit with a warning, or block the sale. */
-  credit_policy: 'warn' | 'block';
+  credit_policy: 'warn' | 'block' | 'hold';
   /** HR employee whose commission this customer's sales earn; '' = none. */
   salesperson_id: string;
   /** Kept as it was: the form does not edit it. */
   payment_term_id: string;
+  /** Trade schemes and group prices follow the group (X2); '' = none. */
+  customer_group_id?: string;
+  /** Kept as it was: the form does not edit it (the server would clear it otherwise). */
+  price_list_id?: string;
 }
 
 /** Wire party → form values. */
@@ -79,9 +99,11 @@ export function partyToInput(p: Party): PartyInput {
     is_vendor: p.is_vendor,
     credit_limit: p.customer?.credit_limit ?? '0',
     credit_days: p.customer?.credit_days ?? p.vendor?.credit_days ?? 0,
-    credit_policy: p.customer?.credit_policy === 'block' ? 'block' : 'warn',
+    credit_policy: p.customer?.credit_policy === 'block' || p.customer?.credit_policy === 'hold' ? p.customer.credit_policy : 'warn',
     salesperson_id: p.customer?.salesperson_id ?? '',
     payment_term_id: p.customer?.payment_term_id ?? '',
+    customer_group_id: p.customer?.customer_group_id ?? '',
+    price_list_id: p.customer?.price_list_id ?? '',
   };
 }
 
@@ -94,6 +116,8 @@ function profiles(v: PartyInput): Pick<Party, 'customer' | 'vendor'> {
           credit_policy: v.credit_policy,
           salesperson_id: v.salesperson_id || null,
           payment_term_id: v.payment_term_id || null,
+          customer_group_id: v.customer_group_id || null,
+          price_list_id: v.price_list_id || null,
         }
       : undefined,
     vendor: v.is_vendor ? { credit_days: v.credit_days, lead_time_days: 0 } : undefined,
@@ -145,6 +169,21 @@ export class PartiesApi {
 
   get(id: string): Observable<Party> {
     return this.api.get<Party>(`/core/parties/${id}`, undefined, { silent: true });
+  }
+
+  /** Customer groups (GET /core/customer-groups). */
+  customerGroups(): Observable<CustomerGroup[]> {
+    return this.api.get<{ items: CustomerGroup[] }>('/core/customer-groups', undefined, { silent: true }).pipe(map((r) => r.items ?? []));
+  }
+
+  /** Creates a group, or renames the one with the same code. */
+  saveCustomerGroup(g: { code: string; name: string; price_list_id?: string | null }): Observable<CustomerGroup> {
+    return this.api.put<CustomerGroup>('/core/customer-groups', g, { silent: true });
+  }
+
+  /** Refused while customers are in the group. */
+  deleteCustomerGroup(id: string): Observable<unknown> {
+    return this.api.delete(`/core/customer-groups/${id}`, { silent: true });
   }
 
   create(input: PartyInput): Observable<Party> {

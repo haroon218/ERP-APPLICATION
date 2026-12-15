@@ -70,6 +70,12 @@
     "warning": {
       "credit_limit_exceeded": "The customer is now over the credit limit.",
       "credit_overdue": "The customer has overdue bills."
-    }
+    },
+    "route": "Route",
+    "routeHint": "A van sale: sold from the route van, credited to its salesperson.",
+    "noRoute": "No route",
+    "applySchemes": "Give trade schemes",
+    "schemeFree": "{{item}}: {{scheme}} gives {{qty}} free",
+    "schemeOff": "{{item}}: {{scheme}} {{amount}} off"
   }
 }

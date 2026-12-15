@@ -362,6 +362,11 @@ export class SalesDocsApi {
     return this.api.post<DocResult>('/sales/orders', clean(body), { silent: true, idempotencyKey });
   }
 
+  /** Lets an order on credit hold go on to delivery (X2). */
+  releaseOrder(id: string): Observable<unknown> {
+    return this.api.post(`/sales/orders/${id}/release`, {}, { silent: true });
+  }
+
   cancelOrder(id: string, reason: string): Observable<unknown> {
     return this.api.post(`/sales/orders/${id}/cancel`, { reason }, { silent: true });
   }

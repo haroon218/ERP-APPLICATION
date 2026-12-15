@@ -19,6 +19,7 @@ const menuChoices = () => import('./menu-choices.page').then((m) => m.MenuChoice
 const deals = () => import('./deals.page').then((m) => m.DealsPage);
 const delivery = () => import('./delivery.page').then((m) => m.DeliveryPage);
 const modules = () => import('./modules.page').then((m) => m.ModulesPage);
+const customerGroups = () => import('./customer-groups.page').then((m) => m.CustomerGroupsPage);
 const promotions = () => import('./promotions.page').then((m) => m.PromotionsPage);
 const loyalty = () => import('./loyalty.page').then((m) => m.LoyaltyPage);
 const coupons = () => import('./coupons.page').then((m) => m.CouponsPage);
@@ -55,6 +56,7 @@ export const SETTINGS_ROUTES: Routes = [
       { path: 'menu-choices', title: 'Menu Choices', canActivate: [permissionGuard('pos.menu.manage')], loadComponent: menuChoices },
       { path: 'deals', title: 'Deals', canActivate: [permissionGuard('pos.menu.manage')], loadComponent: deals },
       { path: 'modules', title: 'Modules', canActivate: [permissionGuard('core.settings.manage')], loadComponent: modules },
+      { path: 'customer-groups', title: 'Customer Groups', canActivate: [permissionGuard('core.customer.view')], loadComponent: customerGroups },
       { path: 'promotions', title: 'Promotions', canActivate: [permissionGuard('inventory.promotion.view')], loadComponent: promotions },
       { path: 'loyalty', title: 'Loyalty and gift cards', canActivate: [permissionGuard('pos.stored_value.manage')], loadComponent: loyalty },
       { path: 'coupons', title: 'Coupons', canActivate: [permissionGuard('pos.coupon.manage')], loadComponent: coupons },

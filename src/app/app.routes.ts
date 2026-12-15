@@ -169,6 +169,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/sales/commissions.page').then((m) => m.CommissionsPage),
       },
       {
+        path: 'sales/routes',
+        title: 'Routes and Targets',
+        canActivate: [permissionGuard('sales.route.view')],
+        loadComponent: () => import('./features/sales/routes.page').then((m) => m.SalesRoutesPage),
+      },
+      {
         path: 'credit/due',
         title: 'Due list',
         canActivate: [permissionGuard('reports.credit.view')],
