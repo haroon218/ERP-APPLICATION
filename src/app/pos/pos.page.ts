@@ -117,6 +117,7 @@ import {
   Denomination,
   GiftCard,
   LookupResult,
+  PosAccessory,
   OrderType,
   POS_PERMS,
   PosApi,
@@ -674,6 +675,21 @@ export class PosPage {
     }
   }
 
+  /** Accessories of the last item that had some (X7), less those already on the bill; none on an empty bill. */
+  private readonly suggest = signal<{ item: string; items: PosAccessory[] } | null>(null);
+  protected readonly suggestions = computed(() => {
+    const s = this.suggest();
+    const lines = this.lines();
+    if (!s || lines.length === 0) return [];
+    return s.items.filter((a) => !lines.some((l) => l.item_id === a.id));
+  });
+  protected readonly suggestFor = computed(() => this.suggest()?.item ?? '');
+
+  /** Adds a suggested accessory as if its code were scanned. */
+  protected addAccessory(a: PosAccessory): void {
+    void this.scan(a.code);
+  }
+
   private add(item: Parameters<typeof addToCart>[1], qty = '1'): void {
     if (this.last()) this.last.set(null);
     const deal = this.menu()?.deals?.[item.item_id];
@@ -694,6 +710,7 @@ export class PosPage {
     }
     const { lines, key } = addToCart(this.lines(), item, qty);
     this.lines.set(lines);
+    if (item.accessories?.length) this.suggest.set({ item: item.name, items: item.accessories });
     this.selectedKey.set(key);
     this.message.set(null);
     this.confirmClear.set(false);

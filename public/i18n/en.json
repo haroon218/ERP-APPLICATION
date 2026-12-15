@@ -146,7 +146,8 @@
       "shelfLabels": "Shelf Labels",
       "routesAndTargets": "Routes and Targets",
       "customerGroups": "Customer Groups",
-      "markdowns": "Markdowns"
+      "markdowns": "Markdowns",
+      "warrantyClaims": "Warranty Claims"
     }
   },
   "supervisor": {

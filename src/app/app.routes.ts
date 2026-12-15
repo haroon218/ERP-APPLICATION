@@ -74,6 +74,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/items/serials.page').then((m) => m.SerialsPage),
       },
       {
+        path: 'inventory/warranty-claims',
+        title: 'Warranty claims',
+        canActivate: [permissionGuard('inventory.warranty.view')],
+        loadComponent: () => import('./features/items/warranty-claims.page').then((m) => m.WarrantyClaimsPage),
+      },
+      {
         path: 'inventory/write-off',
         title: 'Write off',
         canActivate: [permissionGuard('inventory.adjustment.write_off')],

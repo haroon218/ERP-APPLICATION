@@ -167,6 +167,14 @@ export interface ItemPatch {
 }
 
 /** GET /inventory/items/{id}/variant-grid (X6): sizes × colours with stock. */
+/** An item suggested with another at the till (inventory.Accessory). */
+export interface Accessory {
+  id: string;
+  code: string;
+  name: string;
+  sale_price: string;
+}
+
 export interface VariantGrid {
   row_axis: string;
   col_axis: string;
@@ -419,6 +427,17 @@ export class ItemsApi {
   }
 
   /** Makes the missing combinations; answers with all the variants. */
+  /** Items the till suggests with this one (X7). */
+  accessories(id: string): Observable<Accessory[]> {
+    return this.api.get<{ items: Accessory[] | null }>(`/inventory/items/${id}/accessories`, undefined, { silent: true }).pipe(map((r) => r.items ?? []));
+  }
+
+  setAccessories(id: string, accessoryIds: string[]): Observable<Accessory[]> {
+    return this.api
+      .put<{ items: Accessory[] | null }>(`/inventory/items/${id}/accessories`, { accessory_ids: accessoryIds }, { silent: true })
+      .pipe(map((r) => r.items ?? []));
+  }
+
   variantGrid(id: string): Observable<VariantGrid> {
     return this.api.get<VariantGrid>(`/inventory/items/${id}/variant-grid`, undefined, { silent: true });
   }

@@ -231,3 +231,13 @@
   margin: 0;
   padding-inline-start: 1.2em;
 }
+
+/* X7: accessories suggested with the last item */
+.suggest {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2) 0;
+  font-size: 13px;
+}

@@ -45,6 +45,7 @@ import { DualUnitComponent } from './dual-unit-card';
 import { ItemUnitsComponent } from './units-card';
 import { RecipeCardComponent } from './recipe-card';
 import { VariantsCardComponent } from './variants-card';
+import { AccessoriesCardComponent } from './accessories-card';
 import { recipeKind } from './recipe.api';
 
 /** Validates values against the schema. Returns messages keyed by field. */
@@ -86,6 +87,7 @@ export function validateItem(
     SkeletonComponent,
     RecipeCardComponent,
     VariantsCardComponent,
+    AccessoriesCardComponent,
     CostingCardComponent,
     PharmaCardComponent,
     ItemUnitsComponent,
@@ -226,6 +228,10 @@ export function validateItem(
 
         @if (variantItem(); as it) {
           <erp-item-variants [item]="it" (changed)="costingChanged($event)" />
+        }
+
+        @if (id()) {
+          <erp-item-accessories [itemId]="id()" />
         }
 
         @if (pharmacy() && id()) {

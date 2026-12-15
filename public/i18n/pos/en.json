@@ -469,5 +469,6 @@
     "mrp": "MRP {{mrp}}",
     "substitutes": "Same medicine, other brands",
     "onHand": "{{qty}} on hand"
-  }
+  },
+  "goesWith": "Goes with {{ item }}:"
 }

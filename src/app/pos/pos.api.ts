@@ -61,6 +61,16 @@ export interface LookupResult {
   schedule?: DrugSchedule;
   generic_name?: string;
   mrp?: string;
+  /** Items the till suggests with this one (X7): a phone's case and charger. */
+  accessories?: PosAccessory[];
+}
+
+/** An item suggested with another at the till. */
+export interface PosAccessory {
+  id: string;
+  code: string;
+  name: string;
+  sale_price: string;
 }
 
 export type DrugSchedule = 'otc' | 'prescription' | 'controlled';

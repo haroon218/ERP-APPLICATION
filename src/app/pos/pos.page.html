@@ -67,6 +67,14 @@
         @if (!modal()) {
           <erp-problem-note [problem]="problem()" />
         }
+        @if (suggestions().length) {
+          <div class="suggest" data-suggest role="group" [attr.aria-label]="'pos.goesWith' | transloco: { item: suggestFor() }">
+            <span>{{ 'pos.goesWith' | transloco: { item: suggestFor() } }}</span>
+            @for (a of suggestions(); track a.id) {
+              <button type="button" class="pos-btn" (click)="addAccessory(a)">+ {{ a.name }} <span class="num">{{ money(a.sale_price) }}</span></button>
+            }
+          </div>
+        }
 
         <div class="lines" role="region" [attr.aria-label]="'pos.cartLabel' | transloco">
           @if (lines().length === 0) {
