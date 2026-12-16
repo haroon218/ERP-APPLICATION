@@ -181,6 +181,18 @@ export const routes: Routes = [
         loadComponent: () => import('./features/sales/commissions.page').then((m) => m.CommissionsPage),
       },
       {
+        path: 'sales/preorders',
+        title: 'Pre-orders',
+        canActivate: [permissionGuard('sales.preorder.view')],
+        loadComponent: () => import('./features/bakery/preorders.page').then((m) => m.PreordersPage),
+      },
+      {
+        path: 'inventory/day-end',
+        title: 'Day-end waste',
+        canActivate: [permissionGuard('inventory.adjustment.view')],
+        loadComponent: () => import('./features/bakery/day-end-waste.page').then((m) => m.DayEndWastePage),
+      },
+      {
         path: 'sales/routes',
         title: 'Routes and Targets',
         canActivate: [permissionGuard('sales.route.view')],

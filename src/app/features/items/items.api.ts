@@ -37,6 +37,8 @@ export interface ItemDetail {
   /** Apparel (X6): a variant takes its style's. */
   season?: string | null;
   collection?: string | null;
+  /** Bakery (X4): days a batch sells, the day it is made included; null = none. */
+  shelf_life_days?: number | null;
   status: string;
   version: number;
   /** Not in the item record today; shown when a stock-aware list sends it. */
@@ -164,6 +166,8 @@ export interface ItemPatch {
   /** '' clears; a style's change goes to its variants (X6). */
   season?: string;
   collection?: string;
+  /** Bakery (X4): days a batch sells; 0 clears. */
+  shelf_life_days?: number;
 }
 
 /** GET /inventory/items/{id}/variant-grid (X6): sizes × colours with stock. */
@@ -578,8 +582,18 @@ function basicFields(units: Options, categories: Options): Record<string, FormFi
       precision: 3,
       hint: 'The reorder report lists the item when stock falls to this. Empty = no alert.',
     },
+    shelf_life_days: {
+      key: 'shelf_life_days',
+      label: 'Shelf life (days)',
+      type: 'decimal',
+      precision: 0,
+      hint: 'Days a batch can be sold, the day it is made included: 1 = sell the same day. Empty = keeps.',
+    },
   };
 }
+
+/** Industries whose made items go stale, so the item screen shows the shelf life (X4). */
+export const SHELF_LIFE_INDUSTRIES = ['bakery', 'restaurant'];
 
 /** Advanced sections the API can switch on per item, in the order the form shows them. */
 export const ITEM_FEATURES: Omit<FeatureOption, 'enabled'>[] = [
@@ -687,12 +701,14 @@ export function toFormSchema(
   units: Options,
   categories: Options,
   features: Record<string, boolean> | null | undefined,
+  extraBasic: string[] = [],
 ): ItemFormSchema {
   const basic = basicFields(units, categories);
   const titles = new Map(ITEM_FEATURES.map((x) => [x.key, x.label]));
   const sections: FormSection[] = wire.sections.map((s) => {
     if (s.key === 'basic') {
-      const keys = s.fields.includes('reorder_level') ? s.fields : [...s.fields, 'reorder_level'];
+      const keys = s.fields.includes('reorder_level') ? [...s.fields] : [...s.fields, 'reorder_level'];
+      for (const k of extraBasic) if (!keys.includes(k)) keys.push(k);
       return {
         id: 'basic',
         title: 'Item',
@@ -723,7 +739,15 @@ export function valuesOf(item: ItemDetail): ItemValues {
     sale_price: item.sale_price,
     category_id: item.category_id ?? null,
     reorder_level: item.reorder_level ? trimZeros(item.reorder_level) : '',
+    // Only an item with a shelf life carries the key, so a save never clears one it did not show.
+    ...(item.shelf_life_days ? { shelf_life_days: String(item.shelf_life_days) } : {}),
   };
+}
+
+/** The shelf life sent on save: whole days, 0 when emptied (clears it). */
+export function shelfLifeDays(v: string | boolean | null | undefined): number {
+  const n = Math.trunc(Number(typeof v === 'string' ? v.trim() || '0' : '0'));
+  return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
 const str = (v: string | boolean | null | undefined): string =>
@@ -753,5 +777,7 @@ export function patchRequest(version: number, v: ItemValues): ItemPatch {
     sale_price: str(v['sale_price']),
     category_id: str(v['category_id']) || null,
     ...(str(v['reorder_level']) ? { reorder_level: str(v['reorder_level']) } : {}),
+    // Sent once the field was filled or emptied; untouched items keep theirs.
+    ...('shelf_life_days' in v ? { shelf_life_days: shelfLifeDays(v['shelf_life_days']) } : {}),
   };
 }

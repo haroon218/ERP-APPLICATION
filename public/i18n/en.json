@@ -147,7 +147,10 @@
       "routesAndTargets": "Routes and Targets",
       "customerGroups": "Customer Groups",
       "markdowns": "Markdowns",
-      "warrantyClaims": "Warranty Claims"
+      "warrantyClaims": "Warranty Claims",
+      "preorders": "Pre-orders",
+      "bakePlan": "Bake Plan",
+      "dayendWaste": "Day-end Waste"
     }
   },
   "supervisor": {

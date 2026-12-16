@@ -37,6 +37,12 @@ export const MAKE_ROUTES: Routes = [
     loadComponent: () => import('./mix.page').then((m) => m.MixPage),
   },
   {
+    path: 'bake',
+    title: 'Bake plan',
+    canActivate: [permissionGuard('mfg.assembly.view')],
+    loadComponent: () => import('../bakery/bake-plan.page').then((m) => m.BakePlanPage),
+  },
+  {
     path: 'work-orders',
     title: 'Work orders',
     canActivate: [permissionGuard('mfg.work_order.view')],

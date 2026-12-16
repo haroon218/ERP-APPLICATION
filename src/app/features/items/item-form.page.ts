@@ -34,6 +34,7 @@ import {
   SECTION_TEXT,
   createRequest,
   patchRequest,
+  SHELF_LIFE_INDUSTRIES,
   simpleItemSchema,
   toFormSchema,
   valuesOf,
@@ -403,7 +404,8 @@ export class ItemFormPage {
       .formSchema(item.id)
       .pipe(
         map((wire) =>
-          toFormSchema(wire, this.options.units, this.options.categories, item.features),
+          toFormSchema(wire, this.options.units, this.options.categories, item.features,
+            SHELF_LIFE_INDUSTRIES.includes(this.context.industry()) || item.shelf_life_days ? ['shelf_life_days'] : []),
         ),
       );
   }

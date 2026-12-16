@@ -147,7 +147,10 @@
       "routesAndTargets": "المسارات والأهداف",
       "customerGroups": "مجموعات العملاء",
       "markdowns": "تخفيضات الأسعار",
-      "warrantyClaims": "مطالبات الضمان"
+      "warrantyClaims": "مطالبات الضمان",
+      "preorders": "الطلبات المسبقة",
+      "bakePlan": "خطة الخبز",
+      "dayendWaste": "هدر نهاية اليوم"
     }
   },
   "supervisor": {

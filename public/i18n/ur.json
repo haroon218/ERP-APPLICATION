@@ -147,7 +147,10 @@
       "routesAndTargets": "روٹ اور ٹارگٹ",
       "customerGroups": "گاہکوں کے گروپ",
       "markdowns": "قیمتوں میں کمی",
-      "warrantyClaims": "وارنٹی کلیمز"
+      "warrantyClaims": "وارنٹی کلیمز",
+      "preorders": "پیشگی آرڈر",
+      "bakePlan": "بیکنگ پلان",
+      "dayendWaste": "دن کے آخر کا ضیاع"
     }
   },
   "supervisor": {
