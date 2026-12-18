@@ -669,11 +669,24 @@ export class PosPage {
         });
         return;
       }
+      if (item.variants?.length) {
+        // A style with sizes and colours: ask which one instead of selling the style itself.
+        this.pick.set({ item: item.name, items: item.variants });
+        this.message.set(null);
+        return;
+      }
+      this.pick.set(null);
       this.add(item, qty);
     } catch (e: unknown) {
       this.problem.set(toProblem(e));
     }
   }
+
+  /** Sizes and colours of the style just scanned (phase P); choosing one scans its own code. */
+  protected readonly pick = signal<{ item: string; items: PosAccessory[] } | null>(null);
+  /** Job or reference number of a bill with a service on it (phase P); saved as the receipt's note. */
+  protected readonly jobRef = signal('');
+  protected readonly hasService = computed(() => this.lines().some((l) => l.service_item));
 
   /** Accessories of the last item that had some (X7), less those already on the bill; none on an empty bill. */
   private readonly suggest = signal<{ item: string; items: PosAccessory[] } | null>(null);
@@ -1008,6 +1021,8 @@ export class PosPage {
 
   private resetCart(): void {
     this.rx.set(null);
+    this.jobRef.set('');
+    this.pick.set(null);
     this.table.set(null);
     this.billDisc.set(null);
     this.splitParts.set(0);
@@ -1575,6 +1590,7 @@ export class PosPage {
             order: this.orderInfo(),
             couponCode: this.billDisc()?.coupon,
             prescription: rxNeed(this.lines()) === 'none' ? null : this.rx(),
+            notes: this.hasService() ? this.jobRef() : '',
           });
           this.last.set({ receipt: out.receipt, queued: out.queued });
           const warnings = out.result?.warnings ?? [];

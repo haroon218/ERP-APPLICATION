@@ -67,6 +67,20 @@
         @if (!modal()) {
           <erp-problem-note [problem]="problem()" />
         }
+        @if (pick(); as p) {
+          <div class="suggest" data-variants role="group" [attr.aria-label]="'pos.chooseVariant' | transloco: { item: p.item }">
+            <span>{{ 'pos.chooseVariant' | transloco: { item: p.item } }}</span>
+            @for (v of p.items; track v.id) {
+              <button type="button" class="pos-btn" (click)="addAccessory(v)">{{ v.name }} <span class="num">{{ money(v.sale_price) }}</span></button>
+            }
+          </div>
+        }
+        @if (hasService()) {
+          <label class="suggest" data-job-ref>
+            <span>{{ 'pos.jobRef' | transloco }}</span>
+            <input class="pos-input" [value]="jobRef()" (input)="jobRef.set($any($event.target).value)" maxlength="60" [attr.aria-label]="'pos.jobRef' | transloco" />
+          </label>
+        }
         @if (suggestions().length) {
           <div class="suggest" data-suggest role="group" [attr.aria-label]="'pos.goesWith' | transloco: { item: suggestFor() }">
             <span>{{ 'pos.goesWith' | transloco: { item: suggestFor() } }}</span>

@@ -470,5 +470,7 @@
     "substitutes": "Same medicine, other brands",
     "onHand": "{{qty}} on hand"
   },
+  "chooseVariant": "Which {{ item }}?",
+  "jobRef": "Job or reference no.",
   "goesWith": "Goes with {{ item }}:"
 }

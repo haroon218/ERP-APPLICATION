@@ -63,6 +63,8 @@ export interface LookupResult {
   mrp?: string;
   /** Items the till suggests with this one (X7): a phone's case and charger. */
   accessories?: PosAccessory[];
+  /** Sizes and colours made from this item (phase P): the till asks which one. */
+  variants?: PosAccessory[];
 }
 
 /** An item suggested with another at the till. */

@@ -470,5 +470,7 @@
     "substitutes": "نفس الدواء، علامات أخرى",
     "onHand": "المتوفر {{qty}}"
   },
+  "chooseVariant": "أي {{ item }}؟",
+  "jobRef": "رقم المهمة أو المرجع",
   "goesWith": "يناسب {{ item }}:"
 }

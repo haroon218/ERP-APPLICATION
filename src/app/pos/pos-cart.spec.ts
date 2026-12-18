@@ -58,6 +58,9 @@ describe('POS cart: batch items (pharmacy)', () => {
     expect(lineLot(l)?.lot_no).toBe('B-SOON');
     expect(daysToExpiry(l, '2026-12-21')).toBe(30);
     expect(saleBody({ shiftId: 's', lines: [l], tenders: [], customer: null, clientUuid: 'c' }).lines[0].lot_id).toBeUndefined();
+    // phase P: a job or reference number goes on the receipt as its note; blank sends none
+    expect(saleBody({ shiftId: 's', lines: [l], tenders: [], customer: null, clientUuid: 'c', notes: ' JOB-42 ' }).notes).toBe('JOB-42');
+    expect('notes' in saleBody({ shiftId: 's', lines: [l], tenders: [], customer: null, clientUuid: 'c', notes: ' ' })).toBeFalse();
     const chosen = { ...l, lot_id: 'late' };
     expect(lineLot(chosen)?.lot_no).toBe('B-LATE');
     expect(saleBody({ shiftId: 's', lines: [chosen], tenders: [], customer: null, clientUuid: 'c' }).lines[0].lot_id).toBe('late');

@@ -242,6 +242,8 @@ export class PosRegister {
     couponCode?: string;
     /** Pharmacy: doctor and patient (X5). */
     prescription?: Prescription | null;
+    /** Job or reference number (services). */
+    notes?: string;
   }): Promise<SellOutcome> {
     const t = this.need();
     const shift = this.shift();
@@ -281,6 +283,7 @@ export class PosRegister {
       order: o.order,
       couponCode: o.couponCode,
       prescription: o.prescription,
+      notes: o.notes,
     };
     if (this.sync.online()) {
       try {

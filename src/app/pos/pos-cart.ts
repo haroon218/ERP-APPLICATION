@@ -64,6 +64,8 @@ export interface CartLine {
   /** Serial items (electronics): the item needs an IMEI per unit; `serials` are the ones scanned. */
   serial_item?: boolean;
   serials?: string[];
+  /** A service item (no stock): the bill may carry a job or reference number (phase P). */
+  service_item?: boolean;
   /** Pharmacy (X5): a prescription or controlled medicine (the sale needs the doctor and patient). */
   schedule?: 'prescription' | 'controlled';
   /** Menu choices (R1, ADR-0038): option ids, their names for the screen and kitchen, the price they add per unit, and the cook's note. */
@@ -154,6 +156,7 @@ export function lineFromLookup(r: LookupResult, qty: string = '1'): CartLine {
     kg_price: r.track_mode === 'dual' && dec(r.kg_price || '0').gt(0) ? r.kg_price : undefined,
     lots: r.lots?.length ? r.lots : undefined,
     serial_item: r.tracking === 'serial' || undefined,
+    service_item: r.item_type === 'service' || undefined,
     serials: r.serial ? [r.serial] : undefined,
     schedule: r.schedule === 'prescription' || r.schedule === 'controlled' ? r.schedule : undefined,
   };
@@ -369,6 +372,8 @@ export function saleBody(o: {
   order?: OrderInfo;
   couponCode?: string;
   prescription?: Prescription | null;
+  /** Job or reference number of a bill with services (phase P). */
+  notes?: string;
 }): SaleInput {
   const lines: SaleLineInput[] = o.lines.map((l) =>
     l.weight
@@ -418,6 +423,7 @@ export function saleBody(o: {
     ...orderFields(o.order),
     ...(o.couponCode ? { coupon_code: o.couponCode } : {}),
     ...(o.prescription ? { prescription: o.prescription } : {}),
+    ...(o.notes?.trim() ? { notes: o.notes.trim() } : {}),
   };
 }
 

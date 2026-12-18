@@ -186,6 +186,7 @@ export class InvoiceDetailPage {
       ['Paid at sale', formatMoney(v.paid_amount)],
       ['Still owed', formatMoney(v.open_amount ?? '0')],
     ];
+    if (v.notes) facts.push(['Note or job no.', v.notes]);
     const lines = v.lines ?? [];
     const returned = sum(lines.map((l) => l.returned_amount));
     if (returned.gt(0)) facts.push(['Returned', formatMoney(toFixed(returned, 2))]);

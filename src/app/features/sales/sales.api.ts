@@ -193,6 +193,8 @@ export interface InvoiceLine {
 
 /** sales.Invoice: GET /sales/invoices/{id}. */
 export interface Invoice {
+  /** The note typed with the sale; at the till, the job or reference number. */
+  notes?: string;
   id: string;
   doc_no: string;
   doc_date: string;
