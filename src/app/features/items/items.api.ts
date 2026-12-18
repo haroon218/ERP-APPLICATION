@@ -9,6 +9,8 @@ import { trimZeros } from '../../shared/util/doc-lines';
  * Money and quantity are strings.
  */
 export interface ItemDetail {
+  /** The company's own fields (Settings → Extra Fields). */
+  custom?: Record<string, unknown> | null;
   id: string;
   code: string;
   name: string;

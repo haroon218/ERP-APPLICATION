@@ -84,8 +84,32 @@ export interface Bin {
   code: string;
   path: string;
   bin_type: string;
+  capacity_qty?: string | null;
   pick_sequence: number;
   frozen: boolean;
+}
+
+/** GET /wms/putaway-rules?warehouse_id= : where received goods go, lowest priority first. */
+export interface PutawayRule {
+  id: string;
+  priority: number;
+  strategy: string;
+  item_name: string;
+  category_name: string;
+  bin_code: string;
+}
+
+/** GET /wms/replenishment-rules?warehouse_id= : least and most of an item on its picking shelf. */
+export interface ReplenishRule {
+  item_id: string;
+  item_code: string;
+  item_name: string;
+  pick_bin_id: string;
+  bin_code: string;
+  min_qty: string;
+  max_qty: string;
+  /** What is on the shelf now. */
+  qty: string;
 }
 
 export interface WmsDashboard {
@@ -461,6 +485,35 @@ export class WmsApi {
 
   bins(warehouseId: string): Observable<Bin[]> {
     return this.api.list<Bin>('/wms/bins', { warehouse_id: warehouseId }, { silent: true }).pipe(map((p) => p.data));
+  }
+
+  createBin(body: { warehouse_id: string; parent_id?: string; level: string; code: string; bin_type?: string; capacity_qty?: string }): Observable<Bin> {
+    return this.api.post<Bin>('/wms/bins', clean(body), { silent: true });
+  }
+
+  /** Makes the missing system bins (receiving, checking, staging, damaged). */
+  setupWarehouse(warehouseId: string): Observable<unknown> {
+    return this.api.post<unknown>(`/wms/warehouses/${warehouseId}/setup`, null, { silent: true });
+  }
+
+  putawayRules(warehouseId: string): Observable<PutawayRule[]> {
+    return this.api.list<PutawayRule>('/wms/putaway-rules', { warehouse_id: warehouseId }, { silent: true }).pipe(map((p) => p.data));
+  }
+
+  addPutawayRule(body: { warehouse_id: string; strategy: string; priority: number; item_id?: string; category_id?: string; bin_id?: string }): Observable<{ id: string }> {
+    return this.api.post<{ id: string }>('/wms/putaway-rules', clean(body), { silent: true });
+  }
+
+  replenishRules(warehouseId: string): Observable<ReplenishRule[]> {
+    return this.api.list<ReplenishRule>('/wms/replenishment-rules', { warehouse_id: warehouseId }, { silent: true }).pipe(map((p) => p.data));
+  }
+
+  setReplenishRule(body: { warehouse_id: string; item_id: string; pick_bin_id: string; min_qty: string; max_qty: string }): Observable<void> {
+    return this.api.post<void>('/wms/replenishment-rules', body, { silent: true });
+  }
+
+  runReplenishment(warehouseId: string): Observable<WmsTask[]> {
+    return this.api.post<{ data: WmsTask[] | null }>('/wms/replenishment/run', { warehouse_id: warehouseId }, { silent: true }).pipe(map((p) => p.data ?? []));
   }
 
   // Inbound.

@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
+import { CustomFieldsCardComponent } from '../../shared/data/custom-fields';
 import { Router, RouterLink } from '@angular/router';
 import { ProblemDetails, fieldErrors, toProblem } from '../../core/errors/problem';
 import { ToastService } from '../../core/notify/toast.service';
@@ -15,12 +16,13 @@ import {
   SkeletonComponent,
 } from '../../shared/ui';
 import { SalesDocsApi } from '../sales/orders.api';
-import { PartiesApi, PartyInput, PartyKind, blankParty, partyToInput, validateParty } from './parties.api';
+import { PartiesApi, PartyInput, PaymentTerm, PartyKind, blankParty, partyToInput, validateParty } from './parties.api';
 
 @Component({
   selector: 'erp-party-form-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    CustomFieldsCardComponent,
     RouterLink,
     ButtonComponent,
     CardComponent,
@@ -95,6 +97,11 @@ import { PartiesApi, PartyInput, PartyKind, blankParty, partyToInput, validatePa
                   <erp-select [options]="groups()" [value]="v().customer_group_id ?? ''" (valueChange)="set('customer_group_id', $event ?? '')" ariaLabel="Customer group" />
                 </erp-form-field>
               }
+              @if (terms().length) {
+                <erp-form-field label="Payment term" hint="Choosing a term sets the credit days.">
+                  <erp-select [options]="termOptions()" [value]="v().payment_term_id" (valueChange)="setTerm($event ?? '')" ariaLabel="Payment term" />
+                </erp-form-field>
+              }
               @if (staff().length) {
                 <erp-form-field label="Salesperson" hint="Earns the commission on this customer's sales.">
                   <erp-select [options]="staff()" [value]="v().salesperson_id" (valueChange)="set('salesperson_id', $event ?? '')" ariaLabel="Salesperson" />
@@ -111,6 +118,9 @@ import { PartiesApi, PartyInput, PartyKind, blankParty, partyToInput, validatePa
           </div>
         </erp-card>
       </form>
+      @if (id() && version()) {
+        <erp-custom-fields entity="party" [path]="'/core/parties/' + id()" [version]="version()" [custom]="custom()" (saved)="version.set($event.version)" />
+      }
     }
   `,
   styles: `
@@ -150,7 +160,8 @@ export class PartyFormPage {
   protected readonly saving = signal(false);
   protected readonly loadError = signal<ProblemDetails | null>(null);
   protected readonly saveError = signal<ProblemDetails | null>(null);
-  private version = 0;
+  protected readonly version = signal(0);
+  protected readonly custom = signal<Record<string, unknown> | null>(null);
   private before: PartyInput | null = null;
   protected readonly policies = [
     { value: 'warn' as const, label: 'Warn and allow' },
@@ -161,8 +172,11 @@ export class PartyFormPage {
   /** Employees and users who can be the salesperson (empty without access to either list). */
   protected readonly staff = signal<{ value: string; label: string }[]>([]);
   protected readonly groups = signal<{ value: string; label: string }[]>([]);
+  protected readonly terms = signal<PaymentTerm[]>([]);
+  protected readonly termOptions = computed(() => [{ value: '', label: 'No term' }, ...this.terms().map((t) => ({ value: t.id, label: t.name }))]);
 
   constructor() {
+    this.api.paymentTerms().subscribe({ next: (t) => this.terms.set(t), error: () => this.terms.set([]) });
     this.api.customerGroups().subscribe({
       next: (g) => this.groups.set(g.length ? [{ value: '', label: 'No group' }, ...g.map((x) => ({ value: x.id, label: x.name }))] : []),
       error: () => this.groups.set([]),
@@ -185,7 +199,8 @@ export class PartyFormPage {
     this.loading.set(true);
     this.api.get(this.id()).subscribe({
       next: (d) => {
-        this.version = d.version;
+        this.version.set(d.version);
+        this.custom.set(d.custom ?? null);
         this.before = partyToInput(d);
         this.v.set(this.before);
         this.loading.set(false);
@@ -202,6 +217,12 @@ export class PartyFormPage {
     if (this.errors()[key]) this.errors.update(({ [key]: _, ...rest }) => rest);
   }
 
+  protected setTerm(id: string): void {
+    this.set('payment_term_id', id);
+    const term = this.terms().find((t) => t.id === id);
+    if (term) this.set('credit_days', term.due_days);
+  }
+
   protected setDays(text: string): void {
     this.set('credit_days', text === '' ? 0 : Number.parseInt(text, 10));
   }
@@ -215,7 +236,7 @@ export class PartyFormPage {
     if (Object.keys(errors).length) return;
     this.saving.set(true);
     const id = this.id();
-    (id ? this.api.update(id, this.version, input, this.before) : this.api.create(input)).subscribe({
+    (id ? this.api.update(id, this.version(), input, this.before) : this.api.create(input)).subscribe({
       next: () => {
         this.toast.success(id ? 'Saved' : `${input.name} added`);
         void this.router.navigateByUrl(this.listLink());

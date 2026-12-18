@@ -23,6 +23,12 @@ export const WMS_ROUTES: Routes = [
     loadComponent: () => import('./putaway.page').then((m) => m.WmsPutawayPage),
   },
   {
+    path: 'locations',
+    title: 'Locations',
+    canActivate: [permissionGuard('wms.bin.view')],
+    loadComponent: () => import('./locations.page').then((m) => m.WmsLocationsPage),
+  },
+  {
     path: 'shipping',
     title: 'Shipping',
     canActivate: [permissionGuard('wms.shipment.view', 'wms.wave.create')],

@@ -26,6 +26,8 @@ export interface PartyAddress {
 
 /** Party as GET /core/parties and GET /core/parties/{id} return it. */
 export interface Party {
+  /** The company's own fields (Settings → Extra Fields). */
+  custom?: Record<string, unknown> | null;
   id: string;
   code: string;
   name: string;
@@ -51,6 +53,14 @@ export interface Party {
 }
 
 export type PartyRow = Party;
+
+/** core.payment_terms row: a named credit period. */
+export interface PaymentTerm {
+  id: string;
+  code: string;
+  name: string;
+  due_days: number;
+}
 
 /** core.customer_groups row: schemes (trade promotions) and a price list can be limited to a group. */
 export interface CustomerGroup {
@@ -169,6 +179,16 @@ export class PartiesApi {
 
   get(id: string): Observable<Party> {
     return this.api.get<Party>(`/core/parties/${id}`, undefined, { silent: true });
+  }
+
+  /** Payment terms (GET /core/payment-terms). */
+  paymentTerms(): Observable<PaymentTerm[]> {
+    return this.api.get<{ items: PaymentTerm[] | null }>('/core/payment-terms', undefined, { silent: true }).pipe(map((r) => r.items ?? []));
+  }
+
+  /** Creates a term, or changes the one with the same code. */
+  savePaymentTerm(t: { code: string; name: string; due_days: number }): Observable<PaymentTerm> {
+    return this.api.put<PaymentTerm>('/core/payment-terms', t, { silent: true });
   }
 
   /** Customer groups (GET /core/customer-groups). */

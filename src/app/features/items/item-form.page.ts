@@ -1,3 +1,4 @@
+import { CustomFieldsCardComponent } from '../../shared/data/custom-fields';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -77,6 +78,7 @@ export function validateItem(
   selector: 'erp-item-form-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    CustomFieldsCardComponent,
     RouterLink,
     ButtonComponent,
     CardComponent,
@@ -235,6 +237,10 @@ export function validateItem(
 
         @if (detail(); as it) {
           <erp-item-brand-barcodes [item]="it" (changed)="costingChanged($event)" />
+        }
+
+        @if (detail(); as it) {
+          <erp-custom-fields entity="item" [path]="'/inventory/items/' + it.id" [version]="it.version" [custom]="it.custom" (saved)="costingChanged($any($event))" />
         }
 
         @if (id()) {

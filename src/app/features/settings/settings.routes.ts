@@ -20,6 +20,8 @@ const deals = () => import('./deals.page').then((m) => m.DealsPage);
 const delivery = () => import('./delivery.page').then((m) => m.DeliveryPage);
 const modules = () => import('./modules.page').then((m) => m.ModulesPage);
 const customerGroups = () => import('./customer-groups.page').then((m) => m.CustomerGroupsPage);
+const customFields = () => import('./custom-fields.page').then((m) => m.CustomFieldsPage);
+const paymentTerms = () => import('./payment-terms.page').then((m) => m.PaymentTermsPage);
 const promotions = () => import('./promotions.page').then((m) => m.PromotionsPage);
 const loyalty = () => import('./loyalty.page').then((m) => m.LoyaltyPage);
 const fiscal = () => import('./fiscal.page').then((m) => m.FiscalPage);
@@ -58,6 +60,8 @@ export const SETTINGS_ROUTES: Routes = [
       { path: 'deals', title: 'Deals', canActivate: [permissionGuard('pos.menu.manage')], loadComponent: deals },
       { path: 'modules', title: 'Modules', canActivate: [permissionGuard('core.settings.manage')], loadComponent: modules },
       { path: 'customer-groups', title: 'Customer Groups', canActivate: [permissionGuard('core.customer.view')], loadComponent: customerGroups },
+      { path: 'extra-fields', title: 'Extra Fields', canActivate: [permissionGuard('core.custom_field.view')], loadComponent: customFields },
+      { path: 'payment-terms', title: 'Payment Terms', canActivate: [permissionGuard('core.party.view')], loadComponent: paymentTerms },
       { path: 'promotions', title: 'Promotions', canActivate: [permissionGuard('inventory.promotion.view')], loadComponent: promotions },
       { path: 'loyalty', title: 'Loyalty and gift cards', canActivate: [permissionGuard('pos.stored_value.manage')], loadComponent: loyalty },
       { path: 'fiscal', title: 'Fiscal Devices', canActivate: [permissionGuard('pos.fiscal.manage')], loadComponent: fiscal },
