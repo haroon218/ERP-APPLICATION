@@ -64,6 +64,7 @@ export const NAV: NavGroup[] = [
       { label: 'Mix', route: '/make/mix', permission: 'mfg.assembly.create', keywords: 'blend combine bulk' },
       { label: 'Repack', route: '/make/repack', permission: 'mfg.assembly.create', keywords: 'pack packet portion bulk' },
       { label: 'Bake Plan', route: '/make/bake', permission: 'mfg.assembly.view', keywords: 'bakery bake production plan par fresh bread cake recipe daily' },
+      { label: 'Batches', route: '/make/batches', permission: 'mfg.assembly.create', keywords: 'process formula batch yield by-product co-product strength potency chemical food paint' },
       { label: 'Work Orders', route: '/make/work-orders', permission: 'mfg.work_order.view', keywords: 'production manufacturing wip' },
       { label: 'Planning (MRP)', route: '/make/mrp', permission: 'mfg.mrp.view', keywords: 'mrp material requirements plan shortage suggest make buy schedule' },
       { label: 'Subcontracting', route: '/make/subcontracting', permission: 'mfg.subcontract.view', keywords: 'job work outside vendor processing polish paint stitch fabricator' },

@@ -51,6 +51,9 @@ export interface AssembleRequest {
   extra_charges?: ChargeLine[];
   auto_sub_assemble?: boolean;
   notes?: string;
+  /** Process batches (X9): what was really made (left out = qty), and the weighed by-products. */
+  actual_qty?: string;
+  byproducts?: { item_id: string; qty: string }[];
 }
 
 /** POST /mfg/mixes: any parts into one item (used when the item has no recipe). */

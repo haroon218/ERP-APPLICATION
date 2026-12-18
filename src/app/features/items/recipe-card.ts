@@ -10,7 +10,8 @@ import { trimZeros } from '../../shared/util/doc-lines';
 import { Routing, ShopfloorApi } from '../assembly/shopfloor.api';
 import { dec } from '../../shared/util/decimal';
 import { ItemDetail, ItemsApi } from './items.api';
-import { Bom, PartRow, RecipeApi, blankPart, laborOf, recipeBody, recipeCost } from './recipe.api';
+import { ContextStore } from '../../core/context/context.store';
+import { Bom, ByRow, ByproductMethod, PartRow, RecipeApi, blankBy, blankPart, laborOf, recipeBody, recipeCost } from './recipe.api';
 
 /**
  * The parts of a kit or combo, on the item's page. A kit is assembled and kept in stock; a combo is sold
@@ -47,6 +48,16 @@ const NIL = '00000000-0000-0000-0000-000000000000';
           }
         </p>
         <erp-line-grid [columns]="columns()" [rows]="rows()" (rowsChange)="rows.set($event)" [newRow]="newRow" />
+        @if (process()) {
+          <div class="also" data-byproducts>
+            <h4>Also comes out of a batch</h4>
+            <p class="muted">By-products for one unit made, such as pulp, husk or offcuts. Leave empty when there are none.</p>
+            <erp-line-grid [columns]="byColumns" [rows]="byRows()" (rowsChange)="byRows.set($event)" [newRow]="newBy" />
+            <erp-form-field label="Their cost" class="method">
+              <erp-select [options]="methodOptions" [value]="method()" (valueChange)="method.set($any($event) || 'none')" [disabled]="!canEdit()" ariaLabel="By-product cost" />
+            </erp-form-field>
+          </div>
+        }
         @if (error(); as msg) {
           <p class="line-error" role="alert">{{ msg }}</p>
         }
@@ -125,6 +136,24 @@ const NIL = '00000000-0000-0000-0000-000000000000';
       grid-column: 1 / -1;
       max-width: 420px;
     }
+    .also {
+      border-top: 1px solid var(--border);
+    }
+    .also h4,
+    .also p {
+      margin: 0;
+      padding: var(--sp-3) var(--sp-3) 0;
+    }
+    .also p {
+      padding-top: var(--sp-1);
+      padding-bottom: var(--sp-2);
+      font-size: 13px;
+    }
+    .method {
+      display: block;
+      max-width: 420px;
+      padding: var(--sp-3);
+    }
     .chk {
       display: inline-flex;
       gap: var(--sp-2);
@@ -159,6 +188,19 @@ export class RecipeCardComponent {
   protected readonly routingId = signal<string | null>(null);
   protected readonly qc = signal(false);
 
+  /** Process formulas (X9): strengths and by-products show in a process company, or once a recipe has them. */
+  private readonly ctx = inject(ContextStore);
+  private readonly hasProcess = signal(false);
+  protected readonly process = computed(() => !this.combo() && (this.ctx.industry() === 'process_manufacturing' || this.hasProcess()));
+  protected readonly newBy = blankBy;
+  protected readonly byRows = signal<ByRow[]>([blankBy()]);
+  protected readonly method = signal<ByproductMethod>('none');
+  protected readonly methodOptions = [
+    { value: 'none', label: 'No cost: the product carries all of it' },
+    { value: 'net_realisable', label: 'Their sale price: the product carries the rest' },
+    { value: 'share', label: 'Co-products: share the cost by what each sells for' },
+  ];
+
   protected readonly newRow = blankPart;
   protected readonly rows = signal<PartRow[]>([blankPart()]);
   protected readonly labor = signal('');
@@ -182,9 +224,16 @@ export class RecipeCardComponent {
     { key: 'item', header: 'Part', type: 'lookup', search: this.searchParts, display: itemLabel, detail: itemDetail, placeholder: 'Type name, code or scan' },
     { key: 'qty', header: 'Qty per unit', type: 'decimal', width: '140px', precision: (r) => r.item?.base_uom_precision ?? 3 },
     { key: 'uom', header: 'Unit', type: 'readonly', width: '80px', format: (r) => r.item?.base_uom_code ?? '' },
+    ...(this.process() ? [{ key: 'strength', header: 'Strength %', type: 'decimal' as const, width: '120px', precision: 2 }] : []),
     ...(this.combo() ? [] : [{ key: 'packing', header: 'Packing?', type: 'select' as const, width: '110px', options: () => [{ value: 'no', label: 'No' }, { value: 'yes', label: 'Yes' }] }]),
     { key: 'cost', header: 'Cost', type: 'readonly', width: '120px', numeric: true, format: (r) => (r.item && r.qty ? dec(r.qty).times(dec(r.item.last_cost || '0')).toFixed(2) : '') },
   ]);
+
+  protected readonly byColumns: LineColumn<ByRow>[] = [
+    { key: 'item', header: 'By-product', type: 'lookup', search: this.searchParts, display: itemLabel, detail: itemDetail, placeholder: 'Type name, code or scan' },
+    { key: 'qty', header: 'Out per unit', type: 'decimal', width: '140px', precision: (r) => r.item?.base_uom_precision ?? 3 },
+    { key: 'uom', header: 'Unit', type: 'readonly', width: '80px', format: (r) => r.item?.base_uom_code ?? '' },
+  ];
 
   constructor() {
     effect(() => {
@@ -213,14 +262,22 @@ export class RecipeCardComponent {
     this.routingId.set(bom?.routing_id && bom.routing_id !== NIL ? bom.routing_id : null);
     this.qc.set(!!bom?.qc_required);
     const lines = bom?.lines ?? [];
+    const by = bom?.byproducts ?? [];
+    this.method.set(bom?.byproduct_method ?? 'none');
+    this.hasProcess.set(by.length > 0 || lines.some((l) => dec(l.potency_pct || '0').gt(0)));
+    this.byRows.set([blankBy()]);
     if (!lines.length) {
       this.rows.set([blankPart()]);
       this.loading.set(false);
       return;
     }
-    forkJoin(lines.map((l) => this.items.get(l.item_id))).subscribe({
+    forkJoin([...lines, ...by].map((l) => this.items.get(l.item_id))).subscribe({
       next: (parts) => {
-        this.rows.set(lines.map((l, i) => ({ ...blankPart(), item: toItemRef(parts[i] as unknown as ItemRow), qty: trimZeros(l.qty), packing: l.is_packing ? 'yes' : 'no' })));
+        const ref = (i: number) => toItemRef(parts[i] as unknown as ItemRow);
+        this.rows.set(
+          lines.map((l, i) => ({ ...blankPart(), item: ref(i), qty: trimZeros(l.qty), packing: l.is_packing ? 'yes' : 'no', strength: dec(l.potency_pct || '0').gt(0) ? trimZeros(l.potency_pct!) : '' })),
+        );
+        if (by.length) this.byRows.set(by.map((l, i) => ({ ...blankBy(), item: ref(lines.length + i), qty: trimZeros(l.qty) })));
         this.loading.set(false);
       },
       error: (e: unknown) => {
@@ -241,9 +298,13 @@ export class RecipeCardComponent {
     if (this.combo() && filled.some((r) => r.item!.item_type === 'combo' || r.item!.item_type === 'service')) {
       return this.error.set('A combo is made of stock items, not other combos or services.');
     }
+    if (filled.some((r) => dec(r.strength || '0').gt(100))) return this.error.set('A strength is at most 100 percent.');
+    const by = this.process() ? this.byRows().filter((b) => b.item) : [];
+    if (by.some((b) => b.item!.id === item.id || filled.some((r) => r.item!.id === b.item!.id))) return this.error.set('A by-product is another item: not the product and not one of its parts.');
+    if (by.some((b) => !dec(b.qty || '0').gt(0))) return this.error.set('Every by-product needs a quantity.');
     this.saving.set(true);
     this.saveError.set(null);
-    this.api.save(recipeBody(item.id, item.item_type, this.rows(), this.labor(), { routingId: this.routingId(), qc: this.qc() })).subscribe({
+    this.api.save(recipeBody(item.id, item.item_type, this.rows(), this.labor(), { routingId: this.routingId(), qc: this.qc(), byproducts: by, method: this.method() })).subscribe({
       next: (bom) => {
         this.saving.set(false);
         this.toast.success('Parts saved', `Recipe version ${bom.version} is used from now on.`);
