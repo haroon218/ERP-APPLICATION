@@ -14,6 +14,7 @@ export interface ItemDetail {
   name: string;
   item_type: string;
   category_id?: string | null;
+  brand_id?: string | null;
   base_uom_id: string;
   base_uom: string;
   tracking?: string;
@@ -156,6 +157,7 @@ export interface DualUnitInput {
 /** PATCH /inventory/items/{id} — the fields the simple form can change. */
 export interface ItemPatch {
   version: number;
+  brand_id?: string;
   name?: string;
   sale_price?: string;
   category_id?: string | null;

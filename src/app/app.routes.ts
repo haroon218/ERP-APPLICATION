@@ -92,6 +92,24 @@ export const routes: Routes = [
         loadComponent: () => import('./features/items/shelf-labels.page').then((m) => m.ShelfLabelsPage),
       },
       {
+        path: 'inventory/price-lists',
+        title: 'Price Lists',
+        canActivate: [permissionGuard('inventory.price_list.view')],
+        loadComponent: () => import('./features/items/price-lists.page').then((m) => m.PriceListsPage),
+      },
+      {
+        path: 'inventory/opening-stock',
+        title: 'Opening Stock',
+        canActivate: [permissionGuard('inventory.opening.post')],
+        loadComponent: () => import('./features/items/opening-stock.page').then((m) => m.OpeningStockPage),
+      },
+      {
+        path: 'purchase/reorder',
+        title: 'Reorder Suggestions',
+        canActivate: [permissionGuard('inventory.item.view')],
+        loadComponent: () => import('./features/items/reorder.page').then((m) => m.ReorderPage),
+      },
+      {
         path: 'inventory/markdowns',
         title: 'Markdowns',
         canActivate: [permissionGuard('inventory.markdown.view')],

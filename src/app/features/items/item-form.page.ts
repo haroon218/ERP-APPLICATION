@@ -39,6 +39,7 @@ import {
   toFormSchema,
   valuesOf,
 } from './items.api';
+import { BrandBarcodesCardComponent } from './brand-barcodes-card';
 import { CostingCardComponent } from './costing-card';
 import { PharmaCardComponent } from './pharma-card';
 import { ContextStore } from '../../core/context/context.store';
@@ -93,6 +94,7 @@ export function validateItem(
     PharmaCardComponent,
     ItemUnitsComponent,
     DualUnitComponent,
+    BrandBarcodesCardComponent,
   ],
   template: `
     <erp-page-header
@@ -229,6 +231,10 @@ export function validateItem(
 
         @if (variantItem(); as it) {
           <erp-item-variants [item]="it" (changed)="costingChanged($event)" />
+        }
+
+        @if (detail(); as it) {
+          <erp-item-brand-barcodes [item]="it" (changed)="costingChanged($event)" />
         }
 
         @if (id()) {

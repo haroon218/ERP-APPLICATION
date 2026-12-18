@@ -1,9 +1,10 @@
-import { ChangeDetectionStrategy, Component, effect, inject, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
 import { ProblemDetails, toProblem } from '../../core/errors/problem';
+import { ApiClient } from '../../core/http/api-client';
 import { ToastService } from '../../core/notify/toast.service';
-import { ButtonComponent, CardComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent } from '../../shared/ui';
+import { ButtonComponent, CardComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent } from '../../shared/ui';
 import { CustomerGroup, PartiesApi } from '../parties/parties.api';
 
 /** Problem with a new group, or null. */
@@ -20,7 +21,7 @@ export function groupProblem(code: string, name: string): string | null {
 @Component({
   selector: 'erp-customer-groups-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonComponent, CardComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent],
+  imports: [ButtonComponent, CardComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent],
   template: `
     <erp-page-header title="Customer Groups" subtitle="Group customers so trade schemes and prices can follow the group" />
     @if (error(); as err) {
@@ -32,6 +33,9 @@ export function groupProblem(code: string, name: string): string | null {
             <div class="row">
               <erp-form-field label="Code" hint="Saving an existing code renames that group."><erp-input [(value)]="code" ariaLabel="Group code" /></erp-form-field>
               <erp-form-field label="Name"><erp-input [(value)]="name" ariaLabel="Group name" (enter)="save()" /></erp-form-field>
+              @if (priceLists().length) {
+                <erp-form-field label="Price list" hint="What this group pays."><erp-select [options]="priceListOptions()" [(value)]="priceList" ariaLabel="Group price list" /></erp-form-field>
+              }
               <button erp-button variant="primary" type="button" data-save-group [loading]="busy()" (click)="save()">Save group</button>
             </div>
             @if (formError()) {<p class="err" role="alert">{{ formError() }}</p>}
@@ -39,19 +43,20 @@ export function groupProblem(code: string, name: string): string | null {
         }
         <erp-card [flush]="true">
           <table class="erp-table" aria-label="Customer groups">
-            <thead><tr><th>Code</th><th>Name</th><th></th></tr></thead>
+            <thead><tr><th>Code</th><th>Name</th><th>Price list</th><th></th></tr></thead>
             <tbody>
               @for (g of groups(); track g.id) {
                 <tr>
                   <td>{{ g.code }}</td>
                   <td>{{ g.name }}</td>
+                  <td>{{ priceListName(g.price_list_id) }}</td>
                   <td class="acts">
                     @if (canEdit) {<button erp-button size="sm" type="button" (click)="edit(g)">Rename</button>}
                     @if (canDelete) {<button erp-button size="sm" variant="danger" type="button" (click)="remove(g)">Delete</button>}
                   </td>
                 </tr>
               } @empty {
-                <tr><td colspan="3" class="muted">No groups yet.</td></tr>
+                <tr><td colspan="4" class="muted">No groups yet.</td></tr>
               }
             </tbody>
           </table>
@@ -67,6 +72,7 @@ export function groupProblem(code: string, name: string): string | null {
 })
 export class CustomerGroupsPage {
   private readonly api = inject(PartiesApi);
+  private readonly http = inject(ApiClient);
   private readonly toast = inject(ToastService);
   private readonly ctx = inject(ContextStore);
   private readonly auth = inject(AuthStore);
@@ -76,6 +82,9 @@ export class CustomerGroupsPage {
   protected readonly error = signal<ProblemDetails | null>(null);
   protected readonly code = signal('');
   protected readonly name = signal('');
+  protected readonly priceList = signal<string | null>('');
+  protected readonly priceLists = signal<{ id: string; name: string; kind: string }[]>([]);
+  protected readonly priceListOptions = computed(() => [{ value: '', label: 'Normal prices' }, ...this.priceLists().map((l) => ({ value: l.id, label: l.name }))]);
   protected readonly formError = signal('');
   protected readonly busy = signal(false);
 
@@ -85,14 +94,25 @@ export class CustomerGroupsPage {
     });
   }
 
+  protected priceListName(id: string | null): string {
+    return this.priceLists().find((l) => l.id === id)?.name ?? (id ? '' : 'Normal prices');
+  }
+
   protected load(): void {
     this.error.set(null);
+    if (this.auth.can('inventory.price_list.view')) {
+      this.http.get<{ items: { id: string; name: string; kind: string }[] | null }>('/inventory/price-lists', undefined, { silent: true }).subscribe({
+        next: (r) => this.priceLists.set((r.items ?? []).filter((l) => l.kind === 'sale')),
+        error: () => this.priceLists.set([]),
+      });
+    }
     this.api.customerGroups().subscribe({ next: (g) => this.groups.set(g), error: (e: unknown) => this.error.set(toProblem(e)) });
   }
 
   protected edit(g: CustomerGroup): void {
     this.code.set(g.code);
     this.name.set(g.name);
+    this.priceList.set(g.price_list_id ?? '');
     this.formError.set('');
   }
 
@@ -101,11 +121,12 @@ export class CustomerGroupsPage {
     if (p) return this.formError.set(p);
     this.busy.set(true);
     const existing = this.groups().find((g) => g.code === this.code().trim().toUpperCase());
-    this.api.saveCustomerGroup({ code: this.code().trim(), name: this.name().trim(), price_list_id: existing?.price_list_id ?? null }).subscribe({
+    this.api.saveCustomerGroup({ code: this.code().trim(), name: this.name().trim(), price_list_id: (this.priceLists().length ? this.priceList() : existing?.price_list_id) || null }).subscribe({
       next: (g) => {
         this.busy.set(false);
         this.code.set('');
         this.name.set('');
+        this.priceList.set('');
         this.formError.set('');
         this.toast.success(`${g.name} saved`);
         this.load();
