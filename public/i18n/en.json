@@ -143,6 +143,7 @@
       "coupons": "Coupons",
       "modules": "Modules",
       "notificationRules": "Notification Rules",
+      "import": "Import",
       "apiKeys": "API Keys",
       "webhooks": "Webhooks",
       "extraFields": "Extra Fields",

@@ -143,6 +143,7 @@
       "coupons": "القسائم",
       "modules": "الوحدات",
       "notificationRules": "قواعد الإشعارات",
+      "import": "استيراد",
       "apiKeys": "مفاتيح API",
       "webhooks": "ويب هوك",
       "extraFields": "حقول إضافية",

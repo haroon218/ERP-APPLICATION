@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { ChangeDetectionStrategy, Component, booleanAttribute, computed, input, output } from '@angular/core';
 import { ProblemDetails } from '../../core/errors/problem';
 
 /** Button. Use on a native element: `<button erp-button variant="primary">Save</button>`. */
@@ -8,7 +8,7 @@ import { ProblemDetails } from '../../core/errors/problem';
   host: {
     '[class]': 'classes()',
     '[attr.aria-busy]': 'loading() || null',
-    '[attr.disabled]': 'loading() ? true : null',
+    '[attr.disabled]': 'loading() || disabled() ? true : null',
   },
   template: `
     @if (loading()) {
@@ -92,6 +92,8 @@ export class ButtonComponent {
   readonly variant = input<'primary' | 'secondary' | 'ghost' | 'danger'>('secondary');
   readonly size = input<'sm' | 'md' | 'lg'>('md');
   readonly loading = input(false);
+  /** An input, not the DOM property: the host binding above would clear a plain [disabled]. */
+  readonly disabled = input(false, { transform: booleanAttribute });
   protected readonly classes = computed(() => `${this.variant()} ${this.size()}`);
 }
 
