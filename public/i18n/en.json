@@ -144,6 +144,7 @@
       "modules": "Modules",
       "notificationRules": "Notification Rules",
       "import": "Import",
+      "printLayouts": "Print Layouts",
       "apiKeys": "API Keys",
       "webhooks": "Webhooks",
       "extraFields": "Extra Fields",

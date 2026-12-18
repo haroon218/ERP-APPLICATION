@@ -22,6 +22,7 @@ const modules = () => import('./modules.page').then((m) => m.ModulesPage);
 const customerGroups = () => import('./customer-groups.page').then((m) => m.CustomerGroupsPage);
 const notificationRules = () => import('./notification-rules.page').then((m) => m.NotificationRulesPage);
 const imports = () => import('./imports.page').then((m) => m.ImportsPage);
+const printTemplates = () => import('./print-templates.page').then((m) => m.PrintTemplatesPage);
 const apiKeys = () => import('./api-keys.page').then((m) => m.ApiKeysPage);
 const webhooks = () => import('./webhooks.page').then((m) => m.WebhooksPage);
 const customFields = () => import('./custom-fields.page').then((m) => m.CustomFieldsPage);
@@ -66,6 +67,7 @@ export const SETTINGS_ROUTES: Routes = [
       { path: 'customer-groups', title: 'Customer Groups', canActivate: [permissionGuard('core.customer.view')], loadComponent: customerGroups },
       { path: 'notification-rules', title: 'Notification Rules', canActivate: [permissionGuard('core.notification_rule.view')], loadComponent: notificationRules },
       { path: 'import', title: 'Import', canActivate: [permissionGuard('core.import.create')], loadComponent: imports },
+      { path: 'print-layouts', title: 'Print Layouts', canActivate: [permissionGuard('core.template.view')], loadComponent: printTemplates },
       { path: 'api-keys', title: 'API Keys', canActivate: [permissionGuard('core.api_key.view')], loadComponent: apiKeys },
       { path: 'webhooks', title: 'Webhooks', canActivate: [permissionGuard('core.webhook.view')], loadComponent: webhooks },
       { path: 'extra-fields', title: 'Extra Fields', canActivate: [permissionGuard('core.custom_field.view')], loadComponent: customFields },

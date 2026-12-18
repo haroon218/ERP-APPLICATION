@@ -144,6 +144,7 @@
       "modules": "الوحدات",
       "notificationRules": "قواعد الإشعارات",
       "import": "استيراد",
+      "printLayouts": "قوالب الطباعة",
       "apiKeys": "مفاتيح API",
       "webhooks": "ويب هوك",
       "extraFields": "حقول إضافية",
