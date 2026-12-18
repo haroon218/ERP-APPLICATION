@@ -324,6 +324,10 @@ export const routes: Routes = [
         loadChildren: () => import('./features/assembly/make.routes').then((m) => m.MAKE_ROUTES),
       },
       {
+        path: 'projects',
+        loadChildren: () => import('./features/projects/projects.routes').then((m) => m.PROJECTS_ROUTES),
+      },
+      {
         path: 'warehouse',
         loadChildren: () => import('./features/wms/wms.routes').then((m) => m.WMS_ROUTES),
       },

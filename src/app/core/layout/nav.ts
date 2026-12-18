@@ -75,6 +75,12 @@ export const NAV: NavGroup[] = [
     ],
   },
   {
+    label: 'Projects',
+    items: [
+      { label: 'Projects', route: '/projects', permission: 'projects.project.view', keywords: 'job site construction contract boq budget retention subcontractor timesheet progress bill' },
+    ],
+  },
+  {
     label: 'Stock',
     items: [
       { label: 'Items', route: '/items', permission: 'inventory.item.view', keywords: 'products' },
