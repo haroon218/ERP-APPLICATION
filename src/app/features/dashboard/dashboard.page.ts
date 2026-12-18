@@ -1,3 +1,7 @@
+import { toSignal } from '@angular/core/rxjs-interop';
+import { catchError, of } from 'rxjs';
+import { packFor } from '../reports/report-packs';
+import { ReportsApi } from '../reports/reports.api';
 import { ChangeDetectionStrategy, Component, Injectable, computed, effect, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { Observable, map } from 'rxjs';
@@ -72,6 +76,16 @@ function monthRange(offset: number): { from: string; to: string; label: string }
       <button erp-button size="sm" type="button" [disabled]="offset() === 0" (click)="offset.set(0)">This month</button>
       <button erp-button size="sm" type="button" [disabled]="offset() >= 0" (click)="offset.set(offset() + 1)" aria-label="Next month">›</button>
     </erp-page-header>
+
+    @if (pack().length) {
+      <erp-card title="Reports for your business">
+        <nav class="pack" aria-label="Reports for your business">
+          @for (r of pack(); track r.id) {
+            <a erp-button size="sm" routerLink="/reports" [queryParams]="{ report: r.id }">{{ r.title }}</a>
+          }
+        </nav>
+      </erp-card>
+    }
 
     @if (state.error(); as err) {
       <erp-error-state [problem]="err" (retry)="load()" />
@@ -232,6 +246,15 @@ function monthRange(offset: number): { from: string; to: string; label: string }
     }
   `,
   styles: `
+    .pack {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--sp-2);
+    }
+    erp-card:has(.pack) {
+      display: block;
+      margin-bottom: var(--sp-4);
+    }
     .tiles {
       display: grid;
       grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
@@ -309,6 +332,10 @@ export class DashboardPage {
   private readonly auth = inject(AuthStore);
   private readonly theme = inject(ThemeService);
   private readonly language = inject(LanguageService);
+
+  /** The template's report pack, limited to what the person may open (phase T). */
+  private readonly catalog = toSignal(inject(ReportsApi).catalog().pipe(catchError(() => of([]))), { initialValue: [] });
+  protected readonly pack = computed(() => packFor(this.ctx.industry(), this.catalog()));
 
   protected readonly offset = signal(0);
   protected readonly range = computed(() => monthRange(this.offset()));

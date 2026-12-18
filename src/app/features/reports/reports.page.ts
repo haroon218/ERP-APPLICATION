@@ -1,3 +1,4 @@
+import { packFor } from './report-packs';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, linkedSignal, signal } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { Router } from '@angular/router';
@@ -220,7 +221,12 @@ export class ReportsPage {
   protected readonly selected = linkedSignal<string | null>(() => this.report() ?? null);
 
   protected readonly catalog = loadState<ReportInfo[]>();
-  protected readonly groups = computed(() => groupCatalog(this.catalog.data() ?? []));
+  /** The template's own reports first (phase T), then every report by area. */
+  protected readonly groups = computed(() => {
+    const all = this.catalog.data() ?? [];
+    const pack = packFor(this.ctx.industry(), all);
+    return [...(pack.length ? [{ label: 'For your business', reports: pack }] : []), ...groupCatalog(all)];
+  });
   protected readonly current = computed(() => (this.catalog.data() ?? []).find((r) => r.id === this.selected()) ?? null);
   protected readonly filter = signal<ReportFilter>(blankReportFilter());
   private readonly rawTotals = signal<Record<string, unknown> | null>(null);
