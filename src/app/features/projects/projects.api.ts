@@ -31,6 +31,8 @@ export interface Totals {
   cost: string;
   profit: string;
   hours: string;
+  /** Time and costs to bill on that no bill has taken yet. */
+  unbilled: string;
   /** Held by the customer. */
   retention_receivable: string;
   /** Held from subcontractors. */
@@ -52,6 +54,8 @@ export interface Project {
   budget: Budget;
   notes: string;
   totals: Totals;
+  /** What the customer has paid ahead (a retainer); the next bill uses it. */
+  customer_advance: string;
   boq?: BoqLine[];
 }
 
@@ -70,16 +74,17 @@ export interface ProjectInput {
   boq?: BoqLine[];
 }
 
-export type EntryKind = 'material' | 'subcontract' | 'labor' | 'expense' | 'bill' | 'retention_release' | 'retention_bill';
+export type EntryKind = 'material' | 'subcontract' | 'labor' | 'expense' | 'bill' | 'retention_release' | 'retention_bill' | 'time_bill';
 
 export const KIND_LABEL: Record<EntryKind, string> = {
   material: 'Material issued',
   subcontract: 'Subcontractor bill',
   labor: 'Timesheet',
-  expense: 'Site cost',
+  expense: 'Other cost',
   bill: 'Progress bill',
   retention_release: 'Retention released',
   retention_bill: 'Retention billed',
+  time_bill: 'Time and costs billed',
 };
 
 export interface EntryLineInput {
@@ -88,6 +93,8 @@ export interface EntryLineInput {
   worker?: string;
   qty: string;
   rate?: string;
+  /** What the customer pays per hour; blank = not billed on. */
+  bill_rate?: string;
 }
 
 export interface EntryInput {
@@ -98,6 +105,8 @@ export interface EntryInput {
   description?: string;
   amount?: string;
   paid_from?: string;
+  /** A cost the customer pays back on the next time-and-costs bill. */
+  billable?: boolean;
   lines?: EntryLineInput[];
 }
 
@@ -113,6 +122,9 @@ export interface Entry {
   amount: string;
   retention: string;
   hours: string;
+  /** What the customer will be billed for this entry. */
+  billable_amount: string;
+  billed: boolean;
 }
 
 /** The four cost types of a project against their budget. */
@@ -166,6 +178,8 @@ export function entryProblem(e: EntryInput): string | null {
       return positive(e.amount) ? null : 'Give the amount.';
     case 'retention_bill':
       return positive(e.amount) ? null : 'Give the amount.';
+    case 'time_bill':
+      return null;
   }
 }
 

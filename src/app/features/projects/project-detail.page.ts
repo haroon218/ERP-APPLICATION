@@ -37,19 +37,21 @@ interface TimeRow extends LineRow {
   worker: string;
   qty: string;
   rate: string;
+  billRate: string;
 }
 
 const blankMat = (): MatRow => ({ _id: newRowId(), item: null, qty: '' });
-const blankTime = (): TimeRow => ({ _id: newRowId(), worker: '', qty: '', rate: '' });
+const blankTime = (): TimeRow => ({ _id: newRowId(), worker: '', qty: '', rate: '', billRate: '' });
 
 const ACTIONS: { kind: EntryKind; label: string }[] = [
   { kind: 'material', label: 'Issue material' },
   { kind: 'subcontract', label: 'Subcontractor bill' },
   { kind: 'labor', label: 'Timesheet' },
-  { kind: 'expense', label: 'Site cost' },
+  { kind: 'expense', label: 'Other cost' },
   { kind: 'bill', label: 'Progress bill' },
   { kind: 'retention_release', label: 'Release retention' },
   { kind: 'retention_bill', label: 'Bill retention' },
+  { kind: 'time_bill', label: 'Bill time and costs' },
 ];
 
 /**
@@ -90,6 +92,8 @@ const ACTIONS: { kind: EntryKind; label: string }[] = [
         <div class="tile"><span>Billed</span><b data-billed>{{ money(p.totals.billed) }}</b></div>
         <div class="tile"><span>Cost</span><b data-cost>{{ money(p.totals.cost) }}</b></div>
         <div class="tile"><span>Profit</span><b data-profit>{{ money(p.totals.profit) }}</b></div>
+        @if (!isZero(p.totals.unbilled)) {<div class="tile"><span>Not billed yet</span><b data-unbilled>{{ money(p.totals.unbilled) }}</b></div>}
+        @if (!isZero(p.customer_advance)) {<div class="tile"><span>Customer paid ahead</span><b data-advance>{{ money(p.customer_advance) }}</b></div>}
         <div class="tile"><span>Customer holds</span><b data-held-in>{{ money(p.totals.retention_receivable) }}</b></div>
         <div class="tile"><span>Held from subcontractors</span><b data-held-out>{{ money(p.totals.retention_payable) }}</b></div>
       </div>
@@ -97,7 +101,7 @@ const ACTIONS: { kind: EntryKind; label: string }[] = [
       @if (canPost && p.status === 'open') {
         <div class="actions">
           @for (a of actions; track a.kind) {
-            <button erp-button type="button" [attr.data-entry]="a.kind" (click)="start(a.kind)">{{ a.label }}</button>
+            @if (a.kind !== 'time_bill' || !isZero(p.totals.unbilled)) {<button erp-button type="button" [attr.data-entry]="a.kind" (click)="start(a.kind)">{{ a.label }}</button>}
           }
         </div>
       }
@@ -150,7 +154,7 @@ const ACTIONS: { kind: EntryKind; label: string }[] = [
                 <td>{{ e.date | date: 'mediumDate' }}</td>
                 <td>{{ kindLabel(e) }}</td>
                 <td>{{ e.party_name }}</td>
-                <td>{{ e.description }}{{ e.kind === 'labor' ? qty(e.hours) + ' hours' : '' }}</td>
+                <td>{{ e.description }}{{ e.kind === 'labor' ? qty(e.hours) + ' hours' : '' }}{{ billNote(e) }}</td>
                 <td class="num">{{ money(e.amount) }}</td>
                 <td class="num">{{ isZero(e.retention) ? '' : money(e.retention) }}</td>
               </tr>
@@ -161,7 +165,7 @@ const ACTIONS: { kind: EntryKind; label: string }[] = [
         </table>
       </erp-card>
 
-      <erp-dialog [title]="title()" [(visible)]="open" width="760px">
+      <erp-dialog [title]="title()" [(visible)]="open" width="880px">
         <div class="doc-head">
           <erp-form-field label="Date"><erp-input type="date" [(value)]="date" ariaLabel="Date" /></erp-form-field>
           @switch (kind()) {
@@ -172,6 +176,9 @@ const ACTIONS: { kind: EntryKind; label: string }[] = [
               <erp-form-field label="Spent on" [required]="true"><erp-input [(value)]="note" ariaLabel="Spent on" /></erp-form-field>
               <erp-form-field label="Amount" [required]="true"><erp-decimal-input [(value)]="amount" [precision]="2" ariaLabel="Amount" /></erp-form-field>
               <erp-form-field label="Paid from"><erp-select [options]="paidFromOptions" [(value)]="paidFrom" ariaLabel="Paid from" /></erp-form-field>
+              @if (p.customer_id) {
+                <label class="chk"><input type="checkbox" data-billable [checked]="billable()" (change)="billable.set($any($event.target).checked)" /> Bill this to the customer</label>
+              }
             }
             @case ('retention_bill') {
               <erp-form-field label="Amount" [required]="true" [hint]="'The customer holds ' + money(p.totals.retention_receivable) + '.'">
@@ -204,7 +211,12 @@ const ACTIONS: { kind: EntryKind; label: string }[] = [
           }
           @case ('labor') {
             <erp-line-grid [columns]="timeColumns" [rows]="times()" (rowsChange)="times.set($event)" [newRow]="newTime" />
-            <p class="muted">Hours at the rate become labour cost of the project. Wages are still paid through payroll or expenses.</p>
+            <p class="muted">Hours at the rate become labour cost of the project. Wages are still paid through payroll or expenses. Give a bill rate to charge the hours to the customer.</p>
+          }
+          @case ('time_bill') {
+            <p class="sum" data-time-bill-sum>Bill {{ money(p.totals.unbilled) }} to {{ p.customer_name || 'the customer' }}</p>
+            <p class="muted">Every timesheet hour with a bill rate and every cost marked "bill to the customer" that is not billed yet goes on this bill.
+              @if (!isZero(p.customer_advance)) { The customer has paid {{ money(p.customer_advance) }} ahead; it is used first.}</p>
           }
           @case ('bill') {
             <table class="erp-table" aria-label="Work done">
@@ -242,6 +254,7 @@ const ACTIONS: { kind: EntryKind; label: string }[] = [
     .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: var(--sp-3); margin-bottom: var(--sp-3); }
     .over { color: var(--danger); }
     .done { width: 150px; }
+    .chk { font-size: 13px; align-self: end; padding-bottom: var(--sp-2); }
     .sum { font-weight: 600; margin: var(--sp-3) 0 0; }
     .err { color: var(--danger); margin: var(--sp-2) 0; }
   `,
@@ -271,7 +284,8 @@ export class ProjectDetailPage {
   protected readonly timeColumns: LineColumn<TimeRow>[] = [
     { key: 'worker', header: 'Who worked', type: 'text', placeholder: 'Name or trade' },
     { key: 'qty', header: 'Hours', type: 'decimal', width: '120px', precision: 2 },
-    { key: 'rate', header: 'Rate per hour', type: 'decimal', width: '140px', precision: 2 },
+    { key: 'rate', header: 'Cost per hour', type: 'decimal', width: '130px', precision: 2 },
+    { key: 'billRate', header: 'Bill rate', type: 'decimal', width: '130px', precision: 2 },
     { key: 'amount', header: 'Amount', type: 'readonly', width: '130px', numeric: true, format: (r) => (r.qty && r.rate ? formatMoney(dec(r.qty).times(dec(r.rate))) : '') },
   ];
 
@@ -298,6 +312,7 @@ export class ProjectDetailPage {
   protected readonly amount = signal('');
   protected readonly note = signal('');
   protected readonly paidFrom = signal<string | null>('cash');
+  protected readonly billable = signal(false);
   protected readonly mats = signal<MatRow[]>([blankMat()]);
   protected readonly times = signal<TimeRow[]>([blankTime()]);
   protected readonly done = signal<string[]>([]);
@@ -345,6 +360,12 @@ export class ProjectDetailPage {
     return KIND_LABEL[e.kind] ?? e.kind;
   }
 
+  /** Says whether a timesheet or cost is still to be billed on. */
+  protected billNote(e: Entry): string {
+    if (this.isZero(e.billable_amount)) return '';
+    return e.billed ? ' · billed' : ` · to bill ${formatMoney(e.billable_amount)}`;
+  }
+
   protected heldHint(p: Project): string {
     return this.amount() && !this.isZero(p.retention_pct) ? `${formatMoney(retentionOf(this.amount(), p.retention_pct))} is held back (${trimZeros(p.retention_pct)}%).` : '';
   }
@@ -368,6 +389,7 @@ export class ProjectDetailPage {
     this.amount.set(kind === 'retention_bill' && p && !this.isZero(p.totals.retention_receivable) ? trimZeros(p.totals.retention_receivable) : '');
     this.note.set('');
     this.paidFrom.set('cash');
+    this.billable.set(false);
     this.mats.set([blankMat()]);
     this.times.set([blankTime()]);
     this.done.set([]);
@@ -389,7 +411,7 @@ export class ProjectDetailPage {
       case 'labor':
         e.lines = this.times()
           .filter((t) => t.worker.trim() || t.qty)
-          .map((t) => ({ worker: t.worker.trim(), qty: t.qty, rate: t.rate }));
+          .map((t) => ({ worker: t.worker.trim(), qty: t.qty, rate: t.rate, bill_rate: t.billRate }));
         break;
       case 'bill':
         e.lines = (this.project()?.boq ?? []).map((l, i) => ({ boq_line_id: l.id, qty: this.done()[i] ?? '' })).filter((l) => l.qty !== '');
@@ -407,6 +429,7 @@ export class ProjectDetailPage {
         e.amount = this.amount();
         e.description = this.note().trim();
         e.paid_from = this.paidFrom() ?? 'cash';
+        if (this.billable()) e.billable = true;
         break;
       case 'retention_bill':
         e.amount = this.amount();

@@ -35,5 +35,7 @@ describe('projects (X11)', () => {
     expect(entryProblem({ kind: 'subcontract', date, party_id: 'v', amount: '0' })).toBe('Give the amount.');
     expect(entryProblem({ kind: 'expense', date, amount: '4000' })).toBe('Say what the money was spent on.');
     expect(entryProblem({ kind: 'retention_bill', date, amount: '10000' })).toBeNull();
+    expect(entryProblem({ kind: 'time_bill', date })).toBeNull();
+    expect(entryProblem({ kind: 'labor', date, lines: [{ worker: 'Developer', qty: '30', rate: '2000', bill_rate: '5000' }] })).toBeNull();
   });
 });

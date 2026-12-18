@@ -30,6 +30,7 @@ export const NAV: NavGroup[] = [
       { label: 'Sales Orders', route: '/sales/orders', permission: 'sales.order.view', keywords: 'so order reserve backorder' },
       { label: 'Deliveries', route: '/sales/deliveries', permission: 'sales.delivery.view', keywords: 'dispatch delivery note challan send' },
       { label: 'Invoices', route: '/sales/invoices', permission: 'sales.invoice.view', keywords: 'sales bills receipts history cancel' },
+      { label: 'Recurring Invoices', route: '/sales/recurring', permission: 'sales.invoice.view', keywords: 'repeat retainer subscription monthly support rent contract standing automatic' },
       { label: 'Returns', route: '/sales/returns', permission: ['sales.return.view', 'sales.return.post'], keywords: 'return refund credit note sale back' },
       { label: 'Pre-orders', route: '/sales/preorders', permission: 'sales.preorder.view', keywords: 'bakery cake custom order advance deposit pickup birthday booking' },
       { label: 'On Approval', route: '/sales/approval', permission: ['sales.approval_note.view', 'sales.approval_note.post'], keywords: 'approval trial take home decide return keep' },

@@ -175,6 +175,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/sales/doc-lists.page').then((m) => m.DeliveryListPage),
       },
       {
+        path: 'sales/recurring',
+        title: 'Recurring Invoices',
+        canActivate: [permissionGuard('sales.invoice.view')],
+        loadComponent: () => import('./features/sales/recurring.page').then((m) => m.RecurringPage),
+      },
+      {
         path: 'sales/commissions',
         title: 'Commissions',
         canActivate: [permissionGuard('sales.commission.view')],
