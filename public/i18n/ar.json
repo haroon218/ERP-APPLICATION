@@ -142,6 +142,7 @@
       "kitchens": "المطابخ",
       "coupons": "القسائم",
       "modules": "الوحدات",
+      "notificationRules": "قواعد الإشعارات",
       "apiKeys": "مفاتيح API",
       "webhooks": "ويب هوك",
       "extraFields": "حقول إضافية",

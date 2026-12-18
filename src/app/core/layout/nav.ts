@@ -171,6 +171,7 @@ export const NAV: NavGroup[] = [
       { label: 'Promotions', route: '/settings/promotions', permission: 'inventory.promotion.view', keywords: 'shop supermarket offer sale bogo buy one get one mix and match happy hour discount' },
       { label: 'Loyalty and Gift Cards', route: '/settings/loyalty', permission: 'pos.stored_value.manage', keywords: 'points reward member gift card voucher block lost card' },
       { label: 'Fiscal Devices', route: '/settings/fiscal', permission: 'pos.fiscal.manage', keywords: 'fbr zatca tax authority fiscal invoice number qr pos id integration receipt report' },
+      { label: 'Notification Rules', route: '/settings/notification-rules', permission: 'core.notification_rule.edit', keywords: 'alerts tell email low stock credit limit bell' },
       { label: 'API Keys', route: '/settings/api-keys', permission: 'core.api_key.view', keywords: 'integration token connect program developer' },
       { label: 'Webhooks', route: '/settings/webhooks', permission: 'core.webhook.view', keywords: 'integration notify program callback developer' },
       { label: 'Coupons', route: '/settings/coupons', permission: 'pos.coupon.manage', keywords: 'restaurant shop coupon voucher promo code discount offer' },
