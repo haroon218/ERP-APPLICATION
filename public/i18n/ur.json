@@ -150,7 +150,11 @@
       "warrantyClaims": "وارنٹی کلیمز",
       "preorders": "پیشگی آرڈر",
       "bakePlan": "بیکنگ پلان",
-      "dayendWaste": "دن کے آخر کا ضیاع"
+      "dayendWaste": "دن کے آخر کا ضیاع",
+      "planningMrp": "منصوبہ بندی (MRP)",
+      "subcontracting": "باہر سے کام",
+      "workCenters": "ورک سینٹر",
+      "routings": "پیداواری مراحل"
     }
   },
   "supervisor": {

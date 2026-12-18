@@ -27,6 +27,7 @@ import { dateOnly, rfc3339 } from '../../shared/util/dates';
 import { dec, formatMoney, formatQty, toQtyString } from '../../shared/util/decimal';
 import { loadState, today } from '../../shared/util/load';
 import { statusLabel, statusTone } from '../../shared/util/status';
+import { trimZeros } from '../../shared/util/doc-lines';
 import { submitState } from '../../shared/util/submit';
 import { CompleteRequest, IssueRequest, MfgApi, WORK_ORDER_STEPS, WorkOrder, materialsToIssue, workOrderActions } from './mfg.api';
 
@@ -202,6 +203,25 @@ const CONFIRM: Record<HeaderAction, { label: string; text: string }> = {
           </erp-card>
         }
 
+        @if (qcPending(); as pending) {
+          <erp-card title="Quality check" data-qc>
+            <erp-problem-note [problem]="qcSubmit.problem()" />
+            <p class="muted">{{ pending }} made and waiting for inspection: they cannot be sold or used until they pass.</p>
+            <div class="doc-head">
+              <erp-form-field label="Passed" [error]="qcSubmit.errors()['qty']">
+                <erp-decimal-input [(value)]="qcAccept" [precision]="6" ariaLabel="Passed" />
+              </erp-form-field>
+              <erp-form-field label="Rejected" hint="Rejected units go to damaged stock.">
+                <erp-decimal-input [(value)]="qcReject" [precision]="6" ariaLabel="Rejected" />
+              </erp-form-field>
+              <erp-form-field label="Notes">
+                <erp-input [(value)]="qcNotes" ariaLabel="Inspection notes" />
+              </erp-form-field>
+            </div>
+            <button erp-button variant="primary" type="button" data-inspect [loading]="qcSubmit.saving()" (click)="inspect()">Record inspection</button>
+          </erp-card>
+        }
+
         @if (can('complete')) {
           <erp-card title="Record output">
             <erp-problem-note [problem]="doneSubmit.problem()" />
@@ -291,6 +311,17 @@ export class WorkOrderDetailPage {
   protected readonly expiry = signal('');
   protected readonly final = signal(false);
 
+  protected readonly qcSubmit = submitState();
+  protected readonly qcAccept = signal('');
+  protected readonly qcReject = signal('');
+  protected readonly qcNotes = signal('');
+  /** Units waiting for QC, formatted, when this user may inspect them; empty otherwise. */
+  protected readonly qcPending = computed(() => {
+    const w = this.state.data();
+    if (!w?.qc_required || !dec(w.qty_qc_pending ?? '0').gt(0) || !this.auth.can('mfg.work_order.post')) return '';
+    return formatQty(w.qty_qc_pending!);
+  });
+
   private readonly actions = computed(() => {
     const w = this.state.data();
     return w ? workOrderActions(w) : [];
@@ -333,6 +364,7 @@ export class WorkOrderDetailPage {
   private loaded(w: WorkOrder): void {
     this.issueRows.set(materialsToIssue(w));
     this.opSeq.set((w.operations ?? []).find((o) => o.status !== 'done')?.seq ?? w.operations?.[0]?.seq ?? null);
+    this.qcAccept.set(dec(w.qty_qc_pending ?? '0').gt(0) ? trimZeros(w.qty_qc_pending!) : '');
     const left = dec(w.qty_planned).minus(dec(w.qty_done));
     this.doneQty.set(left.gt(0) ? left.toString() : '');
     const ids = [w.item_id, ...(w.materials ?? []).map((m) => m.item_id)].filter((id) => !this.names()[id]);
@@ -425,6 +457,21 @@ export class WorkOrderDetailPage {
         this.opMinutes.set('');
         this.opDone.set(false);
         this.toast.success('Time recorded');
+      },
+    );
+  }
+
+  protected inspect(): void {
+    const a = this.qcAccept() || '0', r = this.qcReject() || '0';
+    if (!this.qcSubmit.check(dec(a).plus(dec(r)).lte(0) ? { qty: 'Enter how many passed or were rejected.' } : {})) return;
+    this.qcSubmit.run(
+      (key) => this.api.inspect(this.id(), { date: rfc3339(today()), accept_qty: a, reject_qty: r, notes: this.qcNotes().trim() || undefined }, key),
+      (next) => {
+        this.state.set(next);
+        this.loaded(next);
+        this.qcReject.set('');
+        this.qcNotes.set('');
+        this.toast.success('Inspection recorded', `${trimZeros(a)} passed, ${trimZeros(r)} rejected.`);
       },
     );
   }

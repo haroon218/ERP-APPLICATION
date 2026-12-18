@@ -43,6 +43,30 @@ export const MAKE_ROUTES: Routes = [
     loadComponent: () => import('../bakery/bake-plan.page').then((m) => m.BakePlanPage),
   },
   {
+    path: 'work-centers',
+    title: 'Work centers',
+    canActivate: [permissionGuard('mfg.work_center.view')],
+    loadComponent: () => import('./work-centers.page').then((m) => m.WorkCentersPage),
+  },
+  {
+    path: 'routings',
+    title: 'Routings',
+    canActivate: [permissionGuard('mfg.routing.view')],
+    loadComponent: () => import('./routings.page').then((m) => m.RoutingsPage),
+  },
+  {
+    path: 'mrp',
+    title: 'Planning',
+    canActivate: [permissionGuard('mfg.mrp.view')],
+    loadComponent: () => import('./mrp.page').then((m) => m.MrpPage),
+  },
+  {
+    path: 'subcontracting',
+    title: 'Subcontracting',
+    canActivate: [permissionGuard('mfg.subcontract.view')],
+    loadComponent: () => import('./subcontract.page').then((m) => m.SubcontractPage),
+  },
+  {
     path: 'work-orders',
     title: 'Work orders',
     canActivate: [permissionGuard('mfg.work_order.view')],

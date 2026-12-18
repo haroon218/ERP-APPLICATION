@@ -150,7 +150,11 @@
       "warrantyClaims": "مطالبات الضمان",
       "preorders": "الطلبات المسبقة",
       "bakePlan": "خطة الخبز",
-      "dayendWaste": "هدر نهاية اليوم"
+      "dayendWaste": "هدر نهاية اليوم",
+      "planningMrp": "التخطيط (MRP)",
+      "subcontracting": "التصنيع لدى الغير",
+      "workCenters": "مراكز العمل",
+      "routings": "مسارات التصنيع"
     }
   },
   "supervisor": {

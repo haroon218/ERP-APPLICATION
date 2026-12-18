@@ -5,7 +5,9 @@ import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { ToastService } from '../../core/notify/toast.service';
 import { ItemRow, itemDetail, itemLabel, LookupApi, toItemRef } from '../../shared/data/lookup.api';
 import { MoneyPipe } from '../../shared/pipes/format.pipes';
-import { ButtonComponent, CardComponent, DecimalInputComponent, FormFieldComponent, LineColumn, LineGridComponent, SkeletonComponent } from '../../shared/ui';
+import { ButtonComponent, CardComponent, DecimalInputComponent, FormFieldComponent, LineColumn, LineGridComponent, SelectComponent, SkeletonComponent } from '../../shared/ui';
+import { trimZeros } from '../../shared/util/doc-lines';
+import { Routing, ShopfloorApi } from '../assembly/shopfloor.api';
 import { dec } from '../../shared/util/decimal';
 import { ItemDetail, ItemsApi } from './items.api';
 import { Bom, PartRow, RecipeApi, blankPart, laborOf, recipeBody, recipeCost } from './recipe.api';
@@ -15,12 +17,14 @@ import { Bom, PartRow, RecipeApi, blankPart, laborOf, recipeBody, recipeCost } f
  * as a bundle and takes its parts out of stock when sold (Scenarios 1, 4, 5). Saving makes a new recipe
  * version; documents already posted keep the version they used.
  */
+const NIL = '00000000-0000-0000-0000-000000000000';
+
 @Component({
   selector: 'erp-recipe-card',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MoneyPipe, ButtonComponent, CardComponent, DecimalInputComponent, FormFieldComponent, LineGridComponent, SkeletonComponent],
+  imports: [MoneyPipe, ButtonComponent, CardComponent, DecimalInputComponent, FormFieldComponent, LineGridComponent, SelectComponent, SkeletonComponent],
   template: `
-    <erp-card [title]="combo() ? 'What is in the combo' : 'Parts of one kit'" [flush]="true">
+    <erp-card [title]="combo() ? 'What is in the combo' : item().item_type === 'kit' ? 'Parts of one kit' : 'Recipe: parts of one unit'" [flush]="true">
       @if (loadError(); as p) {
         <div class="pad">
           <div class="note note-danger" role="alert">
@@ -48,7 +52,7 @@ import { Bom, PartRow, RecipeApi, blankPart, laborOf, recipeBody, recipeCost } f
         }
         <div class="foot">
           @if (!combo()) {
-            <erp-form-field label="Labor per kit" hint="Paid work to put one kit together.">
+            <erp-form-field [label]="item().item_type === 'kit' ? 'Labor per kit' : 'Labor per unit'" [hint]="item().item_type === 'kit' ? 'Paid work to put one kit together.' : 'Paid work to make one unit, when no routing charges it.'">
               <erp-decimal-input [(value)]="labor" [precision]="2" [disabled]="!canEdit()" ariaLabel="Labor per kit" />
             </erp-form-field>
           }
@@ -66,6 +70,14 @@ import { Bom, PartRow, RecipeApi, blankPart, laborOf, recipeBody, recipeCost } f
             <dt>Margin</dt>
             <dd [class.neg]="negative()">{{ cost().margin | money }}@if (cost().marginPct) {<span class="muted"> ({{ cost().marginPct }}%)</span>}</dd>
           </dl>
+          @if (!combo() && routings().length) {
+            <div class="make" data-make>
+              <erp-form-field label="Routing" hint="The steps work orders follow (Make → Routings).">
+                <erp-select [options]="routingOptions()" [value]="routingId() ?? ''" (valueChange)="routingId.set($event || null)" [disabled]="!canEdit()" ariaLabel="Routing" />
+              </erp-form-field>
+              <label class="chk"><input type="checkbox" [checked]="qc()" [disabled]="!canEdit()" (change)="qc.set($any($event.target).checked)" /> Hold what is made for a quality check</label>
+            </div>
+          }
           @if (canEdit()) {
             <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">Save parts</button>
           }
@@ -107,6 +119,18 @@ import { Bom, PartRow, RecipeApi, blankPart, laborOf, recipeBody, recipeCost } f
     .neg {
       color: var(--danger);
     }
+    .make {
+      display: grid;
+      gap: var(--sp-2);
+      grid-column: 1 / -1;
+      max-width: 420px;
+    }
+    .chk {
+      display: inline-flex;
+      gap: var(--sp-2);
+      align-items: center;
+      font-size: 13px;
+    }
     .line-error {
       margin: 0;
       padding: var(--sp-2) var(--sp-3);
@@ -128,6 +152,12 @@ export class RecipeCardComponent {
   private readonly toast = inject(ToastService);
 
   readonly item = input.required<ItemDetail>();
+  private readonly shop = inject(ShopfloorApi);
+  /** Manufacturing (X8): the product's routings, the one its work orders follow, and QC on their output. */
+  protected readonly routings = signal<Routing[]>([]);
+  protected readonly routingOptions = computed(() => [{ value: '', label: 'No routing' }, ...this.routings().map((r) => ({ value: r.id, label: `${r.code} · ${r.name}` }))]);
+  protected readonly routingId = signal<string | null>(null);
+  protected readonly qc = signal(false);
 
   protected readonly newRow = blankPart;
   protected readonly rows = signal<PartRow[]>([blankPart()]);
@@ -160,6 +190,7 @@ export class RecipeCardComponent {
     effect(() => {
       const id = this.item().id;
       untracked(() => this.load(id));
+      if (this.auth.can('mfg.routing.view')) untracked(() => this.shop.routings(id).subscribe({ next: (r) => this.routings.set(r), error: () => this.routings.set([]) }));
     });
   }
 
@@ -179,6 +210,8 @@ export class RecipeCardComponent {
   private fill(bom: Bom | null): void {
     this.version.set(bom?.version ?? null);
     this.labor.set(laborOf(bom));
+    this.routingId.set(bom?.routing_id && bom.routing_id !== NIL ? bom.routing_id : null);
+    this.qc.set(!!bom?.qc_required);
     const lines = bom?.lines ?? [];
     if (!lines.length) {
       this.rows.set([blankPart()]);
@@ -187,7 +220,7 @@ export class RecipeCardComponent {
     }
     forkJoin(lines.map((l) => this.items.get(l.item_id))).subscribe({
       next: (parts) => {
-        this.rows.set(lines.map((l, i) => ({ ...blankPart(), item: toItemRef(parts[i] as unknown as ItemRow), qty: l.qty.replace(/\.?0+$/, '') || l.qty, packing: l.is_packing ? 'yes' : 'no' })));
+        this.rows.set(lines.map((l, i) => ({ ...blankPart(), item: toItemRef(parts[i] as unknown as ItemRow), qty: trimZeros(l.qty), packing: l.is_packing ? 'yes' : 'no' })));
         this.loading.set(false);
       },
       error: (e: unknown) => {
@@ -210,7 +243,7 @@ export class RecipeCardComponent {
     }
     this.saving.set(true);
     this.saveError.set(null);
-    this.api.save(recipeBody(item.id, item.item_type, this.rows(), this.labor())).subscribe({
+    this.api.save(recipeBody(item.id, item.item_type, this.rows(), this.labor(), { routingId: this.routingId(), qc: this.qc() })).subscribe({
       next: (bom) => {
         this.saving.set(false);
         this.toast.success('Parts saved', `Recipe version ${bom.version} is used from now on.`);

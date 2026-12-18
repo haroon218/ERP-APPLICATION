@@ -81,6 +81,11 @@ export interface WorkOrder {
   standard_cost: string;
   actual_cost: string;
   variance: string;
+  /** Output waits in stock state "qc" until it is inspected (X8). */
+  qc_required?: boolean;
+  qty_qc_pending?: string;
+  qty_qc_accepted?: string;
+  qty_qc_rejected?: string;
   materials: WorkOrderMaterial[] | null;
   operations: WorkOrderOperation[] | null;
 }
@@ -209,6 +214,11 @@ export class MfgApi {
 
   operation(id: string, body: OperationRequest, idempotencyKey: string): Observable<WorkOrder> {
     return this.api.post<WorkOrder>(`/mfg/work-orders/${id}/operations`, clean(body), { silent: true, idempotencyKey });
+  }
+
+  /** QC decision on output waiting for inspection; the batch is found by the server when there is one. */
+  inspect(id: string, body: { date: string; accept_qty: string; reject_qty: string; notes?: string }, idempotencyKey: string): Observable<WorkOrder> {
+    return this.api.post<WorkOrder>(`/mfg/work-orders/${id}/inspections`, clean(body), { silent: true, idempotencyKey });
   }
 
   complete(id: string, body: CompleteRequest, idempotencyKey: string): Observable<TransformResult> {

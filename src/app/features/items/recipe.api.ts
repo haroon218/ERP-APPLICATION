@@ -32,6 +32,9 @@ export interface Bom {
   output_qty: string;
   is_default: boolean;
   is_active: boolean;
+  /** Manufacturing (X8): the routing work orders follow, and whether their output waits for QC. */
+  routing_id?: string | null;
+  qc_required?: boolean;
   lines: BomLine[] | null;
   charges: BomCharge[] | null;
 }
@@ -43,6 +46,8 @@ export interface BomRequest {
   output_qty: string;
   lines: { item_id: string; qty: string; uom?: string; is_packing?: boolean }[];
   charges?: { type: string; description: string; amount_per_unit: string }[];
+  routing_id?: string;
+  qc_required?: boolean;
 }
 
 /** One part in the recipe editor. */
@@ -62,7 +67,7 @@ export function recipeKind(itemType: string): 'assembly' | 'virtual' | null {
 }
 
 /** The POST /mfg/boms body for one unit of the item. Labor is a kit cost only: a combo is not made. */
-export function recipeBody(itemId: string, itemType: string, rows: PartRow[], laborPerUnit: string): BomRequest {
+export function recipeBody(itemId: string, itemType: string, rows: PartRow[], laborPerUnit: string, make: { routingId?: string | null; qc?: boolean } = {}): BomRequest {
   const kind = recipeKind(itemType) ?? 'assembly';
   const labor = kind === 'assembly' && dec(laborPerUnit).gt(0) ? toFixed(laborPerUnit, 4) : '';
   return {
@@ -73,6 +78,8 @@ export function recipeBody(itemId: string, itemType: string, rows: PartRow[], la
       .filter((r) => r.item && r.qty !== '')
       .map((r) => ({ item_id: r.item!.id, qty: r.qty, uom: r.item!.base_uom_code || undefined, is_packing: r.packing === 'yes' || undefined })),
     charges: labor ? [{ type: 'labor', description: 'Labor', amount_per_unit: labor }] : undefined,
+    routing_id: kind === 'assembly' && make.routingId ? make.routingId : undefined,
+    qc_required: kind === 'assembly' && make.qc ? true : undefined,
   };
 }
 

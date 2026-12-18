@@ -150,7 +150,11 @@
       "warrantyClaims": "Warranty Claims",
       "preorders": "Pre-orders",
       "bakePlan": "Bake Plan",
-      "dayendWaste": "Day-end Waste"
+      "dayendWaste": "Day-end Waste",
+      "planningMrp": "Planning (MRP)",
+      "subcontracting": "Subcontracting",
+      "workCenters": "Work Centers",
+      "routings": "Routings"
     }
   },
   "supervisor": {

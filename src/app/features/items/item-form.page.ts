@@ -346,7 +346,8 @@ export class ItemFormPage {
   });
   protected readonly recipeItem = computed(() => {
     const d = this.detail();
-    return d && recipeKind(d.item_type) ? d : null;
+    // Kits and combos, and any item made from other items (the recipe section switched on, X8).
+    return d && (recipeKind(d.item_type) || d.features?.['recipe']) ? d : null;
   });
   private version = 0;
   private options: {
