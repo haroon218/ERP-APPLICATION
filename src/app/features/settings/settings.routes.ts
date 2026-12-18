@@ -22,6 +22,7 @@ const modules = () => import('./modules.page').then((m) => m.ModulesPage);
 const customerGroups = () => import('./customer-groups.page').then((m) => m.CustomerGroupsPage);
 const promotions = () => import('./promotions.page').then((m) => m.PromotionsPage);
 const loyalty = () => import('./loyalty.page').then((m) => m.LoyaltyPage);
+const fiscal = () => import('./fiscal.page').then((m) => m.FiscalPage);
 const coupons = () => import('./coupons.page').then((m) => m.CouponsPage);
 const kitchens = () => import('./kitchens.page').then((m) => m.KitchensPage);
 
@@ -59,6 +60,7 @@ export const SETTINGS_ROUTES: Routes = [
       { path: 'customer-groups', title: 'Customer Groups', canActivate: [permissionGuard('core.customer.view')], loadComponent: customerGroups },
       { path: 'promotions', title: 'Promotions', canActivate: [permissionGuard('inventory.promotion.view')], loadComponent: promotions },
       { path: 'loyalty', title: 'Loyalty and gift cards', canActivate: [permissionGuard('pos.stored_value.manage')], loadComponent: loyalty },
+      { path: 'fiscal', title: 'Fiscal Devices', canActivate: [permissionGuard('pos.fiscal.manage')], loadComponent: fiscal },
       { path: 'coupons', title: 'Coupons', canActivate: [permissionGuard('pos.coupon.manage')], loadComponent: coupons },
       { path: 'kitchens', title: 'Kitchens', canActivate: [permissionGuard('pos.kitchen.setup')], loadComponent: kitchens },
       { path: 'delivery', title: 'Delivery', canActivate: [permissionGuard('pos.delivery.setup')], loadComponent: delivery },
