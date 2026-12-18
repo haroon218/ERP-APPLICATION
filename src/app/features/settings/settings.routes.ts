@@ -20,6 +20,8 @@ const deals = () => import('./deals.page').then((m) => m.DealsPage);
 const delivery = () => import('./delivery.page').then((m) => m.DeliveryPage);
 const modules = () => import('./modules.page').then((m) => m.ModulesPage);
 const customerGroups = () => import('./customer-groups.page').then((m) => m.CustomerGroupsPage);
+const apiKeys = () => import('./api-keys.page').then((m) => m.ApiKeysPage);
+const webhooks = () => import('./webhooks.page').then((m) => m.WebhooksPage);
 const customFields = () => import('./custom-fields.page').then((m) => m.CustomFieldsPage);
 const paymentTerms = () => import('./payment-terms.page').then((m) => m.PaymentTermsPage);
 const promotions = () => import('./promotions.page').then((m) => m.PromotionsPage);
@@ -60,6 +62,8 @@ export const SETTINGS_ROUTES: Routes = [
       { path: 'deals', title: 'Deals', canActivate: [permissionGuard('pos.menu.manage')], loadComponent: deals },
       { path: 'modules', title: 'Modules', canActivate: [permissionGuard('core.settings.manage')], loadComponent: modules },
       { path: 'customer-groups', title: 'Customer Groups', canActivate: [permissionGuard('core.customer.view')], loadComponent: customerGroups },
+      { path: 'api-keys', title: 'API Keys', canActivate: [permissionGuard('core.api_key.view')], loadComponent: apiKeys },
+      { path: 'webhooks', title: 'Webhooks', canActivate: [permissionGuard('core.webhook.view')], loadComponent: webhooks },
       { path: 'extra-fields', title: 'Extra Fields', canActivate: [permissionGuard('core.custom_field.view')], loadComponent: customFields },
       { path: 'payment-terms', title: 'Payment Terms', canActivate: [permissionGuard('core.party.view')], loadComponent: paymentTerms },
       { path: 'promotions', title: 'Promotions', canActivate: [permissionGuard('inventory.promotion.view')], loadComponent: promotions },

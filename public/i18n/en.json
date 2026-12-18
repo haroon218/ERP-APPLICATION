@@ -142,6 +142,8 @@
       "kitchens": "Kitchens",
       "coupons": "Coupons",
       "modules": "Modules",
+      "apiKeys": "API Keys",
+      "webhooks": "Webhooks",
       "extraFields": "Extra Fields",
       "paymentTerms": "Payment Terms",
       "promotions": "Promotions",

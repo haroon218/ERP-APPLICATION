@@ -142,6 +142,8 @@
       "kitchens": "المطابخ",
       "coupons": "القسائم",
       "modules": "الوحدات",
+      "apiKeys": "مفاتيح API",
+      "webhooks": "ويب هوك",
       "extraFields": "حقول إضافية",
       "paymentTerms": "شروط الدفع",
       "promotions": "العروض",
