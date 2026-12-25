@@ -72,6 +72,11 @@ export class ApiClient {
     return this.http.get(this.base + path, { params: toParams(query), context: ctx({ silent: true }), responseType: 'text' });
   }
 
+  /** A file the API sends as bytes (Excel exports). Errors are left to the caller. */
+  blob(path: string, query?: Query): Observable<Blob> {
+    return this.http.get(this.base + path, { params: toParams(query), context: ctx({ silent: true }), responseType: 'blob' });
+  }
+
   list<T>(path: string, query?: Query, opts?: RequestOptions): Observable<Page<T>> {
     return this.get<WirePage<T>>(path, query, opts).pipe(map((body) => toPage(body)));
   }
