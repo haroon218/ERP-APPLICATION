@@ -5,7 +5,7 @@ import { ContextStore } from '../../core/context/context.store';
 import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { ToastService } from '../../core/notify/toast.service';
 import { ItemRef, LookupApi, itemDetail, itemLabel } from '../../shared/data/lookup.api';
-import { AutocompleteComponent, ButtonComponent, CardComponent, DecimalInputComponent, DialogComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent } from '../../shared/ui';
+import { AutocompleteComponent, BadgeComponent, ButtonComponent, CardComponent, DecimalInputComponent, DialogComponent, EmptyStateComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent, SkeletonComponent } from '../../shared/ui';
 import { trimZeros } from '../../shared/util/doc-lines';
 import { Routing, RoutingOp, ShopfloorApi, WorkCenter, routingOps, routingProblem } from './shopfloor.api';
 
@@ -25,45 +25,62 @@ const blankStep = (): StepRow => ({ work_center_id: null, description: '', setup
 @Component({
   selector: 'erp-routings-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, AutocompleteComponent, ButtonComponent, CardComponent, DecimalInputComponent, DialogComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent],
+  imports: [RouterLink, AutocompleteComponent, ButtonComponent, CardComponent, DecimalInputComponent, DialogComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent, BadgeComponent, EmptyStateComponent, ErrorStateComponent, SkeletonComponent],
   template: `
-    <erp-page-header title="Routings" subtitle="The steps each product goes through, on which work center, and how long they take.">
+    <erp-page-header title="Routings" subtitle="The steps each product goes through, on which work center, and how long they take">
       <a erp-button routerLink="/make/work-centers">Work centers</a>
       @if (canCreate) {<button erp-button variant="primary" type="button" data-new-routing [disabled]="!centers().length" (click)="start()">New routing</button>}
     </erp-page-header>
-    @if (error(); as p) {<p class="err" role="alert">{{ p.detail || p.title }}</p>}
-    @if (!centers().length) {<p class="muted">Add work centers first: each step of a routing runs on one.</p>}
-    @for (r of rows(); track r.id) {
-      <erp-card [title]="r.item_name + ' (' + r.item_code + ') · ' + r.code + (r.name !== r.code ? ' · ' + r.name : '')" [flush]="true">
-        <table class="erp-table" [attr.aria-label]="'Routing ' + r.code">
-          <thead><tr><th>Step</th><th>Work center</th><th>What is done</th><th class="num">Setup min</th><th class="num">Min per unit</th><th class="num">For 10</th></tr></thead>
-          <tbody>
-            @for (o of r.operations; track o.seq) {
-              <tr>
-                <td>{{ o.seq }}</td>
-                <td>{{ o.work_center_name }} <span class="muted">({{ o.work_center_code }})</span></td>
-                <td>{{ o.description }}</td>
-                <td class="num">{{ qty(o.setup_minutes) }}</td>
-                <td class="num">{{ qty(o.run_minutes_per_unit) }}</td>
-                <td class="num">{{ forTen(o) }}</td>
-              </tr>
-            }
-          </tbody>
-        </table>
-      </erp-card>
-    } @empty {
-      @if (centers().length) {<erp-card><p class="muted">No routings yet. A routing turns time on the shop floor into the cost of what is made.</p></erp-card>}
-    }
+    <div class="doc-stack">
+      @if (error(); as p) {
+        <erp-error-state [problem]="p" (retry)="load()" />
+      } @else if (loading()) {
+        <erp-card><erp-skeleton [lines]="4" height="24px" /></erp-card>
+      } @else if (!rows().length) {
+        <erp-card>
+          @if (centers().length) {
+            <erp-empty-state title="No routings yet" message="A routing turns time on the shop floor into the cost of what is made. A recipe names its routing, and a work order copies the steps.">
+              @if (canCreate) {<button erp-button type="button" (click)="start()">New routing</button>}
+            </erp-empty-state>
+          } @else {
+            <erp-empty-state title="Add work centers first" message="Each step of a routing runs on a machine or a bench."><a erp-button routerLink="/make/work-centers">Work centers</a></erp-empty-state>
+          }
+        </erp-card>
+      } @else {
+        @for (r of rows(); track r.id) {
+          <erp-card [title]="r.item_name" [subtitle]="r.code + (r.name !== r.code ? ' · ' + r.name : '')" [flush]="true">
+            @if (r.is_default) {<erp-badge card-actions tone="success">In use</erp-badge>}
+            <div class="wide">
+              <table class="erp-table" [attr.aria-label]="'Routing ' + r.code">
+                <thead><tr><th>Step</th><th>Work center</th><th>What is done</th><th class="num">Setup min</th><th class="num">Min per unit</th><th class="num">For 10</th></tr></thead>
+                <tbody>
+                  @for (o of r.operations; track o.seq) {
+                    <tr>
+                      <td>{{ o.seq }}</td>
+                      <td>{{ o.work_center_name }} <span class="muted">{{ o.work_center_code }}</span></td>
+                      <td>{{ o.description }}</td>
+                      <td class="num">{{ qty(o.setup_minutes) }}</td>
+                      <td class="num">{{ qty(o.run_minutes_per_unit) }}</td>
+                      <td class="num">{{ forTen(o) }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </erp-card>
+        }
+      }
+    </div>
 
-    <erp-dialog title="New routing" [(visible)]="formOpen" width="820px">
-      <div class="doc-head">
+    <erp-dialog title="New routing" [(visible)]="formOpen" [side]="true" width="860px">
+      <div class="grid">
         <erp-form-field label="Product" [required]="true">
           <erp-autocomplete [search]="lookups.searchItems" [display]="itemLabel" [detail]="itemDetail" [(selected)]="item" ariaLabel="Product" />
         </erp-form-field>
         <erp-form-field label="Code" [required]="true"><erp-input [(value)]="fCode" ariaLabel="Routing code" placeholder="R-TABLE" /></erp-form-field>
         <erp-form-field label="Name"><erp-input [(value)]="fName" ariaLabel="Routing name" placeholder="Cut and assemble" /></erp-form-field>
       </div>
-      <table class="erp-table" aria-label="Steps">
+      <div class="wide steps"><table class="erp-table" aria-label="Steps">
         <thead><tr><th>Step</th><th>Work center</th><th>What is done</th><th class="num">Setup min</th><th class="num">Min per unit</th><th></th></tr></thead>
         <tbody>
           @for (s of steps(); track $index; let i = $index) {
@@ -77,9 +94,9 @@ const blankStep = (): StepRow => ({ work_center_id: null, description: '', setup
             </tr>
           }
         </tbody>
-      </table>
+      </table></div>
       <p><button erp-button size="sm" type="button" data-add-step (click)="addStep()">Add step</button></p>
-      @if (fError()) {<p class="err" role="alert">{{ fError() }}</p>}
+      @if (fError()) {<div class="note note-danger" role="alert">{{ fError() }}</div>}
       <div dialog-footer>
         <button erp-button type="button" (click)="formOpen.set(false)">Go back</button>
         <button erp-button variant="primary" type="button" data-save-routing [loading]="busy()" (click)="save()">Save routing</button>
@@ -87,8 +104,12 @@ const blankStep = (): StepRow => ({ work_center_id: null, description: '', setup
     </erp-dialog>
   `,
   styles: `
-    .err { color: var(--danger); }
-    erp-card { display: block; margin-bottom: var(--sp-3); }
+    .wide { overflow-x: auto; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: var(--sp-3) var(--sp-4); }
+    .steps { margin-block-start: var(--sp-4); }
+    .steps table { min-width: 720px; }
+    .steps td:nth-child(2) { width: 200px; }
+    .steps .num { width: 110px; }
   `,
 })
 export class RoutingsPage {
@@ -104,6 +125,7 @@ export class RoutingsPage {
   protected readonly centers = signal<WorkCenter[]>([]);
   protected readonly centerOptions = computed(() => this.centers().filter((c) => c.is_active).map((c) => ({ value: c.id, label: `${c.name} (${c.code})` })));
   protected readonly error = signal<ProblemDetails | null>(null);
+  protected readonly loading = signal(true);
   protected readonly busy = signal(false);
   protected readonly formOpen = signal(false);
   protected readonly item = signal<ItemRef | null>(null);
@@ -121,7 +143,16 @@ export class RoutingsPage {
   protected load(): void {
     this.error.set(null);
     this.api.workCenters().subscribe({ next: (c) => this.centers.set(c), error: (e: unknown) => this.error.set(toProblem(e)) });
-    this.api.routings().subscribe({ next: (r) => this.rows.set(r), error: (e: unknown) => this.error.set(toProblem(e)) });
+    this.api.routings().subscribe({
+      next: (r) => {
+        this.rows.set(r);
+        this.loading.set(false);
+      },
+      error: (e: unknown) => {
+        this.error.set(toProblem(e));
+        this.loading.set(false);
+      },
+    });
   }
 
   protected qty(v: string): string {

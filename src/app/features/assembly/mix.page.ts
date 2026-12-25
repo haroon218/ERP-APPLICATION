@@ -1,29 +1,19 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { ContextStore } from '../../core/context/context.store';
 import { ProblemDetails, fieldErrors, toProblem } from '../../core/errors/problem';
 import { newIdempotencyKey } from '../../core/http/interceptors';
 import { ToastService } from '../../core/notify/toast.service';
 import { ShortcutService } from '../../core/shortcuts/shortcut.service';
 import { ItemRef, LookupApi, Warehouse, itemDetail, itemLabel, warehouseOptionsFor } from '../../shared/data/lookup.api';
-import {
-  ButtonComponent,
-  CardComponent,
-  ErrorStateComponent,
-  FormFieldComponent,
-  InputComponent,
-  LineColumn,
-  LineGridComponent,
-  LineRow,
-  PageHeaderComponent,
-  SelectComponent,
-  SkeletonComponent,
-  newRowId,
-} from '../../shared/ui';
-import { dec, formatMoney, toFixed } from '../../shared/util/decimal';
+import { ButtonComponent, CardComponent, DecimalInputComponent, ErrorStateComponent, FormActionsComponent, FormFieldComponent, FormSectionComponent, InputComponent, LineColumn, LineGridComponent, LineRow, PageHeaderComponent, ProblemNoteComponent, SelectComponent, SkeletonComponent, newRowId } from '../../shared/ui';
+import { MoneyPipe } from '../../shared/pipes/format.pipes';
+import { dec, formatMoney, sum, toFixed } from '../../shared/util/decimal';
 import { trimZeros, uomOf, uomOptions } from '../../shared/util/doc-lines';
 import { today } from '../../shared/util/load';
 import { rfc3339 } from '../../shared/util/dates';
 import { AllocMethod, AssemblyApi, MixRequest, RepackRequest, TransformResult } from './assembly.api';
+import { RecentMadeComponent } from './made-strip';
 
 export type CombineKind = 'mix' | 'repack';
 
@@ -59,9 +49,9 @@ function outputOf(r: MadeRow) {
 }
 
 /** POST /mfg/mixes or /mfg/repacks body. A mix has exactly one good output; the rest is waste. */
-export function combineBody(kind: CombineKind, warehouseId: string, docDate: string, ins: InRow[], made: MadeRow[], alloc: AllocMethod): MixRequest | RepackRequest {
+export function combineBody(kind: CombineKind, warehouseId: string, docDate: string, ins: InRow[], made: MadeRow[], alloc: AllocMethod, labor = '', notes = ''): MixRequest | RepackRequest {
   const outs = made.filter((r) => r.item);
-  const head = { warehouse_id: warehouseId, date: rfc3339(docDate), inputs: inputsOf(ins) };
+  const head = { warehouse_id: warehouseId, date: rfc3339(docDate), inputs: inputsOf(ins), charges: dec(labor || '0').gt(0) ? [{ type: 'labor' as const, amount: labor }] : undefined, notes: notes.trim() || undefined };
   if (kind === 'mix') {
     const good = outs.find((r) => r.waste === 'no')!;
     const waste = outs.filter((r) => r.waste === 'yes').map(outputOf);
@@ -85,83 +75,69 @@ export function madeText(res: TransformResult, made: MadeRow[]): string[] {
 @Component({
   selector: 'erp-mix-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonComponent, CardComponent, ErrorStateComponent, FormFieldComponent, InputComponent, LineGridComponent, PageHeaderComponent, SelectComponent, SkeletonComponent],
+  imports: [ButtonComponent, CardComponent, ErrorStateComponent, FormFieldComponent, InputComponent, LineGridComponent, PageHeaderComponent, SelectComponent, SkeletonComponent, FormActionsComponent, FormSectionComponent, ProblemNoteComponent, DecimalInputComponent, RecentMadeComponent, RouterLink, MoneyPipe],
   template: `
-    <erp-page-header [title]="text().title" [subtitle]="text().subtitle">
-      <button erp-button type="button" (click)="reset()">New <kbd>Alt N</kbd></button>
-      <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">Save <kbd>Ctrl S</kbd></button>
-    </erp-page-header>
+    <erp-page-header [title]="text().title" [subtitle]="text().subtitle" />
 
     @if (mastersError(); as err) {
       <erp-error-state [problem]="err" (retry)="loadMasters()" />
     } @else if (!ready()) {
       <erp-card><erp-skeleton [lines]="6" height="36px" /></erp-card>
     } @else {
-      <div class="doc-stack">
-        @if (saveError(); as p) {
-          <div class="note note-danger" role="alert">
-            <strong>{{ p.title }}</strong>
-            @if (p.detail) {
-              <span>{{ p.detail }}</span>
-            }
-          </div>
-        }
+
+      <div class="doc-stack form">
         @if (last(); as l) {
-          <div class="note note-info" role="status">
+          <div class="note note-success" role="status" data-made>
             <strong>{{ l.title }}</strong>
-            @for (line of l.lines; track $index) {
-              <span>{{ line }}</span>
-            }
+            @for (line of l.lines; track $index) {<span>{{ line }}</span>}
+            <a [routerLink]="['/make/history', l.id]">Open the record</a>
           </div>
         }
-        <erp-card>
-          <div class="doc-head">
+        <erp-problem-note [problem]="saveError()" />
+        <erp-card [flush]="true">
+          <erp-form-section [title]="text().title" help="Where the goods leave and come back in.">
             <erp-form-field label="Warehouse" [required]="true" [error]="errors()['warehouse_id']">
               <erp-select [options]="warehouseOptions()" [(value)]="warehouseId" ariaLabel="Warehouse" />
             </erp-form-field>
             <erp-form-field label="Date" [required]="true">
               <erp-input type="date" [(value)]="docDate" ariaLabel="Date" />
             </erp-form-field>
-          </div>
+          </erp-form-section>
         </erp-card>
-
-        <erp-card title="What goes in" [flush]="true">
+        <erp-card title="What goes in" [subtitle]="kind() === 'repack' ? 'The loose stock and the packing material.' : 'Every item that is blended.'" [flush]="true">
           <erp-line-grid [columns]="inColumns" [rows]="ins()" (rowsChange)="ins.set($event)" [newRow]="newIn" (lookupPicked)="inPicked($event)" />
-          @if (errors()['inputs']; as msg) {
-            <p class="line-error" role="alert">{{ msg }}</p>
-          }
+          @if (errors()['inputs']; as msg) {<p class="line-error" role="alert">{{ msg }}</p>}
         </erp-card>
-
-        <erp-card title="What comes out" [flush]="true">
+        <erp-card title="What comes out" [subtitle]="kind() === 'repack' ? 'One line for each pack.' : 'The one item the blend becomes, and any waste.'" [flush]="true">
           <erp-line-grid [columns]="madeColumns" [(rows)]="made" [newRow]="newMade" />
-          @if (errors()['outputs']; as msg) {
-            <p class="line-error" role="alert">{{ msg }}</p>
-          }
-          @if (kind() === 'repack') {
-            <div class="foot">
+          @if (errors()['outputs']; as msg) {<p class="line-error" role="alert">{{ msg }}</p>}
+        </erp-card>
+        <erp-card [flush]="true">
+          <erp-form-section title="Cost" help="Labour is added to the cost of the goods that went in.">
+            @if (kind() === 'repack') {
               <erp-form-field label="Share the cost between outputs">
                 <erp-select [options]="allocOptions" [(value)]="allocMethod" ariaLabel="Cost sharing" />
               </erp-form-field>
-            </div>
-          }
+            }
+            <erp-form-field label="Labour"><erp-decimal-input [(value)]="labor" [precision]="2" ariaLabel="Labour" /></erp-form-field>
+            <erp-form-field label="Note"><erp-input [(value)]="notes" ariaLabel="Note" /></erp-form-field>
+          </erp-form-section>
         </erp-card>
+        <erp-form-actions>
+          <span form-info>About <strong>{{ cost() | money }}</strong> goes in, at last costs</span>
+          <button erp-button type="button" (click)="reset()">Clear <kbd>Alt N</kbd></button>
+          <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">Save {{ text().title.toLowerCase() }} <kbd>Ctrl S</kbd></button>
+        </erp-form-actions>
+        <erp-recent-made [kind]="kind()" [after]="last()" />
       </div>
     }
   `,
   styles: `
-    .foot {
-      max-width: 300px;
-      padding: var(--sp-3);
-    }
-    .line-error {
-      margin: 0;
-      padding: var(--sp-2) var(--sp-3);
-      color: var(--danger);
-      font-size: 13px;
-    }
-    .note span {
-      display: block;
-    }
+    .form { max-width: 1040px; }
+    .line-error { margin: 0; padding: 8px 18px; color: var(--danger); font-size: 13px; }
+
+    .note-success { display: flex; flex-wrap: wrap; gap: 4px 14px; background: var(--success-bg); border-color: color-mix(in srgb, var(--success) 35%, transparent); color: var(--text); }
+    .note-success a { margin-inline-start: auto; color: var(--brand-500); font-weight: 550; text-decoration: none; }
   `,
 })
 export class MixPage {
@@ -190,10 +166,14 @@ export class MixPage {
   protected readonly ins = signal<InRow[]>([blankIn()]);
   protected readonly made = signal<MadeRow[]>([blankMade()]);
   protected readonly allocMethod = signal<AllocMethod | null>('qty');
+  protected readonly labor = signal('');
+  protected readonly notes = signal('');
+  /** Value of what goes in, from last costs: the server uses the stock really taken. */
+  protected readonly cost = computed(() => toFixed(sum(this.ins().filter((r) => r.item && r.qty !== '').map((r) => dec(r.qty).times(dec(uomOf(r.item, r.uom_id)?.factor || '1')).times(dec(r.item!.last_cost || '0')))).plus(dec(this.labor() || '0')), 2));
   protected readonly saving = signal(false);
   protected readonly saveError = signal<ProblemDetails | null>(null);
   protected readonly errors = signal<Record<string, string>>({});
-  protected readonly last = signal<{ title: string; lines: string[] } | null>(null);
+  protected readonly last = signal<{ id: string; title: string; lines: string[] } | null>(null);
   private idempotencyKey = newIdempotencyKey();
 
   protected readonly warehouseOptions = computed(() => warehouseOptionsFor(this.warehouses(), this.ctx.branchId()));
@@ -270,7 +250,7 @@ export class MixPage {
     }
     const kind = this.kind();
     const made = this.made();
-    const body = combineBody(kind, this.warehouseId()!, this.docDate(), this.ins(), made, this.allocMethod() ?? 'qty');
+    const body = combineBody(kind, this.warehouseId()!, this.docDate(), this.ins(), made, this.allocMethod() ?? 'qty', this.labor(), this.notes());
     this.saving.set(true);
     const call = kind === 'mix' ? this.api.mix(body as MixRequest, this.idempotencyKey) : this.api.repack(body as RepackRequest, this.idempotencyKey);
     call.subscribe({
@@ -278,7 +258,7 @@ export class MixPage {
         const title = `${this.text().verb} ${res.doc_no} saved`;
         this.toast.success(title, `Cost ${formatMoney(res.output_cost)}.`);
         this.reset();
-        this.last.set({ title: `${title} · yield ${trimZeros(toFixed(res.yield_pct, 2))}%`, lines: madeText(res, made) });
+        this.last.set({ id: res.id, title: `${title} · yield ${trimZeros(toFixed(res.yield_pct, 2))}%`, lines: madeText(res, made) });
       },
       error: (e: unknown) => {
         const p = toProblem(e);
@@ -294,6 +274,8 @@ export class MixPage {
     this.idempotencyKey = newIdempotencyKey();
     this.ins.set([blankIn()]);
     this.made.set([blankMade()]);
+    this.labor.set('');
+    this.notes.set('');
     this.errors.set({});
     this.saveError.set(null);
     this.saving.set(false);

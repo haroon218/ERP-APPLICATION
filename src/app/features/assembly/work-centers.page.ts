@@ -4,8 +4,8 @@ import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
 import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { ToastService } from '../../core/notify/toast.service';
-import { ButtonComponent, CardComponent, DecimalInputComponent, DialogComponent, FormFieldComponent, InputComponent, PageHeaderComponent } from '../../shared/ui';
-import { formatMoney } from '../../shared/util/decimal';
+import { BadgeComponent, ButtonComponent, CardComponent, DecimalInputComponent, DialogComponent, EmptyStateComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SkeletonComponent } from '../../shared/ui';
+import { formatMoney, sum } from '../../shared/util/decimal';
 import { trimZeros } from '../../shared/util/doc-lines';
 import { ShopfloorApi, WorkCenter, workCenterProblem } from './shopfloor.api';
 
@@ -16,43 +16,54 @@ import { ShopfloorApi, WorkCenter, workCenterProblem } from './shopfloor.api';
 @Component({
   selector: 'erp-work-centers-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, ButtonComponent, CardComponent, DecimalInputComponent, DialogComponent, FormFieldComponent, InputComponent, PageHeaderComponent],
+  imports: [RouterLink, ButtonComponent, CardComponent, DecimalInputComponent, DialogComponent, FormFieldComponent, InputComponent, PageHeaderComponent, BadgeComponent, EmptyStateComponent, ErrorStateComponent, SkeletonComponent],
   template: `
-    <erp-page-header title="Work centers" subtitle="Machines and benches: how many minutes they work a day and what an hour costs.">
+    <erp-page-header title="Work centers" subtitle="Machines and benches: how many minutes they work a day and what an hour costs">
       <a erp-button routerLink="/make/routings">Routings</a>
       @if (canCreate) {<button erp-button variant="primary" type="button" data-new-wc (click)="start()">New work center</button>}
     </erp-page-header>
-    @if (error(); as p) {<p class="err" role="alert">{{ p.detail || p.title }}</p>}
     <erp-card [flush]="true">
-      <table class="erp-table" aria-label="Work centers">
-        <thead><tr><th>Code</th><th>Name</th><th class="num">Minutes a day</th><th class="num">Labor / hour</th><th class="num">Machine / hour</th><th class="num">Overhead / hour</th></tr></thead>
-        <tbody>
-          @for (w of rows(); track w.id) {
-            <tr>
-              <td>{{ w.code }}</td>
-              <td>{{ w.name }}@if (!w.is_active) {<span class="muted"> · off</span>}</td>
-              <td class="num">{{ qty(w.capacity_per_day) }}</td>
-              <td class="num">{{ money(w.labor_rate) }}</td>
-              <td class="num">{{ money(w.machine_rate) }}</td>
-              <td class="num">{{ money(w.overhead_rate) }}</td>
-            </tr>
-          } @empty {
-            <tr><td colspan="6" class="muted">No work centers yet. Add the saw, the oven or the assembly bench your products go through.</td></tr>
-          }
-        </tbody>
-      </table>
+      @if (error(); as p) {
+        <erp-error-state [problem]="p" (retry)="load()" />
+      } @else if (loading()) {
+        <div class="pad"><erp-skeleton [lines]="4" height="24px" /></div>
+      } @else if (!rows().length) {
+        <erp-empty-state title="No work centers yet" message="Add the saw, the oven or the assembly bench your products go through. Routings and the machine load report use them.">
+          @if (canCreate) {<button erp-button type="button" (click)="start()">New work center</button>}
+        </erp-empty-state>
+      } @else {
+        <div class="wide">
+          <table class="erp-table" aria-label="Work centers">
+            <thead><tr><th>Code</th><th>Name</th><th class="num">Minutes a day</th><th class="num">Labor / hour</th><th class="num">Machine / hour</th><th class="num">Overhead / hour</th><th class="num">An hour costs</th></tr></thead>
+            <tbody>
+              @for (w of rows(); track w.id) {
+                <tr>
+                  <td><strong>{{ w.code }}</strong></td>
+                  <td>{{ w.name }} @if (!w.is_active) {<erp-badge tone="neutral">Off</erp-badge>}</td>
+                  <td class="num">{{ qty(w.capacity_per_day) }}</td>
+                  <td class="num">{{ money(w.labor_rate) }}</td>
+                  <td class="num">{{ money(w.machine_rate) }}</td>
+                  <td class="num">{{ money(w.overhead_rate) }}</td>
+                  <td class="num"><strong>{{ money(hour(w)) }}</strong></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
     </erp-card>
 
-    <erp-dialog title="New work center" [(visible)]="formOpen">
-      <div class="doc-head">
+    <erp-dialog title="New work center" [(visible)]="formOpen" [side]="true" width="440px">
+      <div class="stack">
         <erp-form-field label="Code" [required]="true"><erp-input [(value)]="fCode" ariaLabel="Work center code" placeholder="SAW" /></erp-form-field>
         <erp-form-field label="Name" [required]="true"><erp-input [(value)]="fName" ariaLabel="Work center name" placeholder="Panel saw" /></erp-form-field>
         <erp-form-field label="Minutes a day" hint="One shift of 8 hours is 480."><erp-decimal-input [(value)]="fCapacity" [precision]="0" ariaLabel="Minutes a day" /></erp-form-field>
         <erp-form-field label="Labor per hour"><erp-decimal-input [(value)]="fLabor" [precision]="2" ariaLabel="Labor per hour" /></erp-form-field>
         <erp-form-field label="Machine per hour"><erp-decimal-input [(value)]="fMachine" [precision]="2" ariaLabel="Machine per hour" /></erp-form-field>
         <erp-form-field label="Overhead per hour"><erp-decimal-input [(value)]="fOverhead" [precision]="2" ariaLabel="Overhead per hour" /></erp-form-field>
+        <p class="muted">An hour here costs <b>{{ money(hourNow()) }}</b>.</p>
+        @if (fError()) {<div class="note note-danger" role="alert">{{ fError() }}</div>}
       </div>
-      @if (fError()) {<p class="err" role="alert">{{ fError() }}</p>}
       <div dialog-footer>
         <button erp-button type="button" (click)="formOpen.set(false)">Go back</button>
         <button erp-button variant="primary" type="button" data-save-wc [loading]="busy()" (click)="save()">Save</button>
@@ -60,7 +71,10 @@ import { ShopfloorApi, WorkCenter, workCenterProblem } from './shopfloor.api';
     </erp-dialog>
   `,
   styles: `
-    .err { color: var(--danger); }
+    .pad { padding: 12px 18px; }
+    .wide { overflow-x: auto; }
+    .stack { display: grid; gap: var(--sp-3); }
+    .stack p { margin: 0; }
   `,
 })
 export class WorkCentersPage {
@@ -71,6 +85,7 @@ export class WorkCentersPage {
 
   protected readonly rows = signal<WorkCenter[]>([]);
   protected readonly error = signal<ProblemDetails | null>(null);
+  protected readonly loading = signal(true);
   protected readonly busy = signal(false);
   protected readonly formOpen = signal(false);
   protected readonly fCode = signal('');
@@ -89,7 +104,24 @@ export class WorkCentersPage {
 
   protected load(): void {
     this.error.set(null);
-    this.api.workCenters().subscribe({ next: (r) => this.rows.set(r), error: (e: unknown) => this.error.set(toProblem(e)) });
+    this.api.workCenters().subscribe({
+      next: (r) => {
+        this.rows.set(r);
+        this.loading.set(false);
+      },
+      error: (e: unknown) => {
+        this.error.set(toProblem(e));
+        this.loading.set(false);
+      },
+    });
+  }
+
+  protected hour(w: Pick<WorkCenter, 'labor_rate' | 'machine_rate' | 'overhead_rate'>): string {
+    return sum([w.labor_rate || '0', w.machine_rate || '0', w.overhead_rate || '0']).toString();
+  }
+
+  protected hourNow(): string {
+    return this.hour({ labor_rate: this.fLabor(), machine_rate: this.fMachine(), overhead_rate: this.fOverhead() });
   }
 
   protected money(v: string): string {

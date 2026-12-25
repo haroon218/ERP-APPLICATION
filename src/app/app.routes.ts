@@ -308,6 +308,24 @@ export const routes: Routes = [
         loadComponent: () => import('./features/accounts/cheques.page').then((m) => m.ChequesPage),
       },
       {
+        path: 'accounts/cheques/:id',
+        title: 'Cheque',
+        canActivate: [permissionGuard('acct.cheque.view')],
+        loadComponent: () => import('./features/accounts/cheque-detail.page').then((m) => m.ChequeDetailPage),
+      },
+      {
+        path: 'accounts/aging',
+        title: 'Balances by age',
+        canActivate: [permissionGuard('reports.acct.view', 'reports.credit.view')],
+        loadComponent: () => import('./features/accounts/aging.page').then((m) => m.AgingPage),
+      },
+      {
+        path: 'accounts/posting-accounts',
+        title: 'Posting accounts',
+        canActivate: [permissionGuard('acct.account.view')],
+        loadComponent: () => import('./features/accounts/posting-accounts.page').then((m) => m.PostingAccountsPage),
+      },
+      {
         path: 'accounts/tax',
         title: 'Tax',
         canActivate: [permissionGuard('acct.tax.view')],
@@ -318,6 +336,12 @@ export const routes: Routes = [
         title: 'Periods and year end',
         canActivate: [permissionGuard('core.fiscal_period.view')],
         loadComponent: () => import('./features/accounts/periods.page').then((m) => m.PeriodsPage),
+      },
+      {
+        path: 'accounts/periods/year-end/:id',
+        title: 'Year end',
+        canActivate: [permissionGuard('core.fiscal_period.view')],
+        loadComponent: () => import('./features/accounts/year-closing.page').then((m) => m.YearClosingPage),
       },
       {
         path: 'accounts/expenses',
@@ -417,6 +441,18 @@ export const routes: Routes = [
         title: 'Reports',
         canActivate: [permissionGuard(...REPORT_PERMISSIONS)],
         loadComponent: () => import('./features/reports/reports.page').then((m) => m.ReportsPage),
+      },
+      {
+        path: 'reports/schedules',
+        title: 'Scheduled reports',
+        canActivate: [permissionGuard('reports.schedule')],
+        loadComponent: () => import('./features/reports/schedules.page').then((m) => m.SchedulesPage),
+      },
+      {
+        path: 'reports/companies',
+        title: 'Group reports',
+        canActivate: [permissionGuard('reports.consolidated.view')],
+        loadComponent: () => import('./features/reports/companies-report.page').then((m) => m.CompaniesReportPage),
       },
       {
         path: 'settings',

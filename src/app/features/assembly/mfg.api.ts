@@ -78,6 +78,7 @@ export interface WorkOrder {
   backflush: boolean;
   wip_issued: string;
   wip_relieved: string;
+  wip_returned?: string;
   standard_cost: string;
   actual_cost: string;
   variance: string;
@@ -156,6 +157,12 @@ export interface WorkOrderFilter {
   to?: string | null;
 }
 
+/** How far a work order is, in whole percent of what was planned. */
+export function madePct(w: Pick<WorkOrder, 'qty_done' | 'qty_planned'>): number {
+  const planned = dec(w.qty_planned || '0');
+  return planned.gt(0) ? Math.min(100, Number(dec(w.qty_done || '0').div(planned).times(100).toFixed(0))) : 0;
+}
+
 /** What the work order still needs of each part: required − issued, never below zero. */
 export function materialsToIssue(wo: Pick<WorkOrder, 'materials'>): { item_id: string; uom: string; qty: string }[] {
   return (wo.materials ?? [])
@@ -203,8 +210,13 @@ export class MfgApi {
     return this.api.post<WorkOrder>('/mfg/work-orders', clean(body), { silent: true, idempotencyKey });
   }
 
-  /** release, cancel and close take no body. */
-  workOrderAction(id: string, action: 'release' | 'cancel' | 'close'): Observable<WorkOrder> {
+  /** Finishes the order: unused parts go back to stock, or are written off with what is left in progress. */
+  close(id: string, body: { date: string; write_off?: boolean }, idempotencyKey: string): Observable<WorkOrder> {
+    return this.api.post<WorkOrder>(`/mfg/work-orders/${id}/close`, clean(body), { silent: true, idempotencyKey });
+  }
+
+  /** release and cancel take no body. */
+  workOrderAction(id: string, action: 'release' | 'cancel'): Observable<WorkOrder> {
     return this.api.post<WorkOrder>(`/mfg/work-orders/${id}/${action}`, null, { silent: true });
   }
 
@@ -217,7 +229,7 @@ export class MfgApi {
   }
 
   /** QC decision on output waiting for inspection; the batch is found by the server when there is one. */
-  inspect(id: string, body: { date: string; accept_qty: string; reject_qty: string; notes?: string }, idempotencyKey: string): Observable<WorkOrder> {
+  inspect(id: string, body: { date: string; lot_id?: string; accept_qty: string; reject_qty: string; notes?: string }, idempotencyKey: string): Observable<WorkOrder> {
     return this.api.post<WorkOrder>(`/mfg/work-orders/${id}/inspections`, clean(body), { silent: true, idempotencyKey });
   }
 

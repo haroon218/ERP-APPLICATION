@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
@@ -9,7 +9,7 @@ import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
 import { formatQty } from '../../shared/util/decimal';
 import { listState } from '../../shared/util/load';
 import { statusLabel, statusTone } from '../../shared/util/status';
-import { MfgApi, WorkOrderSummary } from './mfg.api';
+import { MfgApi, WorkOrderSummary, madePct } from './mfg.api';
 
 export const WORK_ORDER_STATUSES = [
   { value: '', label: 'All work orders' },
@@ -27,17 +27,16 @@ export const WORK_ORDER_STATUSES = [
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, AutocompleteComponent, ButtonComponent, CardComponent, InputComponent, PageHeaderComponent, SelectComponent, DataGridComponent],
   template: `
-    <erp-page-header title="Work orders" subtitle="Make items in steps: release, issue parts, record time, complete">
-      @if (canCreate) {
-        <a erp-button variant="primary" routerLink="/make/work-orders/new">New work order <kbd>Alt N</kbd></a>
-      }
+    <erp-page-header title="Work orders" subtitle="Make items in steps: release, issue parts, record output, close">
+      @if (canCreate) {<a erp-button variant="primary" routerLink="/make/work-orders/new">New work order <kbd>Alt N</kbd></a>}
     </erp-page-header>
     <erp-card [flush]="true">
-      <div class="bar">
-        <erp-autocomplete [search]="lookups.searchItems" [display]="itemLabel" [detail]="itemDetail" [(selected)]="item" placeholder="Any item" ariaLabel="Item" />
-        <erp-select [options]="statuses" [(value)]="status" ariaLabel="Status" />
-        <erp-input type="date" [(value)]="from" ariaLabel="From date" />
-        <erp-input type="date" [(value)]="to" ariaLabel="To date" />
+      <div class="toolbar">
+        <erp-autocomplete class="search" [search]="lookups.searchItems" [display]="itemLabel" [detail]="itemDetail" [(selected)]="item" placeholder="Any item" ariaLabel="Item" />
+        <erp-select class="filter" [options]="statuses" [(value)]="status" ariaLabel="Status" />
+        <erp-input class="day end" type="date" [(value)]="from" ariaLabel="From date" />
+        <span class="muted">to</span>
+        <erp-input class="day" type="date" [(value)]="to" ariaLabel="To date" />
       </div>
       <erp-data-grid
         [columns]="columns"
@@ -45,8 +44,8 @@ export const WORK_ORDER_STATUSES = [
         [loading]="list.loading()"
         [error]="list.error()"
         [hasMore]="list.hasMore()"
-        emptyTitle="No work orders"
-        emptyMessage="Create a work order to make an item in steps."
+        [emptyTitle]="filtered() ? 'No work orders in this view' : 'No work orders'"
+        [emptyMessage]="filtered() ? 'Change the filters to see more.' : 'Create a work order to make an item in steps.'"
         (loadMore)="list.more()"
         (retry)="list.reload()"
         (rowClick)="open($event)"
@@ -54,17 +53,7 @@ export const WORK_ORDER_STATUSES = [
     </erp-card>
   `,
   styles: `
-    .bar {
-      display: grid;
-      grid-template-columns: minmax(0, 300px) 180px 160px 160px;
-      gap: var(--sp-3);
-      padding: var(--sp-3);
-    }
-    @media (max-width: 900px) {
-      .bar {
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      }
-    }
+    .day { width: 150px; }
   `,
 })
 export class WorkOrderListPage {
@@ -90,11 +79,13 @@ export class WorkOrderListPage {
     { field: 'date', header: 'Date', type: 'date', width: '110px' },
     { field: 'item_name', header: 'Item', format: (r) => `${r.item_name} (${r.item_code})` },
     { field: 'qty_planned', header: 'Planned', type: 'qty' },
-    { field: 'qty_done', header: 'Made', type: 'qty', format: (r) => formatQty(r.qty_done) },
+    { field: 'qty_done', header: 'Made', type: 'qty', format: (r) => `${formatQty(r.qty_done)} (${madePct(r)}%)` },
     { field: 'actual_cost', header: 'Actual cost', type: 'money' },
     { field: 'variance', header: 'Variance', type: 'money' },
     { field: 'status', header: 'Status', type: 'badge', format: (r) => statusLabel(r.status), tone: (r) => statusTone(r.status) },
   ];
+
+  protected readonly filtered = computed(() => !!(this.item() || this.status() || this.from() || this.to()));
 
   constructor() {
     inject(ShortcutService).registerFor(inject(DestroyRef), [
