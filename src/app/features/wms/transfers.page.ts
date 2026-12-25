@@ -4,24 +4,28 @@ import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { newIdempotencyKey } from '../../core/http/interceptors';
 import { ToastService } from '../../core/notify/toast.service';
 import { ItemRef, LookupApi, itemDetail, itemLabel } from '../../shared/data/lookup.api';
+import { QtyPipe } from '../../shared/pipes/format.pipes';
 import {
   AutocompleteComponent,
   ButtonComponent,
   CardComponent,
   DecimalInputComponent,
   DialogComponent,
-  EmptyStateComponent,
+  FactsComponent,
   FormFieldComponent,
+  IconComponent,
   InputComponent,
   PageHeaderComponent,
   ProblemNoteComponent,
   SelectComponent,
+  StatusStepperComponent,
 } from '../../shared/ui';
 import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
 import { newRowId } from '../../shared/ui/line-grid';
 import { opt } from '../../shared/util/body';
 import { rfc3339 } from '../../shared/util/dates';
-import { dec, toQtyString } from '../../shared/util/decimal';
+import { dec, sub, toQtyString } from '../../shared/util/decimal';
+import { trimZeros } from '../../shared/util/doc-lines';
 import { listState, today } from '../../shared/util/load';
 import { statusLabel, statusTone } from '../../shared/util/status';
 import { submitState } from '../../shared/util/submit';
@@ -44,6 +48,11 @@ export function transferBody(fromId: string, toId: string, date: string, notes: 
   };
 }
 
+/** A transfer status in words. */
+export function transferStatus(status: string): string {
+  return ({ draft: 'Not shipped yet', shipped: 'In transit', partially_received: 'Partly received' } as Record<string, string>)[status] ?? statusLabel(status);
+}
+
 const blank = (): TransferLineRow => ({ _id: newRowId(), item: null, qty: '' });
 
 /** Transfers between warehouses: create, ship from here, receive at the other end. */
@@ -56,8 +65,11 @@ const blank = (): TransferLineRow => ({ _id: newRowId(), item: null, qty: '' });
     CardComponent,
     DecimalInputComponent,
     DialogComponent,
-    EmptyStateComponent,
+    FactsComponent,
     FormFieldComponent,
+    IconComponent,
+    QtyPipe,
+    StatusStepperComponent,
     InputComponent,
     PageHeaderComponent,
     ProblemNoteComponent,
@@ -65,119 +77,107 @@ const blank = (): TransferLineRow => ({ _id: newRowId(), item: null, qty: '' });
     DataGridComponent,
   ],
   template: `
-    <erp-page-header title="Transfers" subtitle="Move stock between warehouses">
+    <erp-page-header title="Transfers" subtitle="Stock on its way between your warehouses">
       <erp-select [options]="wh.allOptions()" [value]="wh.id()" (valueChange)="wh.choose($event)" ariaLabel="Warehouse" placeholder="Warehouse" />
+      @if (canCreate) {<button erp-button variant="primary" type="button" data-new-transfer [disabled]="!wh.id() || !toOptions().length" (click)="openNew()"><erp-icon name="plus" [size]="16" />New transfer</button>}
     </erp-page-header>
-    <div class="doc-stack">
-      @if (canCreate) {
-        <erp-card title="New transfer">
-          <erp-problem-note [problem]="submit.problem()" />
-          <div class="doc-head">
-            <erp-form-field label="From">
-              <erp-input [value]="wh.name(wh.id())" [disabled]="true" ariaLabel="From warehouse" />
-            </erp-form-field>
-            <erp-form-field label="To" [required]="true" [error]="submit.errors()['to_warehouse_id']">
-              <erp-select [options]="toOptions()" [(value)]="toId" ariaLabel="To warehouse" />
-            </erp-form-field>
-            <erp-form-field label="Date">
-              <erp-input type="date" [(value)]="date" ariaLabel="Date" />
-            </erp-form-field>
-            <erp-form-field label="Notes">
-              <erp-input [(value)]="notes" ariaLabel="Notes" />
-            </erp-form-field>
-          </div>
-          <table class="erp-table">
-            <thead>
-              <tr><th>Item</th><th class="num">Quantity</th><th></th></tr>
-            </thead>
-            <tbody>
-              @for (r of rows(); track r._id; let i = $index) {
-                <tr>
-                  <td class="wide"><erp-autocomplete [compact]="true" [search]="lookups.searchItems" [display]="itemLabel" [detail]="itemDetail" [selected]="r.item" (selectedChange)="patch(i, { item: $event })" placeholder="Type an item" [ariaLabel]="'Item ' + (i + 1)" /></td>
-                  <td class="num"><erp-decimal-input [compact]="true" [precision]="6" [value]="r.qty" (valueChange)="patch(i, { qty: $event })" [ariaLabel]="'Quantity ' + (i + 1)" /></td>
-                  <td><button erp-button size="sm" variant="ghost" type="button" (click)="remove(i)" [attr.aria-label]="'Remove line ' + (i + 1)">✕</button></td>
-                </tr>
-              }
-            </tbody>
-          </table>
-          <div class="foot">
-            <button erp-button size="sm" type="button" (click)="add()">Add line</button>
-            <button erp-button variant="primary" type="button" [disabled]="!wh.id()" [loading]="submit.saving()" (click)="create()">Create transfer</button>
-          </div>
-        </erp-card>
-      }
+    <erp-card [flush]="true">
+      <div class="toolbar"><erp-select class="filter" [options]="statuses" [(value)]="status" ariaLabel="Status" /></div>
+      <erp-data-grid
+        [columns]="columns()"
+        [rows]="list.rows()"
+        [loading]="list.loading()"
+        [error]="list.error()"
+        [hasMore]="list.hasMore()"
+        [emptyTitle]="status() ? 'No transfers with this status' : 'No transfers yet'"
+        [emptyMessage]="toOptions().length ? 'Send stock from here to another warehouse. It is in transit until the other side receives it.' : 'You need a second warehouse to transfer stock.'"
+        (loadMore)="list.more()"
+        (retry)="list.reload()"
+        (rowClick)="open($event)"
+      />
+    </erp-card>
 
-      <erp-card title="Transfers in and out" [flush]="true">
-        <erp-problem-note [problem]="actionError()" />
-        <div class="bar">
-          <erp-select [options]="statuses" [(value)]="status" ariaLabel="Status" />
+    <erp-dialog [side]="true" width="640px" title="New transfer" [(visible)]="newOpen">
+      <div class="doc-stack">
+        <erp-problem-note [problem]="submit.problem()" />
+        <div class="doc-head">
+          <erp-form-field label="From"><erp-input [value]="wh.name(wh.id())" [disabled]="true" ariaLabel="From warehouse" /></erp-form-field>
+          <erp-form-field label="To" [required]="true" [error]="submit.errors()['to_warehouse_id']"><erp-select [options]="toOptions()" [(value)]="toId" placeholder="Choose" ariaLabel="To warehouse" /></erp-form-field>
+          <erp-form-field label="Date"><erp-input type="date" [(value)]="date" ariaLabel="Date" /></erp-form-field>
         </div>
-        <erp-data-grid
-          [columns]="columns"
-          [rows]="list.rows()"
-          [loading]="list.loading()"
-          [error]="list.error()"
-          [hasMore]="list.hasMore()"
-          emptyTitle="No transfers"
-          emptyMessage="Transfers from or to this warehouse appear here. Click one to ship or receive it."
-          (loadMore)="list.more()"
-          (retry)="list.reload()"
-          (rowClick)="open($event)"
-        />
-      </erp-card>
-    </div>
+        <table class="erp-table" data-transfer-lines>
+          <thead><tr><th>Item</th><th class="num">Quantity</th><th></th></tr></thead>
+          <tbody>
+            @for (r of rows(); track r._id; let i = $index) {
+              <tr>
+                <td class="wide">
+                  <erp-autocomplete [compact]="true" [search]="lookups.searchItems" [display]="itemLabel" [detail]="itemDetail" [selected]="r.item" (selectedChange)="patch(i, { item: $event })" placeholder="Type an item" [ariaLabel]="'Item ' + (i + 1)" />
+                </td>
+                <td class="num qty"><erp-decimal-input [compact]="true" [precision]="6" [value]="r.qty" (valueChange)="patch(i, { qty: $event })" [ariaLabel]="'Quantity ' + (i + 1)" /></td>
+                <td><button erp-button size="sm" variant="ghost" type="button" (click)="remove(i)" [attr.aria-label]="'Remove line ' + (i + 1)"><erp-icon name="x" [size]="14" /></button></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+        @if (submit.errors()['lines']; as e) {<div class="note note-danger">{{ e }}</div>}
+        <div><button erp-button size="sm" type="button" (click)="add()"><erp-icon name="plus" [size]="14" />Add line</button></div>
+        <erp-form-field label="Note"><erp-input [(value)]="notes" ariaLabel="Notes" /></erp-form-field>
+      </div>
+      <div dialog-footer>
+        <button erp-button type="button" (click)="newOpen.set(false)">Cancel</button>
+        <button erp-button variant="primary" type="button" data-save-transfer [loading]="submit.saving()" (click)="create()">Create transfer</button>
+      </div>
+    </erp-dialog>
 
-    <erp-dialog [title]="active() ? (mode() === 'ship' ? 'Ship ' : 'Receive ') + active()!.doc_no : ''" [(visible)]="dialogOpen" width="640px">
-      <erp-form-field label="Date">
-        <erp-input type="date" [(value)]="actDate" ariaLabel="Date" />
-      </erp-form-field>
-      @if (mode() === 'ship') {
-        <p>The goods leave {{ wh.name(active()?.from_warehouse_id) }} and are in transit until received.</p>
-      } @else {
-        @if (!receiveRows().length) {
-          <erp-empty-state title="Lines not known here" message="The transfer lines are kept on the device that created the transfer. Receive it there." />
-        } @else {
-          <erp-form-field label="Into bin">
-            <erp-select [options]="binOptions()" [(value)]="toBinId" [clearable]="true" placeholder="No bin" ariaLabel="Into bin" />
-          </erp-form-field>
-          <table class="erp-table">
-            <thead>
-              <tr><th>Item</th><th class="num">Sent</th><th class="num">Received now</th></tr>
-            </thead>
-            <tbody>
-              @for (r of receiveRows(); track r.line_id; let i = $index) {
-                <tr>
-                  <td>{{ r.item_name }}</td>
-                  <td class="num">{{ r.qty }}</td>
-                  <td class="num"><erp-decimal-input [compact]="true" [precision]="6" [value]="receiveQty()[i]" (valueChange)="setReceiveQty(i, $event)" [ariaLabel]="'Received ' + r.item_name" /></td>
-                </tr>
-              }
-            </tbody>
-          </table>
-        }
+    <erp-dialog [side]="true" width="560px" [title]="active()?.doc_no ?? ''" [(visible)]="dialogOpen">
+      @if (active(); as t) {
+        <div class="doc-stack" data-transfer>
+          <erp-status-stepper [steps]="['Created', 'In transit', 'Received']" [current]="stage(t)" />
+          <erp-problem-note [problem]="actionError()" />
+          <erp-facts [facts]="facts(t)" />
+          @if (receiveRows().length) {
+            <table class="erp-table">
+              <thead><tr><th>Item</th><th class="num">Sent</th>@if (mode() === 'receive') {<th class="num">Received now</th>}</tr></thead>
+              <tbody>
+                @for (r of receiveRows(); track r.line_id; let i = $index) {
+                  <tr>
+                    <td>{{ r.item_name }}</td>
+                    <td class="num">{{ r.qty | qty }}</td>
+                    @if (mode() === 'receive') {<td class="num qty"><erp-decimal-input [compact]="true" [precision]="6" [value]="receiveQty()[i]" (valueChange)="setReceiveQty(i, $event)" [ariaLabel]="'Received ' + r.item_name" /></td>}
+                  </tr>
+                }
+              </tbody>
+            </table>
+          } @else if (mode() !== 'view') {
+            <div class="note note-warning">The items of this transfer are known only on the device that created it.{{ mode() === 'receive' ? ' Receive it there.' : '' }}</div>
+          }
+          @if (mode() === 'ship') {
+            <div class="note note-info">When you ship, the goods leave {{ wh.name(t.from_warehouse_id) }} and are in transit until {{ wh.name(t.to_warehouse_id) }} receives them.</div>
+          }
+          @if (mode() !== 'view' && (mode() === 'ship' || receiveRows().length)) {
+            <erp-form-field label="Date"><erp-input type="date" [(value)]="actDate" ariaLabel="Date" /></erp-form-field>
+          }
+          @if (mode() === 'receive' && receiveRows().length && binOptions().length) {
+            <erp-form-field label="Put in bin" hint="Empty = putaway tasks are made for these goods"><erp-select [options]="binOptions()" [(value)]="toBinId" [clearable]="true" placeholder="No bin" ariaLabel="Into bin" /></erp-form-field>
+          }
+        </div>
       }
       <div dialog-footer>
-        <button erp-button type="button" (click)="dialogOpen.set(false)">Go back</button>
+        <button erp-button type="button" (click)="dialogOpen.set(false)">Close</button>
         @if (mode() === 'ship') {
-          <button erp-button variant="primary" type="button" [loading]="busy()" (click)="ship()">Ship</button>
-        } @else if (receiveRows().length) {
-          <button erp-button variant="primary" type="button" [loading]="busy()" (click)="receive()">Receive</button>
+          <button erp-button variant="primary" type="button" data-ship-transfer [loading]="busy()" (click)="ship()">Ship</button>
+        } @else if (mode() === 'receive' && receiveRows().length) {
+          <button erp-button variant="primary" type="button" data-receive-transfer [loading]="busy()" (click)="receive()">Receive</button>
         }
       </div>
     </erp-dialog>
   `,
   styles: `
     .wide {
-      min-width: 260px;
+      min-width: 220px;
     }
-    .foot {
-      display: flex;
-      justify-content: space-between;
-      padding-top: var(--sp-2);
-    }
-    .bar {
-      padding: var(--sp-3);
-      max-width: 260px;
+    .qty {
+      width: 130px;
     }
   `,
 })
@@ -195,7 +195,7 @@ export class WmsTransfersPage {
   private readonly canReceive = this.auth.can('inventory.transfer.receive');
   protected readonly statuses = [
     { value: '', label: 'All transfers' },
-    { value: 'draft', label: 'Not shipped' },
+    { value: 'draft', label: 'Not shipped yet' },
     { value: 'shipped', label: 'In transit' },
     { value: 'partially_received', label: 'Partly received' },
     { value: 'received', label: 'Received' },
@@ -207,21 +207,22 @@ export class WmsTransfersPage {
   protected readonly notes = signal('');
   protected readonly rows = signal<TransferLineRow[]>([blank()]);
   protected readonly submit = submitState();
+  protected readonly newOpen = signal(false);
 
   protected readonly status = signal<string | null>('');
   protected readonly list = listState<TransferRow>((cursor) => this.api.transfers(this.wh.id(), this.status(), cursor));
-  protected readonly columns: GridColumn<TransferRow>[] = [
+  protected readonly columns = computed<GridColumn<TransferRow>[]>(() => [
     { field: 'doc_no', header: 'Transfer', width: '140px' },
     { field: 'doc_date', header: 'Date', type: 'date', width: '110px' },
     { field: 'from_warehouse_id', header: 'From', format: (r) => this.wh.name(r.from_warehouse_id) },
     { field: 'to_warehouse_id', header: 'To', format: (r) => this.wh.name(r.to_warehouse_id) },
     { field: 'shipped_at', header: 'Shipped', type: 'date', width: '110px' },
     { field: 'received_at', header: 'Received', type: 'date', width: '110px' },
-    { field: 'status', header: 'Status', type: 'badge', format: (r) => statusLabel(r.status), tone: (r) => statusTone(r.status) },
-  ];
+    { field: 'status', header: 'Status', type: 'badge', width: '150px', format: (r) => transferStatus(r.status), tone: (r) => statusTone(r.status) },
+  ]);
 
   protected readonly active = signal<TransferRow | null>(null);
-  protected readonly mode = signal<'ship' | 'receive'>('ship');
+  protected readonly mode = signal<'ship' | 'receive' | 'view'>('view');
   protected readonly dialogOpen = signal(false);
   protected readonly actDate = signal(today());
   protected readonly busy = signal(false);
@@ -271,31 +272,54 @@ export class WmsTransfersPage {
       (key) => this.api.createTransfer(body, key),
       (res) => {
         saveTransferLines(res.id, transferLinesFromResult(res, sent));
-        this.toast.success(`Transfer ${res.doc_no} created`, 'Ship it when the goods leave.');
+        this.toast.success(`Transfer ${res.doc_no} created`);
         this.rows.set([blank()]);
         this.notes.set('');
+        this.newOpen.set(false);
         this.list.reload();
+        this.open({ id: res.id, doc_no: res.doc_no, doc_date: this.date(), from_warehouse_id: from, to_warehouse_id: body.to_warehouse_id, status: 'draft', shipped_at: null, received_at: null });
       },
     );
+  }
+
+  protected openNew(): void {
+    this.submit.reset();
+    this.toId.set(this.toOptions().length === 1 ? this.toOptions()[0].value : null);
+    this.date.set(today());
+    this.rows.set([blank()]);
+    this.newOpen.set(true);
+  }
+
+  protected stage(t: TransferRow): string {
+    return t.status === 'draft' ? 'Created' : t.status === 'received' ? 'Received' : 'In transit';
+  }
+
+  protected facts(t: TransferRow): [string, string][] {
+    const rows: [string, string][] = [
+      ['From', this.wh.name(t.from_warehouse_id)],
+      ['To', this.wh.name(t.to_warehouse_id)],
+      ['Created on', t.doc_date.slice(0, 10)],
+    ];
+    if (t.shipped_at) rows.push(['Shipped on', t.shipped_at.slice(0, 10)]);
+    if (t.received_at) rows.push(['Received on', t.received_at.slice(0, 10)]);
+    return rows;
   }
 
   protected open(t: TransferRow): void {
     this.actionError.set(null);
     this.active.set(t);
     this.actDate.set(today());
-    if (t.status === 'draft' && this.canShip && t.from_warehouse_id === this.wh.id()) {
-      this.mode.set('ship');
-      this.dialogOpen.set(true);
-    } else if ((t.status === 'shipped' || t.status === 'partially_received') && this.canReceive) {
-      this.mode.set('receive');
-      const lines = savedTransferLines(t.id);
-      this.receiveRows.set(lines);
-      this.receiveQty.set(lines.map((l) => l.qty));
+    const lines = savedTransferLines(t.id);
+    this.receiveRows.set(lines);
+    this.receiveQty.set(lines.map((l) => trimZeros(l.qty)));
+    const receiving = (t.status === 'shipped' || t.status === 'partially_received') && this.canReceive;
+    this.mode.set(t.status === 'draft' && this.canShip ? 'ship' : receiving ? 'receive' : 'view');
+    if (receiving) {
       this.toBinId.set(null);
       this.bins.set([]);
-      this.api.bins(t.to_warehouse_id).subscribe({ next: (b) => this.bins.set(b), error: () => this.bins.set([]) });
-      this.dialogOpen.set(true);
+      this.api.bins(t.to_warehouse_id).subscribe({ next: (b) => this.bins.set(b.filter((x) => x.level === 'bin')), error: () => this.bins.set([]) });
     }
+    this.dialogOpen.set(true);
   }
 
   protected setReceiveQty(i: number, qty: string): void {
@@ -311,7 +335,6 @@ export class WmsTransfersPage {
 
   private failed(e: unknown): void {
     this.busy.set(false);
-    this.dialogOpen.set(false);
     this.actionError.set(toProblem(e));
   }
 
@@ -335,7 +358,11 @@ export class WmsTransfersPage {
     }
     this.busy.set(true);
     this.api.receiveTransfer(t.id, this.actDate(), lines, newIdempotencyKey()).subscribe({
-      next: (res) => this.finish(`Transfer ${t.doc_no}: ${statusLabel(res.status).toLowerCase()}`),
+      next: (res) => {
+        const got = new Map(lines.map((l) => [l.line_id, l.qty]));
+        saveTransferLines(t.id, this.receiveRows().map((r) => ({ ...r, qty: toQtyString(sub(r.qty, got.get(r.line_id) ?? '0')) })).filter((r) => dec(r.qty).gt(0)));
+        this.finish(`Transfer ${t.doc_no}: ${transferStatus(res.status).toLowerCase()}`);
+      },
       error: (e: unknown) => this.failed(e),
     });
   }

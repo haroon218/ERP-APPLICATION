@@ -5,6 +5,7 @@ import { AuthStore } from '../../core/auth/auth.store';
 import { ToastService } from '../../core/notify/toast.service';
 import { ShortcutService } from '../../core/shortcuts/shortcut.service';
 import { LookupApi, PAYMENT_METHODS, PartyRef, PaymentMethod, partyDetail, partyLabel } from '../../shared/data/lookup.api';
+import { PrintService } from '../../shared/data/print.service';
 import { MoneyPipe } from '../../shared/pipes/format.pipes';
 import {
   AutocompleteComponent,
@@ -89,12 +90,18 @@ export function payVendorBody(f: PayVendorForm): PayVendorRequest {
   template: `
     <erp-page-header title="Pay a vendor" subtitle="Money to a vendor clears their oldest bills first">
       <a erp-button routerLink="/purchase/payables">Payables</a>
-      <button erp-button type="button" (click)="reset()">New <kbd>Alt N</kbd></button>
-      <button erp-button variant="primary" type="button" [loading]="submit.saving()" (click)="save()">Save <kbd>Ctrl S</kbd></button>
+      <button erp-button type="button" (click)="reset()">Clear <kbd>Alt N</kbd></button>
     </erp-page-header>
 
     <div class="doc-split">
       <div class="doc-stack">
+        @if (paid(); as r) {
+          <div class="note note-info saved" data-saved-payment role="status">
+            <strong>{{ r.doc_no }} saved</strong>
+            <span>{{ r.amount | money }} paid to {{ r.name }}. {{ r.left }}</span>
+            <button erp-button size="sm" type="button" [loading]="printer.busy()" (click)="printer.print('acct.payment', r.id)">Print</button>
+          </div>
+        }
         <erp-problem-note [problem]="submit.problem()" />
         <erp-card>
           <div class="doc-head">
@@ -103,6 +110,7 @@ export function payVendorBody(f: PayVendorForm): PayVendorRequest {
             </erp-form-field>
             <erp-form-field label="Amount paid" [required]="true" [error]="submit.errors()['amount']">
               <erp-decimal-input [(value)]="amount" [precision]="2" [invalid]="!!submit.errors()['amount']" ariaLabel="Amount paid" (enter)="save()" />
+              @if (owed() !== '0.00') {<button class="all" type="button" data-pay-all (click)="amount.set(owed())">Pay all, {{ owed() | money }}</button>}
             </erp-form-field>
             <erp-form-field label="Paid by" [required]="true" [error]="submit.errors()['method']">
               <erp-select [options]="methods" [(value)]="method" ariaLabel="Paid by" />
@@ -110,8 +118,8 @@ export function payVendorBody(f: PayVendorForm): PayVendorRequest {
             <erp-form-field label="Date" [required]="true" [error]="submit.errors()['doc_date']">
               <erp-input type="date" [(value)]="docDate" ariaLabel="Date" />
             </erp-form-field>
-            <erp-form-field label="Reference" hint="Cheque or transfer number, if any.">
-              <erp-input [(value)]="reference" ariaLabel="Reference" />
+            <erp-form-field label="Reference">
+              <erp-input [(value)]="reference" placeholder="Cheque or transfer number" ariaLabel="Reference" />
             </erp-form-field>
             <erp-form-field label="Notes">
               <erp-input [(value)]="notes" ariaLabel="Notes" />
@@ -134,19 +142,19 @@ export function payVendorBody(f: PayVendorForm): PayVendorRequest {
           } @else if (!items().length) {
             <erp-empty-state title="Nothing is owed" message="A payment saved now is kept as an advance to this vendor." />
           } @else {
-            <table class="erp-table">
+            <div class="scroll"><table class="erp-table">
               <thead>
                 <tr><th>Bill</th><th>Date</th><th>Due</th><th class="num">Open</th><th class="num">This payment pays</th><th class="num">Left</th></tr>
               </thead>
               <tbody>
                 @for (r of rows(); track r.item.id) {
                   <tr [class.paid]="r.left === '0.00'">
-                    <td>{{ r.item.doc_no }}</td>
+                    <td><b>{{ r.item.doc_no }}</b></td>
                     <td>{{ r.item.doc_date }}</td>
                     <td>
                       {{ r.item.due_date }}
                       @if (r.overdueDays > 0) {
-                        <erp-badge tone="danger">{{ r.overdueDays }} days late</erp-badge>
+                        <erp-badge tone="danger">{{ r.overdueDays }} {{ r.overdueDays === 1 ? "day" : "days" }} late</erp-badge>
                       }
                     </td>
                     <td class="num">{{ r.item.open_amount | money }}</td>
@@ -161,7 +169,7 @@ export function payVendorBody(f: PayVendorForm): PayVendorRequest {
                   </tr>
                 }
               </tbody>
-            </table>
+            </table></div>
             @if (submit.errors()['allocations']; as msg) {
               <p class="line-error" role="alert">{{ msg }}</p>
             }
@@ -169,7 +177,7 @@ export function payVendorBody(f: PayVendorForm): PayVendorRequest {
         </erp-card>
       </div>
 
-      <erp-card title="Result">
+      <erp-card title="After this payment">
         <div class="doc-stack">
           <dl class="totals">
             <dt>We owe now</dt>
@@ -185,12 +193,33 @@ export function payVendorBody(f: PayVendorForm): PayVendorRequest {
             <dt class="grand">Still owed after</dt>
             <dd class="grand">{{ remaining() | money }}</dd>
           </dl>
-          <button erp-button variant="primary" size="lg" type="button" [loading]="submit.saving()" (click)="save()">Save payment</button>
+          <button erp-button variant="primary" size="lg" type="button" [loading]="submit.saving()" data-save-payment (click)="save()">Save payment <kbd>Ctrl S</kbd></button>
         </div>
       </erp-card>
     </div>
   `,
   styles: `
+    .saved {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--sp-2) var(--sp-3);
+      align-items: center;
+    }
+    .all {
+      display: block;
+      text-align: start;
+      margin-block-start: 4px;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--brand-500);
+      font: inherit;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .scroll {
+      overflow-x: auto;
+    }
     .pad {
       padding: var(--sp-4);
     }
@@ -234,6 +263,9 @@ export class PayVendorPage {
   protected readonly manual = signal(false);
   protected readonly manualAmounts = signal<Record<string, string>>({});
   protected readonly submit = submitState();
+  protected readonly printer = inject(PrintService);
+  /** The payment just saved, shown above the next one. */
+  protected readonly paid = signal<{ id: string; doc_no: string; name: string; amount: string; left: string } | null>(null);
 
   protected readonly open = loadState<OpenItem[]>();
   protected readonly items = computed(() => this.open.data() ?? []);
@@ -325,11 +357,19 @@ export class PayVendorPage {
       (res) => {
         this.toast.success(`Payment ${res.doc_no} saved`, `${vendor.name}: balance now ${formatMoney(res.party_balance)}.`);
         this.reset();
+        this.paid.set({
+          id: res.id,
+          doc_no: res.doc_no,
+          name: vendor.name,
+          amount: body.amount,
+          left: dec(res.party_balance).gt(0) ? `${formatMoney(res.party_balance)} is still owed.` : 'Nothing is owed now.',
+        });
       },
     );
   }
 
   protected reset(): void {
+    this.paid.set(null);
     this.submit.reset();
     this.vendor.set(null);
     this.amount.set('');

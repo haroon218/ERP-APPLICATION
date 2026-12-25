@@ -55,7 +55,10 @@
     "noLoanDueText": "تم سداد القرض بالكامل.",
     "loanSaved": "تم حفظ سداد القرض {{ no }}",
     "loanNowOwes": "على {{ name }} {{ amount }} من القرض.",
-    "chooseInstallments": "اختيار الأقساط بنفسي"
+    "chooseInstallments": "اختيار الأقساط بنفسي",
+    "print": "طباعة الإيصال",
+    "openAccount": "فتح الحساب",
+    "close": "إغلاق"
   },
   "allocation": {
     "not_open": "أحد التخصيصات يشير إلى فاتورة لم تعد مفتوحة.",

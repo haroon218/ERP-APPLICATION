@@ -92,6 +92,7 @@ export interface TaxEntry {
   direction: string;
   kind: string;
   source_type: string;
+  source_id?: string;
   doc_no: string;
   code: string;
   rate: string;
@@ -181,6 +182,10 @@ export class TaxApi {
 
   addRate(id: string, effectiveFrom: string, rate: string): Observable<TaxCode> {
     return this.api.post<TaxCode>(`/tax/codes/${id}/rates`, { effective_from: effectiveFrom, rate }, { silent: true });
+  }
+
+  removeRate(id: string, rateId: string): Observable<void> {
+    return this.api.delete<void>(`/tax/codes/${id}/rates/${rateId}`, { silent: true });
   }
 
   groups(): Observable<TaxGroup[]> {

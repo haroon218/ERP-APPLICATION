@@ -10,7 +10,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { DatePipe, NgTemplateOutlet } from '@angular/common';
 import { Router } from '@angular/router';
 import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { Observable, firstValueFrom, from, map, of, tap } from 'rxjs';
@@ -23,6 +23,7 @@ import { ShortcutService } from '../core/shortcuts/shortcut.service';
 import { ItemRef, LookupApi, PartyRef, itemDetail, itemLabel } from '../shared/data/lookup.api';
 import { AutocompleteComponent } from '../shared/ui/autocomplete';
 import { DecimalInputComponent } from '../shared/ui/inputs';
+import { IconComponent } from '../shared/ui/icon';
 import { ProblemNoteComponent } from '../shared/ui/problem-note';
 import { SupervisorPinComponent } from '../shared/ui/supervisor-pin';
 import { dec, formatMoney, formatQty, toFixed, toMoneyString } from '../shared/util/decimal';
@@ -103,7 +104,7 @@ import {
   paperOf,
   savePaper,
 } from './pos-printer';
-import { HeldEntry, PosRegister } from './pos-register.service';
+import { HeldEntry, PosRegister, SellRequest } from './pos-register.service';
 import { PosCloseShiftComponent, PosShiftReportComponent } from './pos-shift';
 import { PosOpenShiftComponent, PosTerminalPickComponent } from './pos-setup';
 import { LocalReceipt, OutboxEntry, PosSync } from './pos-sync.service';
@@ -136,7 +137,6 @@ type Modal =
   | 'tables'
   | 'delivery'
   | 'deliveries'
-  | 'menu'
   | 'bill'
   | 'split'
   | 'pay'
@@ -159,6 +159,7 @@ interface Message {
   params?: Record<string, unknown>;
 }
 
+const VIEW_KEY = 'erp.pos.view';
 const AUTOPRINT_KEY = 'erp.pos.autoprint';
 /** The service item a table's service charge is billed as (made by Settings → Registers). */
 export const SERVICE_CHARGE_CODE = 'SERVICE-CHARGE';
@@ -179,6 +180,7 @@ export const SERVICE_CHARGE_CODE = 'SERVICE-CHARGE';
   imports: [
     TranslocoPipe,
     DatePipe,
+    NgTemplateOutlet,
     AutocompleteComponent,
     DecimalInputComponent,
     ProblemNoteComponent,
@@ -197,6 +199,7 @@ export const SERVICE_CHARGE_CODE = 'SERVICE-CHARGE';
     PosDeliveryFormComponent,
     PosDeliveryBoardComponent,
     PosMenuGridComponent,
+    IconComponent,
   ],
   templateUrl: './pos.page.html',
   styleUrl: './pos.page.css',
@@ -295,6 +298,13 @@ export class PosPage {
   protected readonly riders = signal<Rider[]>([]);
   private zoneItem: LookupResult | null = null;
   protected readonly dealIds = computed(() => Object.keys(this.menu()?.deals ?? {}));
+  /** Items beside the cart, or the cart alone and wide (shops that only scan). Kept on this PC. */
+  protected readonly view = signal<'items' | 'cart'>(localStorage.getItem(VIEW_KEY) === 'cart' ? 'cart' : 'items');
+  protected readonly counts = computed(() => {
+    const n: Record<string, string> = {};
+    for (const l of this.lines()) n[l.item_id] = dec(n[l.item_id] || '0').plus(lineQty(l)).toString();
+    return n;
+  });
   protected readonly chargeItems = computed(() => this.zones().map((z) => z.item_id));
   // Bill discount, coupon and split bill (R5, ADR-0042).
   protected readonly billDisc = signal<{
@@ -472,7 +482,7 @@ export class PosPage {
       {
         combo: 'alt+g',
         description: 'Menu grid',
-        handler: ignoreWhilePin(() => this.openIfSelling('menu')),
+        handler: ignoreWhilePin(() => this.setView(this.view() === 'items' ? 'cart' : 'items')),
       },
       {
         combo: 'alt+b',
@@ -1353,6 +1363,11 @@ export class PosPage {
   }
 
   /** A tap on the menu grid sells the dish (its choices are asked as usual). */
+  protected setView(v: 'items' | 'cart'): void {
+    this.view.set(v);
+    localStorage.setItem(VIEW_KEY, v);
+  }
+
   protected async sellTile(code: string): Promise<void> {
     await this.scan(code);
   }
@@ -1566,6 +1581,23 @@ export class PosPage {
     await this.finish([{ method: 'cash', amount: this.totals().total }]);
   }
 
+  /** The cart as a sale paid with `tenders`. */
+  private sellRequest(tenders: TenderLine[], overrides?: Record<string, string>): SellRequest {
+    return {
+      lines: this.lines(),
+      tenders,
+      customer: this.customer(),
+      clientUuid: this.clientUuid(),
+      totals: this.totals(),
+      pay: payState(this.totals().total, tenders),
+      overrides,
+      order: this.orderInfo(),
+      couponCode: this.billDisc()?.coupon,
+      prescription: rxNeed(this.lines()) === 'none' ? null : this.rx(),
+      notes: this.hasService() ? this.jobRef() : '',
+    };
+  }
+
   /**
    * Posts the sale (or keeps it offline). When the server asks for a supervisor's approval
    * (a discount over the limit, an entered price), the PIN dialog opens and the sale is sent
@@ -1579,19 +1611,7 @@ export class PosPage {
     try {
       for (let attempt = 0; attempt < 4; attempt++) {
         try {
-          const out = await this.reg.sell({
-            lines: this.lines(),
-            tenders,
-            customer: this.customer(),
-            clientUuid: this.clientUuid(),
-            totals: this.totals(),
-            pay: payState(this.totals().total, tenders),
-            overrides,
-            order: this.orderInfo(),
-            couponCode: this.billDisc()?.coupon,
-            prescription: rxNeed(this.lines()) === 'none' ? null : this.rx(),
-            notes: this.hasService() ? this.jobRef() : '',
-          });
+          const out = await this.reg.sell(this.sellRequest(tenders, overrides));
           this.last.set({ receipt: out.receipt, queued: out.queued });
           const warnings = out.result?.warnings ?? [];
           const wasTable = !!this.table();
@@ -1966,6 +1986,23 @@ export class PosPage {
           credit: this.money(res.credit_kept),
         },
       });
+    }, true);
+  }
+
+  /** Goods back and the cart out in one go; the till shows it like any finished sale. */
+  protected async exchange(v: { back: ReturnRequest; tenders: TenderLine[]; payOut: 'cash' | 'store_credit' }): Promise<void> {
+    if (!this.serialsReady() || !this.rxReady()) return;
+    await this.guard(async () => {
+      const { receipt, result } = await this.reg.exchange(v.back, this.sellRequest(v.tenders), v.payOut);
+      this.last.set({ receipt, queued: false });
+      this.resetCart();
+      this.modal.set(null);
+      this.message.set({
+        tone: 'success',
+        key: result.voucher ? 'pos.return.doneSwapVoucher' : 'pos.return.doneSwap',
+        params: { no: result.return.doc_no, credit: this.money(result.credit), refunded: this.money(result.refunded), code: result.voucher?.code ?? '' },
+      });
+      if (this.autoPrint()) void this.print(receipt);
     }, true);
   }
 

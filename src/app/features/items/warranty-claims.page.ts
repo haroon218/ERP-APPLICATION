@@ -5,17 +5,20 @@ import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { ApiClient } from '../../core/http/api-client';
 import { ToastService } from '../../core/notify/toast.service';
 import { LookupApi, PartyRef, partyDetail, partyLabel } from '../../shared/data/lookup.api';
+import { DayPipe } from '../../shared/pipes/format.pipes';
 import {
   AutocompleteComponent,
   BadgeComponent,
   ButtonComponent,
   CardComponent,
   DialogComponent,
+  EmptyStateComponent,
   ErrorStateComponent,
   FormFieldComponent,
   InputComponent,
   PageHeaderComponent,
   SelectComponent,
+  StatusStepperComponent,
 } from '../../shared/ui';
 
 /** inventory.WarrantyClaim (X7, ADR-0052). */
@@ -87,60 +90,75 @@ export function claimStage(c: WarrantyClaim): string {
     ButtonComponent,
     CardComponent,
     DialogComponent,
+    DayPipe,
+    EmptyStateComponent,
     ErrorStateComponent,
     FormFieldComponent,
     InputComponent,
     PageHeaderComponent,
     SelectComponent,
+    StatusStepperComponent,
   ],
   template: `
     <erp-page-header title="Warranty claims" subtitle="Units taken in for repair: send them to the vendor and hand them back">
       @if (canCreate) {<button erp-button variant="primary" type="button" data-new-claim (click)="start()">Take a unit in</button>}
     </erp-page-header>
     <erp-card [flush]="true">
-      <div class="bar">
-        <erp-select [options]="statusOptions" [value]="status()" (valueChange)="status.set($event ?? '')" ariaLabel="Show claims" />
-        <erp-input [value]="q()" (valueChange)="q.set($event)" placeholder="IMEI, claim number or customer" ariaLabel="Find a claim" />
+      <div class="toolbar">
+        <erp-select class="filter" [options]="statusOptions" [value]="status()" (valueChange)="status.set($event ?? '')" ariaLabel="Show claims" />
+        <erp-input class="search" type="search" [value]="q()" (valueChange)="q.set($event)" placeholder="IMEI, claim number or customer" ariaLabel="Find a claim" />
       </div>
       @if (error(); as err) {
         <erp-error-state [problem]="err" (retry)="load()" />
+      } @else if (!rows().length) {
+        <erp-empty-state title="No warranty claims here" message="When a customer brings a unit back for repair, take it in by its IMEI or serial number." />
       } @else {
-        <table class="erp-table" aria-label="Warranty claims">
-          <thead><tr><th>No.</th><th>Received</th><th>Unit</th><th>Customer</th><th>Problem</th><th>Warranty</th><th>Stage</th><th></th></tr></thead>
+        <div class="scroll"><table class="erp-table" aria-label="Warranty claims">
+          <thead><tr><th>Number</th><th>Received</th><th>Unit</th><th>Customer</th><th>Problem</th><th>Warranty</th><th>Stage</th></tr></thead>
           <tbody>
             @for (c of rows(); track c.id) {
               <tr [attr.data-claim]="c.doc_no">
-                <td>{{ c.doc_no }}</td>
-                <td>{{ c.received_on }}</td>
+                <td><button class="link" type="button" data-claim-open (click)="show(c)">{{ c.doc_no }}</button></td>
+                <td>{{ c.received_on | day }}</td>
                 <td>{{ c.item_name }}<br /><span class="muted">{{ c.serial_no }}</span></td>
                 <td>{{ c.customer_name || 'Walk-in' }}@if (c.invoice_no) {<br /><span class="muted">{{ c.invoice_no }}</span>}</td>
                 <td>{{ c.problem }}</td>
                 <td><erp-badge [tone]="c.in_warranty ? 'success' : 'warning'">{{ c.in_warranty ? 'In warranty' : 'Out of warranty' }}</erp-badge></td>
                 <td>{{ stage(c) }}</td>
-                <td class="acts">
-                  @if (canEdit) {
-                    @if (c.status === 'received') {
-                      <button erp-button size="sm" type="button" data-send (click)="openSend(c)">Send to vendor</button>
-                    }
-                    @if (c.status === 'received' || c.status === 'at_vendor') {
-                      <button erp-button size="sm" type="button" data-back (click)="openBack(c)">Came back</button>
-                    }
-                    @if (c.status === 'ready') {
-                      <button erp-button size="sm" variant="primary" type="button" data-deliver (click)="deliver(c)">Hand back</button>
-                    }
-                    @if (c.status === 'received') {
-                      <button erp-button size="sm" type="button" (click)="cancel(c)">Close</button>
-                    }
-                  }
-                </td>
               </tr>
-            } @empty {
-              <tr><td colspan="8" class="muted">No warranty claims here. When a customer brings a unit back for repair, take it in by its IMEI or serial number.</td></tr>
             }
           </tbody>
-        </table>
+        </table></div>
       }
     </erp-card>
+
+    <erp-dialog [title]="current()?.doc_no ?? ''" [(visible)]="detailOpen" [side]="true" width="520px">
+      @if (current(); as c) {
+        <div class="detail" data-claim-detail>
+          @if (c.status !== 'cancelled') {<erp-status-stepper [steps]="steps" [current]="names[c.status]" />}
+          <dl class="facts">
+            <div><dt>Unit</dt><dd>{{ c.item_name }}<br /><span class="muted">{{ c.serial_no }}</span></dd></div>
+            <div><dt>Problem</dt><dd>{{ c.problem }}</dd></div>
+            <div><dt>Customer</dt><dd>{{ c.customer_name || 'Walk-in' }}</dd></div>
+            <div><dt>Sold on</dt><dd>{{ c.invoice_no || 'Not known' }}</dd></div>
+            <div><dt>Warranty</dt><dd>{{ c.in_warranty ? 'In warranty' : 'Out of warranty' }}@if (c.warranty_until) {, to {{ c.warranty_until | day }}}</dd></div>
+            <div><dt>Taken in</dt><dd>{{ c.received_on | day }}</dd></div>
+            @if (c.vendor_name) {<div><dt>Sent to</dt><dd>{{ c.vendor_name }}@if (c.sent_on) {, {{ c.sent_on | day }}}<br /><span class="muted">{{ c.rma_no }}</span></dd></div>}
+            @if (c.outcome) {<div><dt>Came back</dt><dd>{{ outcomeText(c) }}@if (c.back_on) {, {{ c.back_on | day }}}</dd></div>}
+            @if (c.resolution) {<div><dt>What was done</dt><dd>{{ c.resolution }}</dd></div>}
+            @if (c.delivered_on) {<div><dt>Handed back</dt><dd>{{ c.delivered_on | day }}</dd></div>}
+          </dl>
+        </div>
+      }
+      <div dialog-footer>
+        @if (canEdit ? current() : null; as c) {
+          @if (c.status === 'received') {<button erp-button type="button" data-cancel-claim (click)="cancel(c)">Close without repair</button>}
+          @if (c.status === 'received') {<button erp-button type="button" data-send (click)="openSend(c)">Send to vendor</button>}
+          @if (c.status === 'received' || c.status === 'at_vendor') {<button erp-button variant="primary" type="button" data-back (click)="openBack(c)">Came back</button>}
+          @if (c.status === 'ready') {<button erp-button variant="primary" type="button" data-deliver [loading]="busy()" (click)="deliver(c)">Hand back to customer</button>}
+        }
+      </div>
+    </erp-dialog>
 
     <erp-dialog title="Take a unit in" [(visible)]="newOpen">
       <div class="doc-head">
@@ -184,17 +202,21 @@ export function claimStage(c: WarrantyClaim): string {
     </erp-dialog>
   `,
   styles: `
-    .bar {
-      display: flex;
-      gap: var(--sp-3);
-      padding: var(--sp-3);
-      max-width: 640px;
+    .scroll {
+      overflow-x: auto;
     }
-    .acts {
-      display: flex;
-      gap: var(--sp-2);
-      justify-content: flex-end;
-      flex-wrap: wrap;
+    .link {
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--primary);
+      font: inherit;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .detail {
+      display: grid;
+      gap: var(--sp-4);
     }
     .err {
       color: var(--danger);
@@ -236,6 +258,10 @@ export class WarrantyClaimsPage {
   protected readonly busy = signal(false);
   protected readonly current = signal<WarrantyClaim | null>(null);
 
+  protected readonly names = CLAIM_STATUS;
+  protected readonly detailOpen = signal(false);
+  protected readonly steps = (['received', 'at_vendor', 'ready', 'delivered'] as const).map((k) => CLAIM_STATUS[k]);
+
   protected readonly newOpen = signal(false);
   protected readonly sendOpen = signal(false);
   protected readonly backOpen = signal(false);
@@ -267,6 +293,20 @@ export class WarrantyClaimsPage {
     return claimStage(c);
   }
 
+  protected outcomeText(c: WarrantyClaim): string {
+    return c.outcome === 'replaced' ? `Replaced by ${c.replacement_serial_no}` : c.outcome === 'repaired' ? 'Repaired' : 'Claim rejected';
+  }
+
+  /** The claim as it stands now, with everything that happened to it. */
+  protected show(c: WarrantyClaim): void {
+    this.current.set(c);
+    this.detailOpen.set(true);
+    this.api.get<WarrantyClaim>(`/inventory/warranty-claims/${c.id}`, undefined, { silent: true }).subscribe({
+      next: (d) => this.current()?.id === d.id && this.current.set(d),
+      error: (e: unknown) => this.toast.problem(toProblem(e)),
+    });
+  }
+
   protected start(): void {
     this.fSerial.set('');
     this.fProblem.set('');
@@ -287,6 +327,7 @@ export class WarrantyClaimsPage {
     this.fVendor.set(null);
     this.fNote.set('');
     this.fError.set('');
+    this.detailOpen.set(false);
     this.sendOpen.set(true);
   }
 
@@ -304,6 +345,7 @@ export class WarrantyClaimsPage {
     this.fNewSerial.set('');
     this.fNote.set('');
     this.fError.set('');
+    this.detailOpen.set(false);
     this.backOpen.set(true);
   }
 
@@ -331,6 +373,8 @@ export class WarrantyClaimsPage {
       next: (c) => {
         this.busy.set(false);
         dialog?.set(false);
+        this.current.set(c);
+        this.detailOpen.set(true);
         done(c);
         this.load();
       },

@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import { TranslocoPipe } from '@jsverse/transloco';
 import { Observable, catchError, forkJoin, map, of, switchMap } from 'rxjs';
 import { LookupApi } from '../shared/data/lookup.api';
+import { IconComponent } from '../shared/ui/icon';
 import { QtyPipe } from '../shared/pipes/format.pipes';
 import { BinQty, BinScan, ItemScan, WmsApi, WmsWarehouse } from '../features/wms/wms.api';
 import { ScanInputComponent, isNil } from './scanner';
@@ -35,7 +36,7 @@ export function nameLines(lines: BinQty[], items: Map<string, { code: string; na
 @Component({
   selector: 'erp-mobile-lookup',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoPipe, QtyPipe, ScanInputComponent],
+  imports: [TranslocoPipe, QtyPipe, ScanInputComponent, IconComponent],
   template: `
     <erp-scan-input [label]="'scanner.lookup.scan' | transloco" [goLabel]="'scanner.go' | transloco" [disabled]="!wh.id() || busy()" (scanned)="lookup($event)" />
     @if (!wh.id()) {
@@ -57,7 +58,7 @@ export function nameLines(lines: BinQty[], items: Map<string, { code: string; na
         <section class="m-card">
           <span class="m-tag">{{ 'scanner.lookup.bin' | transloco }}</span>
           <span class="m-big">{{ b.bin.code }}</span>
-          <span class="m-muted">{{ b.bin.path }} · {{ b.bin.bin_type }}</span>
+          <span class="m-muted">{{ 'scanner.binType.' + b.bin.bin_type | transloco }}</span>
           @if (b.bin.frozen) {
             <span class="m-msg warn">{{ 'scanner.lookup.frozen' | transloco }}</span>
           }
@@ -83,7 +84,7 @@ export function nameLines(lines: BinQty[], items: Map<string, { code: string; na
                   · {{ 'scanner.lot' | transloco }} {{ l.lot_no }}
                 }
                 @if (l.state && l.state !== 'available') {
-                  · {{ l.state }}
+                  · {{ 'scanner.state.' + l.state | transloco }}
                 }
               </span>
             </li>
@@ -91,7 +92,7 @@ export function nameLines(lines: BinQty[], items: Map<string, { code: string; na
         </ul>
       }
     } @else {
-      <p class="m-muted">{{ 'scanner.lookup.hint' | transloco }}</p>
+      <p class="m-empty"><erp-icon name="scan" [size]="32" />{{ 'scanner.lookup.hint' | transloco }}</p>
     }
   `,
 })

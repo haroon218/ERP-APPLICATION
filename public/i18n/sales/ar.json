@@ -56,7 +56,8 @@
       "batch": "الدفعة",
       "batchAuto": "الأقرب انتهاءً",
       "serials": "الرقم التسلسلي / IMEI",
-      "serialsHint": "واحد لكل وحدة، بينها فاصلة"
+      "serialsHint": "واحد لكل وحدة، بينها فاصلة",
+      "discount": "خصم"
     },
     "err": {
       "warehouse": "اختر المستودع الذي يخرج منه المخزون.",
@@ -65,7 +66,8 @@
       "qty": "أدخل كمية أو مبلغًا.",
       "method": "اختر طريقة كل دفعة.",
       "creditCustomer": "اختر عميلًا للبيع بالآجل.",
-      "serials": "أدخل رقمًا تسلسليًا / IMEI لكل وحدة مباعة."
+      "serials": "أدخل رقمًا تسلسليًا / IMEI لكل وحدة مباعة.",
+      "discount": "الخصم أكبر من قيمة السطر."
     },
     "warning": {
       "credit_limit_exceeded": "العميل الآن فوق حد الائتمان.",
@@ -76,6 +78,11 @@
     "noRoute": "بدون مسار",
     "applySchemes": "تطبيق العروض التجارية",
     "schemeFree": "{{item}}: {{scheme}} يعطي {{qty}} مجاناً",
-    "schemeOff": "{{item}}: {{scheme}} خصم {{amount}}"
+    "schemeOff": "{{item}}: {{scheme}} خصم {{amount}}",
+    "print": "طباعة",
+    "open": "فتح",
+    "close": "إغلاق",
+    "note": "ملاحظة أو رقم العمل",
+    "discount": "خصم"
   }
 }

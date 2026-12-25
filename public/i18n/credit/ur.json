@@ -55,7 +55,10 @@
     "noLoanDueText": "قرض پورا واپس ہو چکا ہے۔",
     "loanSaved": "قرض کی واپسی {{ no }} محفوظ ہو گئی",
     "loanNowOwes": "{{ name }} پر ابھی {{ amount }} قرض باقی ہے۔",
-    "chooseInstallments": "قسطیں خود چنیں"
+    "chooseInstallments": "قسطیں خود چنیں",
+    "print": "رسید پرنٹ کریں",
+    "openAccount": "کھاتہ کھولیں",
+    "close": "بند کریں"
   },
   "allocation": {
     "not_open": "ایک تقسیم ایسے بل کی طرف ہے جو اب کھلا نہیں۔",

@@ -11,7 +11,9 @@
       "card": "بطاقة",
       "cheque": "شيك",
       "wallet": "محفظة جوال"
-    }
+    },
+    "loadMore": "عرض المزيد",
+    "loadedN": "المعروض: {{ n }}"
   },
   "lang": {
     "label": "اللغة"
@@ -132,7 +134,6 @@
       "writeOff": "شطب المخزون",
       "unpack": "فك المجموعة",
       "onApproval": "بضاعة تحت التجربة",
-      "lendCash": "إقراض نقدي",
       "invoices": "الفواتير",
       "returns": "المرتجعات",
       "expenses": "المصروفات",
@@ -195,9 +196,17 @@
       "subcontracting": "التصنيع لدى الغير",
       "workCenters": "مراكز العمل",
       "routings": "مسارات التصنيع",
+      "offlineReceipts": "إيصالات غير متصلة",
       "signinSecurity": "أمان تسجيل الدخول",
       "auditLog": "سجل التدقيق",
-      "backgroundJobs": "مهام الخلفية"
+      "backgroundJobs": "مهام الخلفية",
+      "categoriesAndBrands": "الفئات والعلامات التجارية",
+      "stockAdjustments": "تسويات المخزون",
+      "goodsReceipts": "استلام البضائع",
+      "gate": "البوابة",
+      "qualityCheck": "فحص الجودة",
+      "kits": "الأطقم",
+      "cashLent": "النقد المقرض"
     },
     "sub": {
       "everyday": "يوميًا",

@@ -1,61 +1,21 @@
-import { toSignal } from '@angular/core/rxjs-interop';
-import { catchError, of } from 'rxjs';
-import { packFor } from '../reports/report-packs';
-import { ReportsApi } from '../reports/reports.api';
-import { ChangeDetectionStrategy, Component, Injectable, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { Observable, map } from 'rxjs';
+import { TranslocoPipe } from '@jsverse/transloco';
 import { AuthStore } from '../../core/auth/auth.store';
+import { REPORT_PERMISSIONS } from '../../core/auth/report-permissions';
 import { ContextStore } from '../../core/context/context.store';
-import { CanDirective } from '../../core/permissions/can.directive';
-import { LanguageService } from '../../core/i18n/language.service';
-import { ThemeService } from '../../core/theme/theme.service';
-import { CHART_COLORS, ChartComponent } from '../../shared/ui/chart';
-import { ApiClient } from '../../core/http/api-client';
-import { MoneyPipe } from '../../shared/pipes/format.pipes';
-import { BadgeComponent, ButtonComponent, CardComponent, EmptyStateComponent, ErrorStateComponent, PageHeaderComponent, SkeletonComponent } from '../../shared/ui';
-import { dec, formatMoney } from '../../shared/util/decimal';
-import { SalesDayRow, SalesHeatmap, heatmapOption, trendOption, trendPoints, weekdayNames } from './dashboard-charts';
+import { navForTrade, navItemKey, visibleNav } from '../../core/layout/nav';
+import { screenIcon } from '../../core/layout/nav-icons';
+import { ButtonComponent, CardComponent, IconComponent, PageHeaderComponent } from '../../shared/ui';
 import { loadState } from '../../shared/util/load';
+import { packFor } from '../reports/report-packs';
+import { ReportInfo, ReportsApi } from '../reports/reports.api';
+import { DashboardView, viewsFor } from './dashboard.api';
+import { ModulePanelsComponent } from './module-panels';
+import { OwnerViewComponent } from './owner-view';
+import { AccountantViewComponent, CashierViewComponent, StoreViewComponent } from './role-views';
 
-/** Response of GET /dashboards/owner?from=&to= (docs/23 Scenario 9). All amounts are strings. */
-export interface OwnerDashboard {
-  from: string;
-  to: string;
-  purchases: string;
-  sales: string;
-  cogs: string;
-  gross_profit: string;
-  expenses: string;
-  net_profit: string;
-  cash_in_hand: string;
-  bank_balance: string;
-  receivable: string;
-  payable: string;
-  stock_value: string;
-  overdue: { party_id: string; name: string; amount: string; days_overdue: number }[];
-  top_profit: { item_id: string; name: string; profit: string }[];
-  loss_making: { item_id: string; name: string; profit: string }[];
-  alerts: { kind: string; message: string; route?: string }[];
-}
-
-@Injectable({ providedIn: 'root' })
-class DashboardApi {
-  private readonly api = inject(ApiClient);
-  owner(from: string, to: string): Observable<OwnerDashboard> {
-    return this.api.get<OwnerDashboard>('/dashboards/owner', { from, to }, { silent: true });
-  }
-
-  /** Sales per day of the period, in date order (reports.sales.view). */
-  salesByDay(from: string, to: string): Observable<SalesDayRow[]> {
-    return this.api.report<SalesDayRow>('/reports/sales/by/day', { from, to, limit: 400 }, { silent: true }).pipe(map((p) => p.data));
-  }
-
-  /** Sales by weekday and hour (reports.sales.view). */
-  heatmap(from: string, to: string): Observable<SalesHeatmap> {
-    return this.api.get<SalesHeatmap>('/reports/sales/heatmap', { from, to }, { silent: true });
-  }
-}
+const VIEW_KEY = 'erp.home.view';
 
 function monthRange(offset: number): { from: string; to: string; label: string } {
   const now = new Date();
@@ -66,337 +26,161 @@ function monthRange(offset: number): { from: string; to: string; label: string }
   return { from: iso(first), to: iso(last), label: first.toLocaleString(undefined, { month: 'long', year: 'numeric' }) };
 }
 
+/**
+ * Home. Each person gets the dashboard of their work (owner, accounts, store, till: the permission
+ * decides) and what waits in the modules their company uses. Somebody with no dashboard gets the
+ * screens they may open.
+ */
 @Component({
   selector: 'erp-dashboard-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, CanDirective, MoneyPipe, ChartComponent, BadgeComponent, ButtonComponent, CardComponent, EmptyStateComponent, ErrorStateComponent, PageHeaderComponent, SkeletonComponent],
+  imports: [
+    RouterLink,
+    TranslocoPipe,
+    ButtonComponent,
+    CardComponent,
+    IconComponent,
+    PageHeaderComponent,
+    ModulePanelsComponent,
+    OwnerViewComponent,
+    AccountantViewComponent,
+    CashierViewComponent,
+    StoreViewComponent,
+  ],
   template: `
-    <erp-page-header title="Dashboard" [subtitle]="range().label">
-      <button erp-button size="sm" type="button" (click)="offset.set(offset() - 1)" aria-label="Previous month">‹</button>
-      <button erp-button size="sm" type="button" [disabled]="offset() === 0" (click)="offset.set(0)">This month</button>
-      <button erp-button size="sm" type="button" [disabled]="offset() >= 0" (click)="offset.set(offset() + 1)" aria-label="Next month">›</button>
+    <erp-page-header title="Dashboard" [subtitle]="view() === 'owner' ? range().label : dayLabel">
+      @if (views().length > 1) {
+        <div class="seg" role="group" aria-label="Dashboard">
+          @for (v of views(); track v.id) {
+            <button type="button" [attr.aria-pressed]="v.id === view()" (click)="pick(v.id)">{{ v.label }}</button>
+          }
+        </div>
+      }
+      @if (view() === 'owner') {
+        <span class="month">
+          <button erp-button type="button" (click)="offset.set(offset() - 1)" aria-label="Previous month"><erp-icon class="flip" name="left" [size]="16" /></button>
+          <button erp-button type="button" [disabled]="offset() === 0" (click)="offset.set(0)">This month</button>
+          <button erp-button type="button" [disabled]="offset() >= 0" (click)="offset.set(offset() + 1)" aria-label="Next month"><erp-icon class="flip" name="right" [size]="16" /></button>
+        </span>
+      }
     </erp-page-header>
 
-    @if (pack().length) {
-      <erp-card title="Reports for your business">
-        <nav class="pack" aria-label="Reports for your business">
+    @switch (view()) {
+      @case ('owner') {
+        <erp-owner-view [from]="range().from" [to]="range().to"><erp-module-panels /></erp-owner-view>
+      }
+      @case ('accountant') {
+        <erp-accountant-view />
+      }
+      @case ('storekeeper') {
+        <erp-store-view />
+        <erp-module-panels class="below" [only]="storePanels" />
+      }
+      @case ('cashier') {
+        <erp-cashier-view />
+      }
+      @default {
+        <erp-card title="Your screens" [flush]="true">
+          <ul class="screens">
+            @for (i of screens(); track i.route) {
+              <li><a [routerLink]="i.route"><erp-icon [name]="icon(i.route)" />{{ key(i) | transloco }}</a></li>
+            }
+          </ul>
+        </erp-card>
+        <erp-module-panels class="below" />
+      }
+    }
+
+    @if (pack().length && view() !== 'cashier') {
+      <erp-card class="below" title="Reports for your business" [flush]="true">
+        <a card-actions class="more" routerLink="/reports">All reports</a>
+        <nav class="screens" aria-label="Reports for your business">
           @for (r of pack(); track r.id) {
-            <a erp-button size="sm" routerLink="/reports" [queryParams]="{ report: r.id }">{{ r.title }}</a>
+            <a routerLink="/reports" [queryParams]="{ report: r.id }"><erp-icon name="chart" [size]="16" />{{ r.title }}</a>
           }
         </nav>
       </erp-card>
     }
-
-    @if (state.error(); as err) {
-      <erp-error-state [problem]="err" (retry)="load()" />
-    } @else if (state.loading() && !state.data()) {
-      <div class="tiles">
-        @for (i of [1, 2, 3, 4, 5, 6, 7, 8]; track i) {
-          <erp-card><erp-skeleton [lines]="2" height="20px" /></erp-card>
-        }
-      </div>
-    } @else if (state.data(); as d) {
-      @if (isEmpty()) {
-        <erp-card>
-          <erp-empty-state title="No activity this month yet" message="Buy some stock or make your first sale and the numbers appear here.">
-            <a *erpCan="'purchase.quick_purchase.create'" erp-button variant="primary" routerLink="/purchase/quick">Quick Purchase</a>
-            <a *erpCan="'sales.quick_sale.post'" erp-button routerLink="/sales/quick">Quick Sale</a>
-          </erp-empty-state>
-        </erp-card>
-      } @else {
-        <section class="tiles" aria-label="Key figures">
-          @for (t of tiles(); track t.label) {
-            <erp-card>
-              <p class="lbl">{{ t.label }}</p>
-              <p class="val num" [class.neg]="t.negative" [class.pos]="t.positive">{{ t.value | money: 0 }}</p>
-              @if (t.note) {
-                <p class="note">{{ t.note }}</p>
-              }
-            </erp-card>
-          }
-        </section>
-
-        @if (canSeeSales()) {
-          <div class="charts">
-            <erp-card title="Sales by day">
-              @if (trend.error(); as e) {
-                <p class="quiet">{{ e.title }}</p>
-              } @else if (trend.loading() && !trend.data()) {
-                <erp-skeleton [lines]="6" height="24px" />
-              } @else if (trendPts().length) {
-                <erp-chart [option]="trendOpt()" height="260px" [label]="'Sales by day, ' + range().label" />
-                <details class="table-view">
-                  <summary>Show as table</summary>
-                  <table class="erp-table">
-                    <thead>
-                      <tr>
-                        <th>Day</th>
-                        <th class="num">Sales</th>
-                        @if (hasProfit()) {
-                          <th class="num">Profit</th>
-                        }
-                      </tr>
-                    </thead>
-                    <tbody>
-                      @for (p of trendPts(); track p.day) {
-                        <tr>
-                          <td>{{ p.day }}</td>
-                          <td class="num">{{ p.revenue | money }}</td>
-                          @if (hasProfit()) {
-                            <td class="num">{{ p.profit | money }}</td>
-                          }
-                        </tr>
-                      }
-                    </tbody>
-                  </table>
-                </details>
-              }
-            </erp-card>
-            <erp-card title="When customers buy">
-              @if (heat.error(); as e) {
-                <p class="quiet">{{ e.title }}</p>
-              } @else if (heat.loading() && !heat.data()) {
-                <erp-skeleton [lines]="6" height="24px" />
-              } @else if (heat.data()?.cells?.length) {
-                <erp-chart [option]="heatOpt()" height="260px" [label]="'Sales by weekday and hour, ' + range().label" />
-                @if (peakText(); as peak) {
-                  <p class="note">Busiest: {{ peak }}</p>
-                }
-              } @else {
-                <p class="quiet">No sales in this period.</p>
-              }
-            </erp-card>
-          </div>
-        }
-
-        <div class="cols">
-          <erp-card title="Overdue customers" [flush]="true">
-            @if (d.overdue.length) {
-              <table class="erp-table">
-                <thead><tr><th>Customer</th><th class="num">Owes</th><th class="num">Days late</th></tr></thead>
-                <tbody>
-                  @for (o of d.overdue; track o.party_id) {
-                    <tr>
-                      <td><a [routerLink]="['/credit/customers', o.party_id]">{{ o.name }}</a></td>
-                      <td class="num">{{ o.amount | money }}</td>
-                      <td class="num"><erp-badge tone="danger">{{ o.days_overdue }} d</erp-badge></td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            } @else {
-              <p class="quiet">Nobody is overdue.</p>
-            }
-          </erp-card>
-
-          <erp-card title="Top-profit products" [flush]="true">
-            @if (d.top_profit.length) {
-              <table class="erp-table">
-                <tbody>
-                  @for (p of d.top_profit; track p.item_id) {
-                    <tr>
-                      <td><a [routerLink]="['/items', p.item_id, 'story']">{{ p.name }}</a></td>
-                      <td class="num pos">{{ p.profit | money }}</td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            } @else {
-              <p class="quiet">No sales yet.</p>
-            }
-          </erp-card>
-
-          <erp-card title="Loss-making products" [flush]="true">
-            @if (d.loss_making.length) {
-              <table class="erp-table">
-                <tbody>
-                  @for (p of d.loss_making; track p.item_id) {
-                    <tr>
-                      <td><a [routerLink]="['/items', p.item_id, 'story']">{{ p.name }}</a></td>
-                      <td class="num neg">{{ p.profit | money }}</td>
-                    </tr>
-                  }
-                </tbody>
-              </table>
-            } @else {
-              <p class="quiet">Nothing sold at a loss.</p>
-            }
-          </erp-card>
-
-          <erp-card title="Alerts" [flush]="true">
-            @if (d.alerts.length) {
-              <ul class="alerts">
-                @for (a of d.alerts; track $index) {
-                  <li>
-                    <erp-badge tone="warning">{{ a.kind }}</erp-badge>
-                    @if (a.route) {
-                      <a [routerLink]="a.route">{{ a.message }}</a>
-                    } @else {
-                      <span>{{ a.message }}</span>
-                    }
-                  </li>
-                }
-              </ul>
-            } @else {
-              <p class="quiet">No alerts.</p>
-            }
-          </erp-card>
-        </div>
-      }
-    }
   `,
   styles: `
-    .pack {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--sp-2);
+    .month {
+      display: inline-flex;
+      gap: 4px;
     }
-    erp-card:has(.pack) {
-      display: block;
-      margin-bottom: var(--sp-4);
+    .month button {
+      padding-inline: 10px;
     }
-    .tiles {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-      gap: var(--sp-3);
-      margin-bottom: var(--sp-4);
+    .below {
+      margin-block-start: var(--sp-4);
     }
-    .lbl {
-      margin: 0;
-      color: var(--text-muted);
+    .more {
+      color: var(--brand-500);
       font-size: 13px;
+      font-weight: 550;
+      text-decoration: none;
     }
-    .val {
-      margin: var(--sp-1) 0 0;
-      font-size: 24px;
-      line-height: 32px;
-      font-weight: 600;
-      text-align: start;
-    }
-    .note {
-      margin: 0;
-      font-size: 12px;
-      color: var(--text-muted);
-    }
-    .pos {
-      color: var(--success);
-    }
-    .neg {
-      color: var(--danger);
-    }
-    .charts {
+    .screens {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
-      gap: var(--sp-3);
-      margin-bottom: var(--sp-4);
-    }
-    .table-view summary {
-      cursor: pointer;
-      color: var(--text-muted);
-      font-size: 13px;
-      margin-top: var(--sp-2);
-    }
-    .table-view table {
-      margin-top: var(--sp-2);
-    }
-    .cols {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
-      gap: var(--sp-3);
-    }
-    .quiet {
-      margin: 0;
-      padding: var(--sp-4);
-      color: var(--text-muted);
-    }
-    .alerts {
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
       list-style: none;
       margin: 0;
-      padding: var(--sp-2) var(--sp-4);
-      display: grid;
-      gap: var(--sp-2);
+      padding: 6px;
     }
-    .alerts li {
+    .screens a {
       display: flex;
-      gap: var(--sp-2);
       align-items: center;
+      gap: 10px;
+      min-height: 38px;
+      padding: 0 10px;
+      border-radius: var(--r-md);
+      color: var(--text);
+      text-decoration: none;
     }
-    a {
+    .screens a:hover {
+      background: var(--brand-50);
       color: var(--brand-500);
+    }
+    .screens erp-icon {
+      color: var(--text-muted);
     }
   `,
 })
 export class DashboardPage {
-  private readonly api = inject(DashboardApi);
-  private readonly ctx = inject(ContextStore);
   private readonly auth = inject(AuthStore);
-  private readonly theme = inject(ThemeService);
-  private readonly language = inject(LanguageService);
+  private readonly ctx = inject(ContextStore);
+  private readonly reports = inject(ReportsApi);
+  private readonly can = (p: string): boolean => this.auth.can(p);
 
-  /** The template's report pack, limited to what the person may open (phase T). */
-  private readonly catalog = toSignal(inject(ReportsApi).catalog().pipe(catchError(() => of([]))), { initialValue: [] });
-  protected readonly pack = computed(() => packFor(this.ctx.industry(), this.catalog()));
+  protected readonly icon = screenIcon;
+  protected readonly key = navItemKey;
+  protected readonly storePanels = ['orders', 'purchase', 'expiry', 'work'];
+  protected readonly dayLabel = new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+
+  private readonly chosen = signal(localStorage.getItem(VIEW_KEY) as DashboardView | null);
+  protected readonly views = computed(() => viewsFor(this.can));
+  protected readonly view = computed(() => {
+    const list = this.views();
+    return (list.find((v) => v.id === this.chosen()) ?? list[0])?.id ?? null;
+  });
 
   protected readonly offset = signal(0);
   protected readonly range = computed(() => monthRange(this.offset()));
-  protected readonly state = loadState<OwnerDashboard>();
-  protected readonly trend = loadState<SalesDayRow[]>();
-  protected readonly heat = loadState<SalesHeatmap>();
-  protected readonly canSeeSales = computed(() => this.auth.can('reports.sales.view'));
+  protected readonly screens = computed(() => visibleNav(this.can).flatMap((g) => g.items).filter((i) => i.route !== '/home' && navForTrade(i, this.ctx.industry())));
 
-  private readonly colors = computed(() => CHART_COLORS[this.theme.mode()]);
-  private readonly weekdays = computed(() => weekdayNames(this.language.lang()));
-  protected readonly trendPts = computed(() => {
-    const rows = this.trend.data();
-    const r = this.range();
-    return rows ? trendPoints(rows, r.from, r.to) : [];
-  });
-  protected readonly hasProfit = computed(() => this.trendPts().some((p) => p.profit !== null));
-  protected readonly trendOpt = computed(() => trendOption(this.trendPts(), this.colors(), { rtl: this.language.rtl(), revenue: 'Sales', profit: 'Profit' }));
-  protected readonly heatOpt = computed(() => heatmapOption(this.heat.data()?.cells ?? [], this.colors(), { rtl: this.language.rtl(), weekdays: this.weekdays() }));
-  protected readonly peakText = computed(() => {
-    const p = this.heat.data()?.peak;
-    return p ? `${this.weekdays()[p.weekday - 1]} ${String(p.hour).padStart(2, '0')}:00 · ${formatMoney(p.revenue)}` : '';
-  });
-
-  protected readonly isEmpty = computed(() => {
-    const d = this.state.data();
-    return !!d && dec(d.sales).eq(0) && dec(d.purchases).eq(0) && dec(d.stock_value).eq(0) && dec(d.expenses).eq(0);
-  });
-
-  protected readonly tiles = computed(() => {
-    const d = this.state.data();
-    if (!d) return [];
-    const net = dec(d.net_profit);
-    return [
-      { label: 'Total sales', value: d.sales },
-      { label: 'Total purchases', value: d.purchases },
-      { label: 'Gross profit', value: d.gross_profit, positive: dec(d.gross_profit).gt(0), negative: dec(d.gross_profit).lt(0) },
-      { label: 'Expenses', value: d.expenses },
-      { label: 'Net profit', value: d.net_profit, positive: net.gt(0), negative: net.lt(0), note: 'After rent, salaries and other expenses' },
-      { label: 'Cash in hand', value: d.cash_in_hand },
-      { label: 'Bank balance', value: d.bank_balance },
-      { label: 'Customers owe', value: d.receivable, note: d.overdue.length ? `${d.overdue.length} overdue` : '' },
-      { label: 'We owe vendors', value: d.payable },
-      { label: 'Stock value', value: d.stock_value },
-    ];
-  });
+  /** The template's report pack, limited to what the person may open (phase T). */
+  private readonly catalog = loadState<ReportInfo[]>();
+  protected readonly pack = computed(() => packFor(this.ctx.industry(), this.catalog.data() ?? []));
 
   constructor() {
-    // Reload when the month or the company changes.
     effect(() => {
       this.ctx.companyId();
-      this.range();
-      this.load();
+      const open = REPORT_PERMISSIONS.some(this.can);
+      untracked(() => open && this.catalog.run(this.reports.catalog()));
     });
   }
 
-  protected load(): void {
-    const r = this.range();
-    this.state.run(this.api.owner(r.from, r.to));
-    if (this.canSeeSales()) {
-      this.trend.run(this.api.salesByDay(r.from, r.to));
-      this.heat.run(this.api.heatmap(r.from, r.to));
-    }
+  protected pick(id: DashboardView): void {
+    localStorage.setItem(VIEW_KEY, id);
+    this.chosen.set(id);
   }
 }

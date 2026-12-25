@@ -4,7 +4,8 @@ import { csvName } from '../shared/util/download';
 import { storyTiles } from './items/item-story.page';
 import { ItemStory, reorderState, stockQuery, storySections } from './items/items.api';
 import { onHandText } from './items/stock.page';
-import { blankReportFilter, groupCatalog, reportCell, reportColumns, reportQuery } from './reports/reports.api';
+import { reportCell, reportColumns } from './reports/report-columns';
+import { groupCatalog } from './reports/reports.api';
 import { materialsToIssue, workOrderActions } from './assembly/mfg.api';
 import { traceIndent } from './assembly/lot-trace.page';
 import { completeBody, issueBody } from './assembly/work-order-detail.page';
@@ -307,9 +308,6 @@ describe('leave, stock, story and report helpers', () => {
       ['Stock', ['stock.expiry', 'stock.valuation']],
     ]);
     expect(reportColumns([{ item_id: 'x', code: 'A', qty: '1' }, { code: 'B', value: null }])).toEqual(['code', 'qty', 'value']);
-    expect(reportQuery({ ...blankReportFilter(), from: '2026-12-01', q: '  ' })).toEqual({
-      from: '2026-12-01', to: null, as_of: null, q: null, warehouse_id: null, category_id: null, days: null, show_zero: null,
-    });
     expect(csvName('stock.on_hand', '2026-12-10')).toBe('stock-on-hand-2026-12-10.csv');
   });
 });

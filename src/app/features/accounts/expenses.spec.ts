@@ -129,7 +129,7 @@ describe('Expenses (pages)', () => {
     await f.whenStable();
     const page = f.componentInstance as unknown as Record<string, unknown>;
     expect((page['from'] as () => string)()).toBe('cash-gl');
-    (page['patch'] as (i: number, c: object) => void)(0, { account_id: 'rent', amount: '2000', memo: 'January rent' });
+    (page['setRows'] as (r: object[]) => void)([{ _id: 1, head: CHART.find((a) => a.id === 'rent'), amount: '2000', memo: 'January rent' }]);
     await f.whenStable();
     expect(text(f)).toContain('2,000.00');
     (page['save'] as () => void)();

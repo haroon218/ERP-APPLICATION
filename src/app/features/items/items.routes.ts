@@ -9,6 +9,12 @@ export const ITEM_ROUTES: Routes = [
     canActivate: [permissionGuard('inventory.item.create')],
     loadComponent: () => import('./item-form.page').then((m) => m.ItemFormPage),
   },
+  {
+    path: 'setup',
+    title: 'Categories and brands',
+    canActivate: [permissionGuard('inventory.category.view')],
+    loadComponent: () => import('./item-setup.page').then((m) => m.ItemSetupPage),
+  },
   { path: ':id', title: 'Item', loadComponent: () => import('./item-form.page').then((m) => m.ItemFormPage) },
   { path: ':id/story', title: 'Item Story', loadComponent: () => import('./item-story.page').then((m) => m.ItemStoryPage) },
 ];

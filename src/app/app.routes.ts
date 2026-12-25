@@ -92,6 +92,24 @@ export const routes: Routes = [
         loadComponent: () => import('./features/items/write-off.page').then((m) => m.WriteOffPage),
       },
       {
+        path: 'inventory/adjustments',
+        title: 'Stock adjustments',
+        canActivate: [permissionGuard('inventory.adjustment.view')],
+        loadComponent: () => import('./features/items/adjustment-list.page').then((m) => m.AdjustmentListPage),
+      },
+      {
+        path: 'inventory/adjustments/new',
+        title: 'New adjustment',
+        canActivate: [permissionGuard('inventory.adjustment.create')],
+        loadComponent: () => import('./features/items/adjustment-form.page').then((m) => m.AdjustmentFormPage),
+      },
+      {
+        path: 'inventory/adjustments/:id',
+        title: 'Stock adjustment',
+        canActivate: [permissionGuard('inventory.adjustment.view')],
+        loadComponent: () => import('./features/items/adjustment.page').then((m) => m.AdjustmentPage),
+      },
+      {
         path: 'inventory/shelf-labels',
         title: 'Shelf labels',
         canActivate: [permissionGuard('inventory.item.view')],
@@ -320,6 +338,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/accounts/expense-detail.page').then((m) => m.ExpenseDetailPage),
       },
       {
+        path: 'sales/returns/without-sale',
+        title: 'Return without the sale',
+        canActivate: [permissionGuard('sales.return.without_invoice')],
+        loadComponent: () => import('./features/sales/loose-return.page').then((m) => m.LooseReturnPage),
+      },
+      {
         path: 'sales/returns/new',
         title: 'Return goods',
         canActivate: [permissionGuard('sales.return.post')],
@@ -330,6 +354,12 @@ export const routes: Routes = [
         title: 'On Approval',
         canActivate: [permissionGuard('sales.approval_note.view', 'sales.approval_note.post')],
         loadComponent: () => import('./features/sales/approval.page').then((m) => m.ApprovalPage),
+      },
+      {
+        path: 'sales/approval/new',
+        title: 'Give on approval',
+        canActivate: [permissionGuard('sales.approval_note.post')],
+        loadComponent: () => import('./features/sales/approval-form.page').then((m) => m.ApprovalFormPage),
       },
       {
         path: 'credit/lend',
@@ -345,9 +375,22 @@ export const routes: Routes = [
       },
       {
         path: 'credit/customers/:id',
-        title: 'Customer khata',
+        title: 'Customer account',
         canActivate: [permissionGuard('reports.credit.view', 'acct.receipt.view')],
-        loadComponent: () => import('./features/credit/khata.page').then((m) => m.KhataPage),
+        data: { kind: 'customer' },
+        loadComponent: () => import('./features/parties/party-account.page').then((m) => m.PartyAccountPage),
+      },
+      {
+        path: 'credit/loans',
+        title: 'Cash lent',
+        canActivate: [permissionGuard('sales.loan.view', 'sales.loan.post')],
+        loadComponent: () => import('./features/credit/loan-list.page').then((m) => m.LoanListPage),
+      },
+      {
+        path: 'credit/loans/:id',
+        title: 'Loan',
+        canActivate: [permissionGuard('sales.loan.view')],
+        loadComponent: () => import('./features/credit/loan-detail.page').then((m) => m.LoanDetailPage),
       },
       {
         path: 'make',

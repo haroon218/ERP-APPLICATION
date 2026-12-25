@@ -6,6 +6,7 @@ import { translator } from '../core/i18n/translator';
 import { ProblemDetails, toProblem } from '../core/errors/problem';
 import { ToastService } from '../core/notify/toast.service';
 import { QtyPipe } from '../shared/pipes/format.pipes';
+import { IconComponent } from '../shared/ui/icon';
 import { DecimalInputComponent } from '../shared/ui/inputs';
 import { dec } from '../shared/util/decimal';
 import { WmsApi, WmsTask, WmsWarehouse } from '../features/wms/wms.api';
@@ -20,13 +21,13 @@ import { ScanInputComponent, StepKind, binCheck, expectedBin, qtyLeft, scannable
 @Component({
   selector: 'erp-mobile-task',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoPipe, QtyPipe, RouterLink, ScanInputComponent, DecimalInputComponent],
+  imports: [TranslocoPipe, QtyPipe, RouterLink, ScanInputComponent, DecimalInputComponent, IconComponent],
   template: `
     @if (loading()) {
       <p class="m-muted" role="status">{{ 'common.loading' | transloco }}</p>
     } @else if (!task()) {
       <p class="m-msg bad" role="alert">{{ 'scanner.task.gone' | transloco }}</p>
-      <a class="m-btn block" routerLink="/m/tasks" style="display: grid; place-items: center">{{ 'scanner.task.back' | transloco }}</a>
+      <a class="m-btn block" routerLink="/m/tasks">{{ 'scanner.task.back' | transloco }}</a>
     } @else if (task(); as t) {
       <section class="m-card">
         <div class="m-row">
@@ -35,18 +36,19 @@ import { ScanInputComponent, StepKind, binCheck, expectedBin, qtyLeft, scannable
         </div>
         <strong>{{ t.item_name }}</strong>
         <span class="m-muted">{{ t.item_code }}@if (t.lot_no) { · {{ 'scanner.lot' | transloco }} {{ t.lot_no }}}</span>
-        <div class="m-row m-muted">
-          <span>{{ 'scanner.task.from' | transloco }}: <strong>{{ t.from_bin_code || '—' }}</strong></span>
-          <span>{{ 'scanner.task.to' | transloco }}: <strong>{{ t.to_bin_code || '—' }}</strong></span>
+        <div class="m-ends">
+          <span><small>{{ 'scanner.task.from' | transloco }}</small><strong>{{ t.from_bin_code || '—' }}</strong></span>
+          <erp-icon class="flip" name="right" [size]="20" />
+          <span><small>{{ 'scanner.task.to' | transloco }}</small><strong>{{ t.to_bin_code || '—' }}</strong></span>
         </div>
       </section>
 
       @if (done()) {
         <p class="m-msg ok" role="status">{{ 'scanner.task.confirmed' | transloco }}</p>
-        <a class="m-btn primary block" routerLink="/m/tasks" style="display: grid; place-items: center">{{ 'scanner.task.backToList' | transloco }}</a>
+        <a class="m-btn primary block" routerLink="/m/tasks">{{ 'scanner.task.backToList' | transloco }}</a>
       } @else if (!scannable(t)) {
         <p class="m-msg warn">{{ 'scanner.task.countHere' | transloco }}</p>
-        <a class="m-btn block" routerLink="/m/count" style="display: grid; place-items: center">{{ 'scanner.tab.count' | transloco }}</a>
+        <a class="m-btn block" routerLink="/m/count">{{ 'scanner.tab.count' | transloco }}</a>
       } @else {
         <ol class="m-steps" [attr.aria-label]="'scanner.task.progress' | transloco">
           @for (s of steps(); track s; let i = $index) {
@@ -86,7 +88,7 @@ import { ScanInputComponent, StepKind, binCheck, expectedBin, qtyLeft, scannable
           @if (stepIndex() > 0) {
             <button class="m-btn" type="button" (click)="back()">{{ 'scanner.task.stepBack' | transloco }}</button>
           }
-          <a class="m-btn" routerLink="/m/tasks" style="display: grid; place-items: center">{{ 'scanner.task.later' | transloco }}</a>
+          <a class="m-btn" routerLink="/m/tasks">{{ 'scanner.task.later' | transloco }}</a>
         </div>
       }
     }

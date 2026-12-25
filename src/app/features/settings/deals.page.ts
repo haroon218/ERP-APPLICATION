@@ -3,7 +3,7 @@ import { ContextStore } from '../../core/context/context.store';
 import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { ToastService } from '../../core/notify/toast.service';
 import { LookupApi, itemDetail, itemLabel } from '../../shared/data/lookup.api';
-import { AutocompleteComponent, ButtonComponent, CardComponent, DecimalInputComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent } from '../../shared/ui';
+import { AutocompleteComponent, ButtonComponent, CardComponent, DialogComponent, EmptyStateComponent, IconComponent, DecimalInputComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent } from '../../shared/ui';
 import { dec, formatMoney, toFixed } from '../../shared/util/decimal';
 import { loadState } from '../../shared/util/load';
 import { DealDraft, DealRow, DealsApi, PartDraft, SlotDraft, WEEKDAYS, blankDeal, blankPart, blankSlot, dealProblem, dealToDraft, listValue, windowText } from './deals.api';
@@ -16,56 +16,55 @@ import { SETTINGS_FORM_STYLES } from './settings-shared';
 @Component({
   selector: 'erp-deals-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AutocompleteComponent, ButtonComponent, CardComponent, DecimalInputComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent],
+  imports: [AutocompleteComponent, ButtonComponent, CardComponent, DialogComponent, EmptyStateComponent, IconComponent, DecimalInputComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent],
   styles: [
     SETTINGS_FORM_STYLES,
     `
-      .layout { display: grid; grid-template-columns: minmax(240px, 320px) 1fr; gap: var(--sp-4); align-items: start; }
-      @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
-      .deals { display: flex; flex-direction: column; gap: var(--sp-2); }
-      .deal { text-align: start; border: 1px solid var(--color-border, #e5e7eb); border-radius: 8px; padding: var(--sp-2) var(--sp-3); background: var(--color-surface, #fff); cursor: pointer; }
-      .deal.on { border-color: var(--color-primary, #2563eb); box-shadow: 0 0 0 1px var(--color-primary, #2563eb); }
-      .deal.off { opacity: 0.6; }
-      .deal small { display: block; color: var(--color-muted, #6b7280); }
-      .row { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: var(--sp-3); align-items: end; }
-      .row4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-3); align-items: end; }
+      .row { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: var(--sp-3); align-items: start; }
+      .row4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--sp-3); align-items: start; }
       .days { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: var(--sp-2) 0; }
-      .days label { display: inline-flex; gap: 4px; align-items: center; border: 1px solid var(--color-border, #e5e7eb); border-radius: 6px; padding: 4px 8px; }
-      .slot { border: 1px solid var(--color-border, #e5e7eb); border-radius: 8px; padding: var(--sp-3); margin-bottom: var(--sp-3); }
+      .days label { display: inline-flex; gap: 4px; align-items: center; border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; }
+      .slot { border: 1px solid var(--border); border-radius: 8px; padding: var(--sp-3); margin-bottom: var(--sp-3); }
       .slot-head { display: grid; grid-template-columns: 2fr 1fr auto; gap: var(--sp-3); align-items: end; }
       table { width: 100%; border-collapse: collapse; margin-top: var(--sp-2); }
       th, td { padding: 4px; text-align: start; vertical-align: middle; }
-      th { font-size: 12px; color: var(--color-muted, #6b7280); font-weight: 600; }
+      th { font-size: 12px; color: var(--text-muted); font-weight: 600; }
       .worth { margin: var(--sp-2) 0; font-weight: 600; }
-      .save { color: var(--color-success, #15803d); }
-      .actions { display: flex; gap: var(--sp-2); justify-content: flex-end; margin-top: var(--sp-3); }
-      .hint { color: var(--color-muted, #6b7280); font-size: 13px; margin: 0 0 var(--sp-2); }
-      .warn { color: var(--color-danger, #b91c1c); }
-      .erp-native { width: 100%; height: 38px; padding: 0 var(--sp-2); border: 1px solid var(--color-border, #d1d5db); border-radius: 6px; font: inherit; background: var(--color-surface, #fff); color: inherit; }
+      .save { color: var(--success); }
+      .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--sp-3); }
+      .one { display: grid; gap: 4px; align-content: start; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+      .one:hover { border-color: var(--brand-500); }
+      .one.off { opacity: 0.6; border-style: dashed; }
+      .one small { font-size: 13px; color: var(--text-muted); }
+      .top { display: flex; justify-content: space-between; gap: 12px; font-weight: 600; font-size: 14px; }
+      h3 { margin: var(--sp-6) 0 var(--sp-1); font-size: 14px; }
+      .check { margin-top: var(--sp-4); }
+      .hint { color: var(--text-muted); font-size: 13px; margin: 0 0 var(--sp-2); }
+      .warn { color: var(--danger); }
     `,
   ],
   template: `
-    <erp-page-header title="Deals" subtitle="Fixed-price bundles: pick the parts, upgrades and the hours they are on" />
-    <div class="layout">
-      <erp-card title="Deals">
-        <div class="deals">
+    <erp-page-header title="Deals" subtitle="Fixed-price bundles: pick the parts, upgrades and the hours they are on">
+      <button erp-button variant="primary" type="button" (click)="startNew()"><erp-icon name="plus" [size]="16" /> New deal</button>
+    </erp-page-header>
+    <erp-problem-note [problem]="list.error()" />
+    <div class="grid">
+      @for (d of list.data() ?? []; track d.item_id) {
+        <button type="button" class="one" [class.off]="!d.window.is_active" (click)="edit(d)" [attr.aria-label]="'Deal ' + d.name">
+          <span class="top"><span>{{ d.name }}</span><span class="num">{{ money(d.price) }}</span></span>
+          <small>{{ partsText(d) }}</small>
+          <small>{{ when(d.window) }}{{ d.window.is_active ? '' : ' · off' }}</small>
+        </button>
+      }
+    </div>
+    @if (!list.loading() && !list.error() && !list.data()?.length) {
+      <erp-card>
+        <erp-empty-state title="No deals yet" message="Example: Lunch Deal = any burger + fries + any drink for 899, Mon–Fri 12:00–16:00.">
           <button erp-button variant="primary" type="button" (click)="startNew()">New deal</button>
-          <erp-problem-note [problem]="list.error()" />
-          @for (d of list.data() ?? []; track d.item_id) {
-            <button type="button" class="deal" [class.on]="d.item_id === v().item_id" [class.off]="!d.window.is_active" (click)="edit(d)" [attr.aria-label]="'Deal ' + d.name">
-              <strong>{{ d.name }} · {{ money(d.price) }}</strong>
-              <small>{{ partsText(d) }}</small>
-              <small>{{ when(d.window) }}{{ d.window.is_active ? '' : ' · off' }}</small>
-            </button>
-          } @empty {
-            @if (!list.loading()) {
-              <p class="hint">No deals yet. Example: Lunch Deal = any burger + fries + any drink for 899, Mon–Fri 12:00–16:00.</p>
-            }
-          }
-        </div>
+        </erp-empty-state>
       </erp-card>
-
-      <erp-card [title]="v().item_id ? 'Change ' + v().name : 'New deal'">
+    }
+      <erp-dialog [side]="true" width="760px" [(visible)]="open" [title]="v().item_id ? 'Change ' + v().name : 'New deal'">
         <div class="row">
           <erp-form-field label="Deal name" [required]="true">
             <erp-input [value]="v().name" (valueChange)="set({ name: $event })" ariaLabel="Deal name" />
@@ -125,16 +124,16 @@ import { SETTINGS_FORM_STYLES } from './settings-shared';
         </div>
         <div class="row4">
           <erp-form-field label="From time" hint="HH:MM, blank = all day">
-            <input class="erp-native" type="time" [value]="v().from_time" (input)="set({ from_time: $any($event.target).value })" aria-label="From time" />
+            <input class="erp-control" type="time" [value]="v().from_time" (input)="set({ from_time: $any($event.target).value })" aria-label="From time" />
           </erp-form-field>
           <erp-form-field label="To time" hint="Past midnight is fine">
-            <input class="erp-native" type="time" [value]="v().to_time" (input)="set({ to_time: $any($event.target).value })" aria-label="To time" />
+            <input class="erp-control" type="time" [value]="v().to_time" (input)="set({ to_time: $any($event.target).value })" aria-label="To time" />
           </erp-form-field>
           <erp-form-field label="First day" hint="Blank = from now">
-            <input class="erp-native" type="date" [value]="v().valid_from" (input)="set({ valid_from: $any($event.target).value })" aria-label="First day" />
+            <input class="erp-control" type="date" [value]="v().valid_from" (input)="set({ valid_from: $any($event.target).value })" aria-label="First day" />
           </erp-form-field>
           <erp-form-field label="Last day" hint="Blank = no end">
-            <input class="erp-native" type="date" [value]="v().valid_to" (input)="set({ valid_to: $any($event.target).value })" aria-label="Last day" />
+            <input class="erp-control" type="date" [value]="v().valid_to" (input)="set({ valid_to: $any($event.target).value })" aria-label="Last day" />
           </erp-form-field>
         </div>
         <label class="check">
@@ -146,14 +145,11 @@ import { SETTINGS_FORM_STYLES } from './settings-shared';
           <p class="warn" role="alert">{{ p }}</p>
         }
         <erp-problem-note [problem]="saveError()" />
-        <div class="actions">
-          @if (v().item_id) {
-            <button erp-button type="button" (click)="startNew()">Cancel</button>
-          }
+        <ng-container dialog-footer>
+          <button erp-button type="button" (click)="open.set(false)">Cancel</button>
           <button erp-button variant="primary" type="button" [disabled]="busy()" (click)="save()">{{ v().item_id ? 'Save' : 'Create deal' }}</button>
-        </div>
-      </erp-card>
-    </div>
+        </ng-container>
+      </erp-dialog>
   `,
 })
 export class DealsPage {
@@ -167,6 +163,7 @@ export class DealsPage {
   protected readonly weekdays = WEEKDAYS;
   protected readonly when = windowText;
 
+  protected readonly open = signal(false);
   protected readonly list = loadState<DealRow[]>();
   protected readonly v = signal<DealDraft>(blankDeal());
   protected readonly problem = signal<string | null>(null);
@@ -195,12 +192,14 @@ export class DealsPage {
   }
 
   protected startNew(): void {
+    this.open.set(true);
     this.v.set(blankDeal());
     this.problem.set(null);
     this.saveError.set(null);
   }
 
   protected edit(d: DealRow): void {
+    this.open.set(true);
     this.v.set(dealToDraft(d));
     this.problem.set(null);
     this.saveError.set(null);
@@ -256,7 +255,7 @@ export class DealsPage {
       next: (row) => {
         this.toast.success(`${row.name} saved`);
         this.busy.set(false);
-        this.v.set(dealToDraft(row));
+        this.open.set(false);
         this.load();
       },
       error: (e: unknown) => {

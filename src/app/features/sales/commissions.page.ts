@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { DatePipe } from '@angular/common';
 import { catchError, forkJoin, of } from 'rxjs';
 import { AuthStore } from '../../core/auth/auth.store';
@@ -15,15 +16,19 @@ import {
   DecimalInputComponent,
   DialogComponent,
   ErrorStateComponent,
+  EmptyStateComponent,
   FormFieldComponent,
+  IconComponent,
   InputComponent,
   PageHeaderComponent,
   SelectComponent,
   TabsComponent,
 } from '../../shared/ui';
-import { dec } from '../../shared/util/decimal';
+import { dec, sum, toFixed } from '../../shared/util/decimal';
 import { today } from '../../shared/util/load';
 import { COMMISSION_BASES, CommissionPage, CommissionRule, SalesDocsApi } from './orders.api';
+
+const ZERO = '00000000-0000-0000-0000-000000000000';
 
 /** Problem with a new rule, or null. */
 export function ruleProblem(name: string, rate: string): string | null {
@@ -53,32 +58,40 @@ export function ruleProblem(name: string, rate: string): string | null {
     ErrorStateComponent,
     FormFieldComponent,
     InputComponent,
+    IconComponent,
+    EmptyStateComponent,
+    RouterLink,
     PageHeaderComponent,
     SelectComponent,
     TabsComponent,
   ],
   template: `
     <erp-page-header title="Commissions" subtitle="What salespeople earn on their sales">
-      @if (tab() === 'rules' && canCreate) {<button erp-button variant="primary" type="button" (click)="startRule()">New rule</button>}
+      @if (tab() === 'rules' && canCreate) {<button erp-button variant="primary" type="button" (click)="startRule()"><erp-icon name="plus" [size]="16" />New rule</button>}
     </erp-page-header>
-    <erp-tabs [tabs]="tabs" [active]="tab()" (activeChange)="tab.set($any($event))" />
+    <erp-tabs class="tabs" [tabs]="tabs" [active]="tab()" (activeChange)="tab.set($any($event))" />
 
     @if (error(); as err) {
       <erp-error-state [problem]="err" (retry)="load()" />
     } @else if (tab() === 'earned') {
+      <div class="kpis">
+        <div><b>{{ page()?.total ?? '0' | money }}</b><span>Commission in these dates</span></div>
+        <div><b>{{ sold() | money }}</b><span>Sales it was earned on</span></div>
+        <div><b>{{ (page()?.salespeople ?? []).length }}</b><span>Salespeople</span></div>
+      </div>
+      <div class="doc-stack">
       <erp-card [flush]="true">
-        <div class="bar">
-          <erp-input type="date" [(value)]="from" ariaLabel="From date" />
-          <erp-input type="date" [(value)]="to" ariaLabel="To date" />
-          <erp-select [options]="staffFilter()" [value]="person()" (valueChange)="person.set($event ?? '')" ariaLabel="Salesperson" />
-          @if (page(); as p) {<span class="muted">Total <strong>{{ p.total | money }}</strong></span>}
+        <div class="toolbar">
+          <erp-select class="filter" [options]="staffFilter()" [value]="person()" (valueChange)="person.set($event ?? '')" ariaLabel="Salesperson" />
+          <erp-input class="filter" type="date" [(value)]="from" ariaLabel="From date" />
+          <erp-input class="filter" type="date" [(value)]="to" ariaLabel="To date" />
         </div>
-        <table class="erp-table" aria-label="Commission by salesperson">
+        <div class="scroll"><table class="erp-table" aria-label="Commission by salesperson">
           <thead><tr><th>Salesperson</th><th class="num">Invoices</th><th class="num">Sales</th><th class="num">Profit</th><th class="num">Earned</th><th class="num">Taken back</th><th class="num">Net</th></tr></thead>
           <tbody>
             @for (s of page()?.salespeople ?? []; track s.salesperson_id) {
               <tr>
-                <td>{{ name(s.salesperson_id) }}</td>
+                <td><strong>{{ name(s.salesperson_id) }}</strong></td>
                 <td class="num">{{ s.invoices }}</td>
                 <td class="num">{{ s.revenue_base | money }}</td>
                 <td class="num">{{ s.profit_base | money }}</td>
@@ -87,12 +100,13 @@ export function ruleProblem(name: string, rate: string): string | null {
                 <td class="num"><strong>{{ s.net | money }}</strong></td>
               </tr>
             } @empty {
-              <tr><td colspan="7" class="muted">No commission in these dates. Set a rule and a salesperson on the customer.</td></tr>
+              <tr><td colspan="7"><erp-empty-state title="No commission in these dates" message="Make a rule, and choose the salesperson on the customer. Their next invoices earn it." /></td></tr>
             }
           </tbody>
-        </table>
+        </table></div>
+      </erp-card>
         @if (page()?.items?.length) {
-          <h4 class="sub">Lines</h4>
+          <erp-card title="Invoice by invoice" [flush]="true"><div class="scroll">
           <table class="erp-table" aria-label="Commission lines">
             <thead><tr><th>Date</th><th>Salesperson</th><th>Document</th><th>Basis</th><th class="num">On</th><th class="num">Rate</th><th class="num">Amount</th></tr></thead>
             <tbody>
@@ -100,7 +114,7 @@ export function ruleProblem(name: string, rate: string): string | null {
                 <tr>
                   <td>{{ e.date | date: 'mediumDate' }}</td>
                   <td>{{ name(e.salesperson_id) }}</td>
-                  <td>{{ e.source_no }}</td>
+                  <td>@if (e.invoice_id && e.invoice_id !== zero) {<a [routerLink]="['/sales/invoices', e.invoice_id]">{{ e.source_no }}</a>} @else {{{ e.source_no }}}</td>
                   <td>{{ basis(e.basis) }}</td>
                   <td class="num">{{ e.base_amount | money }}</td>
                   <td class="num">{{ e.rate }}%</td>
@@ -109,33 +123,52 @@ export function ruleProblem(name: string, rate: string): string | null {
               }
             </tbody>
           </table>
+          </div></erp-card>
         }
-      </erp-card>
+      </div>
     } @else {
       <erp-card [flush]="true">
-        <div class="bar"><label class="chk"><input type="checkbox" [checked]="showAll()" (change)="showAll.set($any($event.target).checked)" /> Show stopped rules</label></div>
-        <table class="erp-table" aria-label="Commission rules">
+        <div class="toolbar">
+          <span class="muted">The closest rule wins: a person's own before everyone's, an item before a category before everything.</span>
+          <div class="end seg" role="group" aria-label="Show">
+            <button type="button" [attr.aria-pressed]="!showAll()" (click)="showAll.set(false)">Active</button>
+            <button type="button" [attr.aria-pressed]="showAll()" (click)="showAll.set(true)">All</button>
+          </div>
+        </div>
+        <div class="scroll"><table class="erp-table" aria-label="Commission rules">
           <thead><tr><th>Rule</th><th>Salesperson</th><th>Applies to</th><th>Basis</th><th class="num">Rate</th><th>Status</th><th></th></tr></thead>
           <tbody>
             @for (r of rules(); track r.id) {
               <tr>
-                <td>{{ r.name }}</td>
+                <td><strong>{{ r.name }}</strong></td>
                 <td>{{ r.salesperson_id ? name(r.salesperson_id) : 'Everyone' }}</td>
                 <td>{{ appliesTo(r) }}</td>
                 <td>{{ basis(r.basis) }}</td>
                 <td class="num">{{ r.rate }}%</td>
                 <td><erp-badge [tone]="r.is_active ? 'success' : 'neutral'">{{ r.is_active ? 'Active' : 'Stopped' }}</erp-badge></td>
-                <td>@if (r.is_active && canEdit) {<button erp-button size="sm" type="button" (click)="stop(r)">Stop</button>}</td>
+                <td class="num">@if (r.is_active && canEdit) {<button erp-button size="sm" type="button" (click)="stopping.set(r)">Stop</button>}</td>
               </tr>
             } @empty {
-              <tr><td colspan="7" class="muted">No rules yet. The most specific rule wins: a person's own rule before one for everyone, an item before a category before everything.</td></tr>
+              <tr><td colspan="7">
+                <erp-empty-state title="No rules yet" message="A rule gives a salesperson a percent of the sale or of the profit.">
+                  @if (canCreate) {<button erp-button variant="primary" type="button" (click)="startRule()">New rule</button>}
+                </erp-empty-state>
+              </td></tr>
             }
           </tbody>
-        </table>
+        </table></div>
       </erp-card>
     }
 
-    <erp-dialog title="New commission rule" [(visible)]="ruleOpen">
+    <erp-dialog [title]="'Stop ' + (stopping()?.name ?? '') + '?'" [visible]="!!stopping()" (visibleChange)="$event || stopping.set(null)">
+      <p>New invoices earn nothing from this rule. What was already earned stays. A stopped rule cannot be started again; make a new one instead.</p>
+      <div dialog-footer class="foot">
+        <button erp-button type="button" (click)="stopping.set(null)">Go back</button>
+        <button erp-button variant="danger" type="button" (click)="stop(stopping()!)">Stop rule</button>
+      </div>
+    </erp-dialog>
+
+    <erp-dialog title="New commission rule" [side]="true" width="460px" [(visible)]="ruleOpen">
       <div class="doc-head">
         <erp-form-field label="Name" [required]="true"><erp-input [(value)]="rName" ariaLabel="Rule name" /></erp-form-field>
         <erp-form-field label="Salesperson"><erp-select [options]="staffRule()" [(value)]="rPerson" ariaLabel="Rule salesperson" /></erp-form-field>
@@ -147,16 +180,17 @@ export function ruleProblem(name: string, rate: string): string | null {
         </erp-form-field>
       </div>
       @if (rError()) {<p class="err" role="alert">{{ rError() }}</p>}
-      <div dialog-footer>
+      <div dialog-footer class="foot">
         <button erp-button type="button" (click)="ruleOpen.set(false)">Go back</button>
         <button erp-button variant="primary" type="button" [loading]="busy()" (click)="saveRule()">Save rule</button>
       </div>
     </erp-dialog>
   `,
   styles: `
-    .bar { display: flex; gap: var(--sp-3); align-items: center; padding: var(--sp-3); flex-wrap: wrap; }
-    .chk { font-size: 13px; }
-    .sub { margin: var(--sp-3) var(--sp-3) var(--sp-1); font-size: 14px; }
+    .tabs { display: block; margin-bottom: var(--sp-4); }
+    a { color: var(--brand-500); }
+    .foot { display: flex; justify-content: flex-end; gap: var(--sp-2); }
+    .scroll { overflow-x: auto; }
     .err { color: var(--danger); }
   `,
 })
@@ -182,6 +216,9 @@ export class CommissionsPage {
   protected readonly person = signal('');
   protected readonly showAll = signal(false);
   protected readonly page = signal<CommissionPage | null>(null);
+  protected readonly sold = computed(() => toFixed(sum((this.page()?.salespeople ?? []).map((s) => s.revenue_base)), 2));
+  protected readonly stopping = signal<CommissionRule | null>(null);
+  protected readonly zero = ZERO;
   protected readonly rules = signal<CommissionRule[]>([]);
   protected readonly error = signal<ProblemDetails | null>(null);
   private readonly staff = signal<{ value: string; label: string }[]>([]);
@@ -278,6 +315,7 @@ export class CommissionsPage {
   }
 
   protected stop(r: CommissionRule): void {
+    this.stopping.set(null);
     this.api.deactivateRule(r.id).subscribe({
       next: () => {
         this.toast.success(`${r.name} stopped`);
@@ -287,5 +325,3 @@ export class CommissionsPage {
     });
   }
 }
-
-const ZERO = '00000000-0000-0000-0000-000000000000';

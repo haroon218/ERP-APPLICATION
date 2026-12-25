@@ -1,3 +1,4 @@
+import { DatePipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { ProblemDetails } from '../core/errors/problem';
@@ -57,6 +58,9 @@ import { Denomination, ShiftReport } from './pos.api';
       <span>{{ 'pos.closeShift.notes' | transloco }}</span>
       <input class="pos-input" type="text" [value]="notes()" (input)="notes.set($any($event.target).value)" />
     </label>
+    @if (askedEmpty()) {
+      <p class="note note-warning" role="alert">{{ 'pos.closeShift.nothingCounted' | transloco }}</p>
+    }
     <erp-problem-note [problem]="problem()" />
     <div class="pos-row end">
       <button type="button" class="pos-btn danger" [disabled]="busy()" (click)="submit()">{{ 'pos.closeShift.submit' | transloco }}</button>
@@ -87,6 +91,8 @@ export class PosCloseShiftComponent {
 
   protected readonly rows = signal<Denomination[]>(DENOMINATIONS.map((value) => ({ value, count: 0 })));
   protected readonly notes = signal('');
+  /** Closing with nothing counted takes a second press: it is usually a slip. */
+  protected readonly askedEmpty = signal(false);
   protected readonly counted = computed(() => countedTotal(this.rows()));
 
   protected money(v: string, dp = 2): string {
@@ -98,6 +104,7 @@ export class PosCloseShiftComponent {
   }
 
   protected setCount(i: number, raw: string): void {
+    this.askedEmpty.set(false);
     const n = /^\d+$/.test(raw.trim()) ? parseInt(raw.trim(), 10) : 0;
     this.rows.update((list) => list.map((r, j) => (j === i ? { ...r, count: n } : r)));
   }
@@ -106,6 +113,10 @@ export class PosCloseShiftComponent {
     if (this.busy()) return;
     // The server needs at least one row; an empty drawer is counted as zero.
     const counted = this.rows().filter((r) => r.count > 0);
+    if (!counted.length && !this.askedEmpty()) {
+      this.askedEmpty.set(true);
+      return;
+    }
     this.close.emit({ denominations: counted.length ? counted : [{ value: '1', count: 0 }], notes: this.notes().trim() });
   }
 }
@@ -114,11 +125,11 @@ export class PosCloseShiftComponent {
 @Component({
   selector: 'pos-shift-report',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoPipe],
+  imports: [TranslocoPipe, DatePipe],
   template: `
     @let r = report();
     <p class="muted">
-      {{ r.terminal_code }} · {{ 'pos.shiftNo' | transloco: { no: r.shift_no } }} · {{ r.business_date }}
+      {{ r.terminal_code }} · {{ 'pos.shiftNo' | transloco: { no: r.shift_no } }} · {{ r.business_date | date: 'mediumDate' : 'UTC' }}
       @if (r.first_receipt) {
         · {{ r.first_receipt }} – {{ r.last_receipt }}
       }

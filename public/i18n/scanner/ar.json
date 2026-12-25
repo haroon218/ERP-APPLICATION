@@ -44,7 +44,8 @@
     "assigned": "مُسندة",
     "in_progress": "قيد التنفيذ",
     "done": "منجزة",
-    "cancelled": "ملغاة"
+    "cancelled": "ملغاة",
+    "short": "ناقص"
   },
   "task": {
     "gone": "لم تعد هذه المهمة في قائمتك.",
@@ -91,6 +92,22 @@
     "save": "حفظ الجرد",
     "binNotOnSheet": "الرف {{ bin }} ليس ضمن هذا الجرد.",
     "itemNotOnSheet": "{{ item }} ليس ضمن هذا الجرد في {{ bin }}.",
-    "saved": "{{ item }}: تم حفظ {{ qty }}"
+    "saved": "{{ item }}: تم حفظ {{ qty }}",
+    "again": "{{ item }}: الفرق كبير. أعد العد."
+  },
+  "binType": {
+    "receiving": "الاستلام",
+    "qc": "فحص الجودة",
+    "staging": "منطقة التجهيز",
+    "damaged": "بضاعة تالفة",
+    "pick": "رف الالتقاط",
+    "bulk": "تخزين",
+    "reserve": "مخزون احتياطي"
+  },
+  "state": {
+    "qc": "بانتظار الفحص",
+    "damaged": "تالف",
+    "reserved": "محجوز",
+    "in_transit": "في الطريق"
   }
 }

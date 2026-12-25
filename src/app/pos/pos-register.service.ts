@@ -22,8 +22,10 @@ import { LocalReceipt, PosSync, isNetworkProblem } from './pos-sync.service';
 import {
   CloseResult,
   Denomination,
+  ExchangeResult,
   LookupResult,
   PosApi,
+  ReturnRequest,
   SaleResult,
   Shift,
   Terminal,
@@ -53,6 +55,25 @@ interface LocalHeld {
   created_at: string;
   cart: HeldCartBody;
 }
+
+export interface SellRequest {
+    lines: CartLine[];
+    tenders: TenderLine[];
+    customer: CartCustomer | null;
+    clientUuid: string;
+    totals: CartTotals;
+    pay: PayState;
+    /** Supervisor approvals by action, after the server asked for them. */
+    overrides?: Record<string, string>;
+    /** Order type, table and delivery (R3). */
+    order?: OrderInfo;
+    /** A coupon applied to the bill (R5). */
+    couponCode?: string;
+    /** Pharmacy: doctor and patient (X5). */
+    prescription?: Prescription | null;
+    /** Job or reference number (services). */
+    notes?: string;
+  }
 
 export interface SellOutcome {
   receipt: LocalReceipt;
@@ -227,24 +248,73 @@ export class PosRegister {
    * posts it as rung up when it arrives (rule breaks go to its review queue). A refusal (4xx) is
    * thrown as a ProblemDetails and nothing is kept.
    */
-  async sell(o: {
-    lines: CartLine[];
-    tenders: TenderLine[];
-    customer: CartCustomer | null;
-    clientUuid: string;
-    totals: CartTotals;
-    pay: PayState;
-    /** Supervisor approvals by action, after the server asked for them. */
-    overrides?: Record<string, string>;
-    /** Order type, table and delivery (R3). */
-    order?: OrderInfo;
-    /** A coupon applied to the bill (R5). */
-    couponCode?: string;
-    /** Pharmacy: doctor and patient (X5). */
-    prescription?: Prescription | null;
-    /** Job or reference number (services). */
-    notes?: string;
-  }): Promise<SellOutcome> {
+  async sell(o: SellRequest): Promise<SellOutcome> {
+    const { t, shift, at, local, base } = await this.draft(o);
+    if (this.sync.online()) {
+      try {
+        const overrides = o.overrides && Object.keys(o.overrides).length ? o.overrides : undefined;
+        const res = await firstValueFrom(this.api.sell({ ...saleBody(base), overrides }, uuidv7()));
+        this.sync.markOnline();
+        const receipt: LocalReceipt = {
+          ...local,
+          doc_no: res.doc_no,
+          invoice_id: res.id,
+          total: res.total,
+          change: res.change_due,
+          status: 'posted',
+        };
+        await this.store?.put('receipts', receipt.client_uuid, receipt);
+        return { receipt, result: res, queued: false };
+      } catch (e: unknown) {
+        const p = toProblem(e);
+        if (!isNetworkProblem(p)) throw p;
+        if (p.status === 0) this.sync.markOffline();
+      }
+    }
+    await this.sync.queue(
+      {
+        client_uuid: o.clientUuid,
+        local_no: local.local_no,
+        terminal_id: t.id,
+        shift_id: shift.id,
+        body: saleBody({ ...base, offlineAt: at }),
+        total: local.total,
+        queued_at: at,
+        status: 'waiting',
+        error: null,
+        attempts: 0,
+      },
+      local,
+    );
+    return { receipt: local, result: null, queued: true };
+  }
+
+  /**
+   * An exchange: the goods in `back` come back and the cart leaves, in one document pair. Needs the
+   * server. `o.tenders` pays only what the credit does not cover.
+   */
+  async exchange(back: ReturnRequest, o: SellRequest, payOut: 'cash' | 'store_credit'): Promise<{ receipt: LocalReceipt; result: ExchangeResult }> {
+    const { shift, local, base } = await this.draft(o);
+    const result = await firstValueFrom(
+      this.api.exchange(
+        { shift_id: shift.id, return: back, sale: { ...saleBody(base), overrides: o.overrides }, refund_method: payOut },
+        uuidv7(),
+      ),
+    );
+    const receipt: LocalReceipt = {
+      ...local,
+      doc_no: result.sale?.doc_no ?? null,
+      invoice_id: result.sale?.id ?? null,
+      total: result.sale?.total ?? local.total,
+      change: result.sale?.change_due ?? '0',
+      status: 'posted',
+    };
+    await this.store?.put('receipts', receipt.client_uuid, receipt);
+    return { receipt, result };
+  }
+
+  /** The receipt as this register keeps it, and the parts of the request every sale shares. */
+  private async draft(o: SellRequest) {
     const t = this.need();
     const shift = this.shift();
     if (!shift) throw new Error('No open shift');
@@ -285,43 +355,7 @@ export class PosRegister {
       prescription: o.prescription,
       notes: o.notes,
     };
-    if (this.sync.online()) {
-      try {
-        const overrides = o.overrides && Object.keys(o.overrides).length ? o.overrides : undefined;
-        const res = await firstValueFrom(this.api.sell({ ...saleBody(base), overrides }, uuidv7()));
-        this.sync.markOnline();
-        const receipt: LocalReceipt = {
-          ...local,
-          doc_no: res.doc_no,
-          invoice_id: res.id,
-          total: res.total,
-          change: res.change_due,
-          status: 'posted',
-        };
-        await this.store?.put('receipts', receipt.client_uuid, receipt);
-        return { receipt, result: res, queued: false };
-      } catch (e: unknown) {
-        const p = toProblem(e);
-        if (!isNetworkProblem(p)) throw p;
-        if (p.status === 0) this.sync.markOffline();
-      }
-    }
-    await this.sync.queue(
-      {
-        client_uuid: o.clientUuid,
-        local_no: local.local_no,
-        terminal_id: t.id,
-        shift_id: shift.id,
-        body: saleBody({ ...base, offlineAt: at }),
-        total: local.total,
-        queued_at: at,
-        status: 'waiting',
-        error: null,
-        attempts: 0,
-      },
-      local,
-    );
-    return { receipt: local, result: null, queued: true };
+    return { t, shift, at, local, base };
   }
 
   /** Receipts of the open shift on this register, newest first. */

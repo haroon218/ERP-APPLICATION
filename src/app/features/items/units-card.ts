@@ -111,7 +111,7 @@ export function unitText(r: Pick<ItemUomRow, 'uom' | 'factor'>, base: string): s
       margin-bottom: var(--sp-4);
     }
     .act {
-      text-align: right;
+      text-align: end;
       width: 1%;
       white-space: nowrap;
     }

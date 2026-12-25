@@ -1,11 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
 import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { newIdempotencyKey } from '../../core/http/interceptors';
 import { ToastService } from '../../core/notify/toast.service';
 import { LookupApi, Warehouse, warehouseOptionsFor } from '../../shared/data/lookup.api';
-import { BadgeComponent, ButtonComponent, CardComponent, DecimalInputComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent } from '../../shared/ui';
+import { BadgeComponent, ButtonComponent, CardComponent, DecimalInputComponent, EmptyStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent } from '../../shared/ui';
 import { dec, formatMoney } from '../../shared/util/decimal';
 import { trimZeros } from '../../shared/util/doc-lines';
 import { today } from '../../shared/util/load';
@@ -19,11 +20,11 @@ import { BakePlan, BakeResult, BakeryApi, bakeLines } from './bakery.api';
 @Component({
   selector: 'erp-bake-plan-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, BadgeComponent, ButtonComponent, CardComponent, DecimalInputComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent],
+  imports: [RouterLink, BadgeComponent, ButtonComponent, CardComponent, DecimalInputComponent, EmptyStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent],
   template: `
-    <erp-page-header title="Bake plan" subtitle="What to bake today: up to each item's par, less what is still fresh, plus pre-orders for the day.">
-      <a erp-button routerLink="/sales/preorders">Pre-orders</a>
-      <button erp-button variant="primary" type="button" data-bake [loading]="baking()" [disabled]="!plan()" (click)="bake()">Bake</button>
+    <erp-page-header title="Bake plan" subtitle="Up to each item's shelf target, less what is still fresh, plus the day's pre-orders">
+      @if (canPreorders) {<a erp-button routerLink="/sales/preorders">Pre-orders</a>}
+      @if (canBake) {<button erp-button variant="primary" type="button" data-bake [loading]="baking()" [disabled]="!toBake()" (click)="bake()">{{ toBake() ? 'Bake ' + toBake() + (toBake() === 1 ? ' item' : ' items') : 'Bake' }}</button>}
     </erp-page-header>
     <div class="doc-stack">
       <erp-card>
@@ -47,13 +48,17 @@ import { BakePlan, BakeResult, BakeryApi, bakeLines } from './bakery.api';
           }
         </div>
       }
+      @if (shorts()) {
+        <div class="note note-warning" role="status">{{ shorts() }} {{ shorts() === 1 ? 'ingredient is' : 'ingredients are' }} short for this plan. Buy more, or bake less.</div>
+      }
+      <div class="split">
       <erp-card title="Products" [flush]="true">
-        <table class="erp-table" aria-label="Bake plan">
-          <thead><tr><th>Item</th><th class="num">Par</th><th class="num">Still fresh</th><th class="num">Pre-orders</th><th class="num">Suggested</th><th class="num">Bake</th></tr></thead>
+        <div class="scroll"><table class="erp-table" aria-label="Bake plan">
+          <thead><tr><th>Item</th><th class="num">Shelf target</th><th class="num">Still fresh</th><th class="num">Pre-orders</th><th class="num">Suggested</th><th class="num">Bake</th></tr></thead>
           <tbody>
             @for (l of plan()?.lines ?? []; track l.item_id; let i = $index) {
               <tr>
-                <td>{{ l.name }} <span class="muted">({{ l.code }})</span></td>
+                <td><strong>{{ l.name }}</strong>&ngsp;<span class="muted">{{ l.code }}</span></td>
                 <td class="num">{{ qty(l.par) }}</td>
                 <td class="num">{{ qty(l.fresh) }}</td>
                 <td class="num">{{ qty(l.preorders) }}</td>
@@ -61,21 +66,25 @@ import { BakePlan, BakeResult, BakeryApi, bakeLines } from './bakery.api';
                 <td class="num qty"><erp-decimal-input [value]="qtys()[i]" (valueChange)="setQty(i, $event)" [precision]="3" [ariaLabel]="'Bake ' + l.code" /></td>
               </tr>
             } @empty {
-              <tr><td colspan="6" class="muted">{{ loading() ? 'Working out the plan…' : 'No item has a recipe yet. Give the items you bake a recipe (item screen → Made from other items) and a reorder level as the shelf par.' }}</td></tr>
+              <tr><td colspan="6">
+                @if (loading()) {<p class="muted">Working out the plan…</p>} @else {
+                  <erp-empty-state title="No item has a recipe yet" message="Give the items you bake a recipe, and a reorder level as the amount the shelf should hold." />
+                }
+              </td></tr>
             }
           </tbody>
-        </table>
+        </table></div>
         @if (changed()) {
-          <div class="foot"><button erp-button type="button" (click)="recalc()">Work out the ingredients again</button></div>
+          <div class="foot"><span class="muted">The ingredients are for the old quantities.</span><button erp-button type="button" data-recalc (click)="recalc()">Work out the ingredients again</button></div>
         }
       </erp-card>
       <erp-card title="Ingredients" [flush]="true">
-        <table class="erp-table" aria-label="Ingredients">
+        <div class="scroll"><table class="erp-table" aria-label="Ingredients">
           <thead><tr><th>Ingredient</th><th class="num">Needed</th><th class="num">In stock</th><th>Short</th></tr></thead>
           <tbody>
             @for (n of plan()?.needs ?? []; track n.item_id) {
               <tr>
-                <td>{{ n.name }} <span class="muted">({{ n.code }})</span></td>
+                <td><strong>{{ n.name }}</strong></td>
                 <td class="num">{{ qty(n.need) }} {{ n.uom }}</td>
                 <td class="num">{{ qty(n.on_hand) }} {{ n.uom }}</td>
                 <td>@if (isShort(n.short)) {<erp-badge tone="danger">{{ qty(n.short) }} {{ n.uom }} short</erp-badge>} @else {<erp-badge tone="success">Enough</erp-badge>}</td>
@@ -84,13 +93,17 @@ import { BakePlan, BakeResult, BakeryApi, bakeLines } from './bakery.api';
               <tr><td colspan="4" class="muted">Nothing to bake, so nothing is needed.</td></tr>
             }
           </tbody>
-        </table>
+        </table></div>
       </erp-card>
+      </div>
     </div>
   `,
   styles: `
     .qty { width: 150px; }
-    .foot { padding: var(--sp-3); }
+    .split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--sp-4); align-items: start; }
+    @media (max-width: 1100px) { .split { grid-template-columns: minmax(0, 1fr); } }
+    .scroll { overflow-x: auto; }
+    .foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-3); }
     .note span { display: block; }
   `,
 })
@@ -99,6 +112,12 @@ export class BakePlanPage {
   private readonly lookups = inject(LookupApi);
   private readonly ctx = inject(ContextStore);
   private readonly toast = inject(ToastService);
+
+  private readonly auth = inject(AuthStore);
+  protected readonly canBake = this.auth.can('mfg.assembly.create');
+  protected readonly canPreorders = this.auth.can('sales.preorder.view');
+  protected readonly toBake = computed(() => bakeLines((this.plan()?.lines ?? []).map((l, i) => ({ item_id: l.item_id, qty: this.qtys()[i] || '0' }))).length);
+  protected readonly shorts = computed(() => (this.plan()?.needs ?? []).filter((n) => this.isShort(n.short)).length);
 
   private readonly warehouses = signal<Warehouse[]>([]);
   protected readonly warehouseOptions = computed(() => warehouseOptionsFor(this.warehouses(), this.ctx.branchId()));

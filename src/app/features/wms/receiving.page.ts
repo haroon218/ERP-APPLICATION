@@ -2,12 +2,13 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } 
 import { RouterLink } from '@angular/router';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ToastService } from '../../core/notify/toast.service';
-import { QtyPipe } from '../../shared/pipes/format.pipes';
+import { DayPipe, QtyPipe } from '../../shared/pipes/format.pipes';
 import {
   BadgeComponent,
   ButtonComponent,
   CardComponent,
   DecimalInputComponent,
+  DialogComponent,
   EmptyStateComponent,
   ErrorStateComponent,
   FormFieldComponent,
@@ -47,17 +48,29 @@ export function receiptLines(rows: { line_id: string; qty: string }[]): { line_i
   return rows.filter((r) => r.qty !== '' && dec(r.qty).gt(0)).map((r) => ({ line_id: r.line_id, qty: toQtyString(r.qty) }));
 }
 
-/** Receiving: deliveries announced from purchase orders, counted at the dock. */
+/** How a counted line compares with what was announced. */
+export function countGap(l: Pick<ReceivingLine, 'qty_remaining' | 'qty_max_receivable'>, counted: string): { text: string; over: boolean } {
+  const n = dec(counted || '0');
+  if (n.gt(dec(l.qty_max_receivable))) return { text: `At most ${trimZeros(l.qty_max_receivable)} more can be accepted`, over: true };
+  const gap = n.minus(dec(l.qty_remaining));
+  if (counted === '' || gap.eq(0)) return { text: '', over: false };
+  const size = trimZeros(toFixed(gap.abs(), 6));
+  return { text: gap.gt(0) ? `${size} more than announced` : `${size} still missing`, over: false };
+}
+
+/** Receiving: deliveries announced from purchase orders, counted at the dock in a side panel. */
 @Component({
   selector: 'erp-wms-receiving-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     RouterLink,
+    DayPipe,
     QtyPipe,
     BadgeComponent,
     ButtonComponent,
     CardComponent,
     DecimalInputComponent,
+    DialogComponent,
     EmptyStateComponent,
     ErrorStateComponent,
     FormFieldComponent,
@@ -69,120 +82,137 @@ export function receiptLines(rows: { line_id: string; qty: string }[]): { line_i
     DataGridComponent,
   ],
   template: `
-    <erp-page-header title="Receiving" subtitle="Announce deliveries from purchase orders and count what arrives">
+    <erp-page-header title="Receiving" subtitle="Deliveries on their way and what was counted at the dock">
       <erp-select [options]="wh.options()" [value]="wh.id()" (valueChange)="wh.choose($event)" ariaLabel="Warehouse" placeholder="Warehouse" />
-      <a erp-button routerLink="/warehouse/putaway">Putaway</a>
+      @if (canPutAway) {<a erp-button routerLink="/warehouse/putaway">Put away</a>}
+      @if (canCreate) {<button erp-button variant="primary" type="button" data-announce [disabled]="!wh.id()" (click)="openNew()">Announce delivery</button>}
     </erp-page-header>
 
-    <div class="doc-stack">
-      @if (canCreate) {
-        <erp-card title="Announce a delivery (ASN)">
-          <erp-problem-note [problem]="createSubmit.problem()" />
-          <div class="doc-head">
-            <erp-form-field label="Approved purchase order" [required]="true" [error]="createSubmit.errors()['source_id']" [hint]="ordersHint()">
-              <erp-select [options]="orderOptions()" [(value)]="orderId" ariaLabel="Purchase order" placeholder="Choose an order" />
-            </erp-form-field>
-            <erp-form-field label="Expected on">
-              <erp-input type="date" [(value)]="expected" ariaLabel="Expected date" />
-            </erp-form-field>
-            <erp-form-field label="Accept over by %" hint="More than expected is accepted up to this.">
-              <erp-decimal-input [(value)]="overPct" [precision]="2" ariaLabel="Over-receipt tolerance" />
-            </erp-form-field>
-            <erp-form-field label="Complete when under by %">
-              <erp-decimal-input [(value)]="underPct" [precision]="2" ariaLabel="Under-receipt tolerance" />
-            </erp-form-field>
-          </div>
-          <button erp-button variant="primary" type="button" [loading]="createSubmit.saving()" [disabled]="!orderId() || !wh.id()" (click)="announce()">Announce delivery</button>
-        </erp-card>
-      }
+    <erp-card [flush]="true">
+      <div class="toolbar"><erp-select class="filter" [options]="statuses" [(value)]="status" ariaLabel="Status" /></div>
+      <erp-data-grid
+        [columns]="columns()"
+        [rows]="asns.rows()"
+        [loading]="asns.loading()"
+        [error]="asns.error()"
+        [hasMore]="asns.hasMore()"
+        [emptyTitle]="status() ? 'No deliveries with this status' : 'No deliveries announced'"
+        emptyMessage="Announce a delivery from a purchase order, so the dock knows what to count."
+        (loadMore)="asns.more()"
+        (retry)="asns.reload()"
+        (rowClick)="select($event)"
+      />
+    </erp-card>
 
-      <erp-card title="Deliveries" [flush]="true">
-        <div class="bar">
-          <erp-select [options]="statuses" [(value)]="status" ariaLabel="Status" />
-        </div>
-        <erp-data-grid
-          [columns]="columns"
-          [rows]="asns.rows()"
-          [loading]="asns.loading()"
-          [error]="asns.error()"
-          [hasMore]="asns.hasMore()"
-          scrollHeight="320px"
-          emptyTitle="No deliveries"
-          emptyMessage="Announce a delivery from an approved purchase order."
-          (loadMore)="asns.more()"
-          (retry)="asns.reload()"
-          (rowClick)="select($event)"
-        />
-      </erp-card>
+    <erp-dialog [side]="true" width="480px" title="Announce a delivery" [(visible)]="newOpen">
+      <div class="doc-stack">
+        <erp-problem-note [problem]="createSubmit.problem()" />
+        <erp-form-field label="Purchase order" [required]="true" [error]="createSubmit.errors()['source_id']" [hint]="ordersHint()">
+          <erp-select [options]="orderOptions()" [value]="orderId()" (valueChange)="chooseOrder($event)" ariaLabel="Purchase order" placeholder="Choose an order" />
+        </erp-form-field>
+        @if (orderLines().length) {
+          <ul class="rows" data-order-lines>
+            @for (l of orderLines(); track l.id) {
+              <li><span>{{ l.item_name }}</span><b class="num">{{ left(l) | qty }}</b></li>
+            }
+          </ul>
+        } @else if (order.data()) {
+          <div class="note note-info">Everything on this order has been received.</div>
+        }
+        <erp-form-field label="Expected on"><erp-input type="date" [(value)]="expected" ariaLabel="Expected date" /></erp-form-field>
+        <erp-form-field label="Accept over by (%)" hint="Empty = not more than ordered">
+          <erp-decimal-input [(value)]="overPct" [precision]="2" ariaLabel="Over-receipt tolerance" />
+        </erp-form-field>
+        <erp-form-field label="Call it complete when short by (%)" hint="Empty = everything must arrive">
+          <erp-decimal-input [(value)]="underPct" [precision]="2" ariaLabel="Under-receipt tolerance" />
+        </erp-form-field>
+      </div>
+      <div dialog-footer>
+        <button erp-button type="button" (click)="newOpen.set(false)">Cancel</button>
+        <button erp-button variant="primary" type="button" data-save-asn [loading]="createSubmit.saving()" [disabled]="!order.data()" (click)="announce()">Announce delivery</button>
+      </div>
+    </erp-dialog>
 
+    <erp-dialog [side]="true" width="680px" [title]="selected()?.doc_no ?? ''" [visible]="!!selected()" (visibleChange)="$event || selected.set(null)">
       @if (selected(); as a) {
-        <erp-card [title]="'Count delivery ' + a.doc_no" [flush]="true">
+        <div class="doc-stack" data-asn>
+          <div class="head">
+            <erp-badge [tone]="tone(a.status)">{{ label(a.status) }}</erp-badge>
+            <span class="muted">{{ orderNo(a) }}@if (a.expected_date) {, expected {{ a.expected_date | day }}}</span>
+          </div>
           <erp-problem-note [problem]="receiveSubmit.problem()" />
           @if (lines.error(); as err) {
             <erp-error-state [problem]="err" (retry)="loadLines()" />
           } @else if (lines.loading() && !lines.data()) {
-            <div class="pad"><erp-skeleton [lines]="4" height="24px" /></div>
+            <erp-skeleton [lines]="4" height="24px" />
           } @else if (!rows().length) {
             <erp-empty-state title="No lines" message="This delivery has nothing to receive." />
           } @else {
-            <table class="erp-table">
-              <thead>
-                <tr><th>Item</th><th>Lot</th><th class="num">Expected</th><th class="num">Received</th><th class="num">At most</th><th class="num">Counted now</th><th></th></tr>
-              </thead>
-              <tbody>
-                @for (r of rows(); track r.line.line_id; let i = $index) {
-                  <tr>
-                    <td>{{ r.line.item_name }} <span class="muted">{{ r.line.item_code }}</span></td>
-                    <td>{{ r.line.lot_no }}</td>
-                    <td class="num">{{ r.line.qty_expected | qty }}</td>
-                    <td class="num">{{ r.line.qty_received | qty }}</td>
-                    <td class="num">{{ r.line.qty_max_receivable | qty }}</td>
-                    <td class="num">
-                      @if (canReceive) {
-                        <erp-decimal-input [compact]="true" [precision]="6" [value]="r.qty" (valueChange)="setQty(i, $event)" [ariaLabel]="'Counted ' + r.line.item_name" />
-                      }
-                    </td>
-                    <td>
-                      @if (r.line.complete) {
-                        <erp-badge tone="success">Complete</erp-badge>
-                      }
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-            @if (canReceive) {
-              <div class="pad foot">
-                <label class="chk"><input type="checkbox" [checked]="close()" (change)="close.set($any($event.target).checked)" /> Close the delivery (nothing more is coming)</label>
-                <button erp-button variant="primary" type="button" [loading]="receiveSubmit.saving()" (click)="receive()">Save count</button>
-              </div>
-            }
+            <div class="scroll">
+              <table class="erp-table">
+                <thead>
+                  <tr><th>Item</th><th class="num">Expected</th><th class="num">Counted before</th><th class="num">{{ counting() ? 'Counted now' : '' }}</th></tr>
+                </thead>
+                <tbody>
+                  @for (r of rows(); track r.line.line_id; let i = $index) {
+                    @let g = gap(r.line, r.qty);
+                    <tr>
+                      <td>
+                        {{ r.line.item_name }} <span class="muted">{{ r.line.item_code }}{{ r.line.lot_no ? ' · lot ' + r.line.lot_no : '' }}</span>
+                        @if (counting() && g.text) {<div class="gap" [class.over]="g.over">{{ g.text }}</div>}
+                      </td>
+                      <td class="num">{{ r.line.qty_expected | qty }}</td>
+                      <td class="num">{{ r.line.qty_received | qty }}</td>
+                      <td class="num">
+                        @if (counting()) {
+                          <erp-decimal-input [compact]="true" [precision]="6" [value]="r.qty" (valueChange)="setQty(i, $event)" [ariaLabel]="'Counted ' + r.line.item_name" />
+                        } @else if (r.line.complete) {
+                          <erp-badge tone="success">Complete</erp-badge>
+                        }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
           }
-        </erp-card>
+          @if (counting()) {
+            <label class="chk"><input type="checkbox" data-close-asn [checked]="close()" (change)="close.set($any($event.target).checked)" /> Nothing more is coming. Close this delivery.</label>
+          } @else if (canBook && a.source_type === 'purchase.order' && a.source_id) {
+            <div class="note note-info">The count is saved. Post the goods receipt on the purchase order to add the stock.</div>
+          }
+        </div>
       }
-    </div>
+      <div dialog-footer>
+        @if (selected(); as a) {
+          @if (canBook && a.source_type === 'purchase.order' && a.source_id && a.status !== 'expected') {
+            <a erp-button data-book-receipt [variant]="counting() ? 'secondary' : 'primary'" [routerLink]="['/purchase/orders', a.source_id, 'receive']">Post goods receipt</a>
+          }
+          @if (counting() && rows().length) {
+            <button erp-button variant="primary" type="button" data-save-count [loading]="receiveSubmit.saving()" (click)="receive()">Save count</button>
+          }
+        }
+      </div>
+    </erp-dialog>
   `,
   styles: `
-    .bar {
+    .head {
       display: flex;
       gap: var(--sp-3);
-      padding: var(--sp-3);
-      max-width: 260px;
-    }
-    .pad {
-      padding: var(--sp-3) var(--sp-4);
-    }
-    .foot {
-      display: flex;
-      gap: var(--sp-4);
       align-items: center;
-      justify-content: space-between;
+    }
+    .gap {
+      font-size: 12px;
+      color: var(--warning);
+    }
+    .gap.over {
+      color: var(--danger);
     }
     .chk {
-      display: inline-flex;
+      display: flex;
       gap: var(--sp-2);
       align-items: center;
-      font-size: 13px;
+      min-height: 36px;
     }
   `,
 })
@@ -192,19 +222,30 @@ export class WmsReceivingPage {
   private readonly auth = inject(AuthStore);
   protected readonly wh = inject(WmsWarehouse);
 
-  protected readonly canCreate = this.auth.can('wms.asn.create') && this.auth.can('purchase.order.view');
+  private readonly canOrders = this.auth.can('purchase.order.view');
+  protected readonly canCreate = this.auth.can('wms.asn.create') && this.canOrders;
   protected readonly canReceive = this.auth.can('wms.asn.post');
+  protected readonly canPutAway = this.auth.can('wms.task.create');
+  protected readonly canBook = this.auth.can('purchase.grn.post');
+  protected readonly label = statusLabel;
+  protected readonly tone = statusTone;
+  protected readonly gap = countGap;
   protected readonly statuses = [
     { value: '', label: 'All deliveries' },
     { value: 'expected', label: 'Expected' },
-    { value: 'arrived', label: 'Arrived' },
+    { value: 'arrived', label: 'At the gate' },
+    { value: 'receiving', label: 'Being counted' },
     { value: 'received', label: 'Received' },
-    { value: 'closed', label: 'Closed' },
+    { value: 'short_closed', label: 'Closed short' },
   ];
 
   protected readonly orders = signal<OpenPurchaseOrder[]>([]);
   protected readonly ordersFailed = signal(false);
+  protected readonly newOpen = signal(false);
   protected readonly orderId = signal<string | null>(null);
+  /** The list leaves the lines out, so the chosen order is read in full. */
+  protected readonly order = loadState<OpenPurchaseOrder>();
+  protected readonly orderLines = computed(() => (this.order.data()?.lines ?? []).filter((l) => sub(l.qty, l.qty_received).gt(0)));
   protected readonly expected = signal(today());
   protected readonly overPct = signal('');
   protected readonly underPct = signal('');
@@ -218,25 +259,29 @@ export class WmsReceivingPage {
 
   protected readonly status = signal<string | null>('');
   protected readonly asns = listState<AsnRow>((cursor) => this.api.asns(this.wh.id(), this.status(), cursor));
-  protected readonly columns: GridColumn<AsnRow>[] = [
-    { field: 'doc_no', header: 'Delivery', width: '140px' },
-    { field: 'doc_date', header: 'Date', type: 'date', width: '110px' },
-    { field: 'expected_date', header: 'Expected', type: 'date', width: '110px' },
-    { field: 'source_type', header: 'From', format: (r) => (r.source_type === 'purchase.order' ? 'Purchase order' : statusLabel(r.source_type)) },
-    { field: 'status', header: 'Status', type: 'badge', format: (r) => statusLabel(r.status), tone: (r) => statusTone(r.status) },
-  ];
+  protected readonly columns = computed<GridColumn<AsnRow>[]>(() => {
+    const orders = this.orders();
+    const vendor = (r: AsnRow): string => orders.find((o) => o.id === r.source_id)?.vendor_name ?? '';
+    return [
+      { field: 'doc_no', header: 'Delivery', width: '140px' },
+      { field: 'expected_date', header: 'Expected', type: 'date', width: '130px' },
+      { field: 'source_id', header: 'Purchase order', format: (r) => this.orderNo(r) },
+      { field: 'vendor_id', header: 'Vendor', format: vendor },
+      { field: 'doc_date', header: 'Announced', type: 'date', width: '130px' },
+      { field: 'status', header: 'Status', type: 'badge', width: '140px', format: (r) => statusLabel(r.status), tone: (r) => statusTone(r.status) },
+    ];
+  });
 
   protected readonly selected = signal<AsnRow | null>(null);
   protected readonly lines = loadState<ReceivingLine[]>();
   protected readonly rows = signal<{ line: ReceivingLine; qty: string }[]>([]);
   protected readonly close = signal(false);
   protected readonly receiveSubmit = submitState();
+  protected readonly counting = computed(() => this.canReceive && ['expected', 'arrived', 'receiving'].includes(this.selected()?.status ?? ''));
 
   constructor() {
     this.wh.load();
-    if (this.canCreate) {
-      this.api.approvedOrders().subscribe({ next: (o) => this.orders.set(o), error: () => this.ordersFailed.set(true) });
-    }
+    if (this.canOrders) this.loadOrders();
     effect(() => {
       this.wh.id();
       this.status();
@@ -245,8 +290,39 @@ export class WmsReceivingPage {
     });
   }
 
+  private loadOrders(): void {
+    this.api.approvedOrders().subscribe({ next: (o) => this.orders.set(o), error: () => this.ordersFailed.set(true) });
+  }
+
+  protected orderNo(a: AsnRow): string {
+    if (a.source_type !== 'purchase.order') return a.source_type ? statusLabel(a.source_type.replace('.', ' ')) : 'No order';
+    return this.orders().find((o) => o.id === a.source_id)?.doc_no ?? 'Purchase order';
+  }
+
+  protected left(l: { qty: string; qty_received: string }): string {
+    return toFixed(sub(l.qty, l.qty_received), 6);
+  }
+
+  protected openNew(): void {
+    this.createSubmit.reset();
+    this.orderId.set(null);
+    this.order.set(null);
+    this.expected.set(today());
+    this.newOpen.set(true);
+  }
+
+  protected chooseOrder(id: string | null): void {
+    this.orderId.set(id);
+    this.order.set(null);
+    if (id) {
+      this.order.run(this.api.purchaseOrder(id), (o) => {
+        if (o.expected_date) this.expected.set(o.expected_date.slice(0, 10));
+      });
+    }
+  }
+
   protected announce(): void {
-    const o = this.orders().find((x) => x.id === this.orderId());
+    const o = this.order.data();
     const wh = this.wh.id();
     if (!o || !wh) return;
     const body = asnFromOrder(o, wh, this.expected(), this.overPct(), this.underPct());
@@ -255,9 +331,8 @@ export class WmsReceivingPage {
       (key) => this.api.createAsn(body, key),
       (res) => {
         this.toast.success(`Delivery ${res.doc_no} announced`);
-        this.orderId.set(null);
+        this.newOpen.set(false);
         this.asns.reload();
-        this.select({ id: res.id, doc_no: res.doc_no, status: res.status } as AsnRow);
       },
     );
   }
@@ -266,6 +341,8 @@ export class WmsReceivingPage {
     this.selected.set(a);
     this.close.set(false);
     this.receiveSubmit.reset();
+    this.rows.set([]);
+    this.lines.set(null);
     this.loadLines();
   }
 
@@ -284,6 +361,11 @@ export class WmsReceivingPage {
   protected receive(): void {
     const a = this.selected();
     if (!a) return;
+    const over = this.rows().find((r) => countGap(r.line, r.qty).over);
+    if (over) {
+      this.toast.warning(`Too much ${over.line.item_name}`, countGap(over.line, over.qty).text);
+      return;
+    }
     const lines = receiptLines(this.rows().map((r) => ({ line_id: r.line.line_id, qty: r.qty })));
     if (!lines.length && !this.close()) {
       this.toast.warning('Nothing counted', 'Enter a quantity for at least one line, or close the delivery.');
@@ -292,11 +374,11 @@ export class WmsReceivingPage {
     this.receiveSubmit.run(
       (key) => this.api.receive(a.id, lines, this.close(), key),
       (res) => {
-        this.toast.success(`Delivery ${a.doc_no}: ${statusLabel(res.status).toLowerCase()}`, 'Post the goods receipt on the purchase order to add the stock.');
+        this.toast.success(`Delivery ${a.doc_no}: ${statusLabel(res.status).toLowerCase()}`);
+        this.selected.set({ ...a, status: res.status });
         this.asns.reload();
         this.loadLines();
       },
     );
   }
-
 }

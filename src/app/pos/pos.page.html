@@ -1,29 +1,36 @@
 <div class="pos">
   <header class="bar">
+    <button type="button" class="tb" (click)="exit()" [attr.aria-label]="'pos.exit' | transloco" [title]="'pos.exit' | transloco"><erp-icon name="left" class="flip" /></button>
     <div class="who">
       @if (reg.terminal(); as t) {
         <strong>{{ t.name }}</strong>
-        @if (reg.shift(); as s) {
-          <span>· {{ 'pos.shiftNo' | transloco: { no: s.shift_no } }}</span>
-        }
+        <span>
+          @if (reg.shift(); as s) {
+            {{ 'pos.shiftNo' | transloco: { no: s.shift_no } }} ·
+          }
+          {{ userName() }}
+        </span>
       } @else {
         <strong>{{ 'pos.title' | transloco }}</strong>
+        <span>{{ userName() }}</span>
       }
-      <span class="muted">· {{ userName() }}</span>
     </div>
     <div class="tools">
       @if (reg.terminal()) {
         <button type="button" class="pill" [class]="status().tone" (click)="openSync()" [title]="'pos.status.openSync' | transloco">
           <span class="dot" aria-hidden="true"></span>
-          {{ status().key | transloco: status().params }}
+          <span class="txt">{{ status().key | transloco: status().params }}</span>
         </button>
       }
-      <select class="pos-input compact" [value]="language.lang()" (change)="setLang($any($event.target).value)" [attr.aria-label]="'pos.language' | transloco">
+      @if (reg.shift()) {
+        <button type="button" class="tb wide" (click)="openHeld()"><erp-icon name="clock" /> <span class="txt">{{ 'pos.held.button' | transloco }}</span> <kbd>F7</kbd></button>
+        <button type="button" class="tb wide" (click)="openReceipts()"><erp-icon name="ticket" /> <span class="txt">{{ 'pos.receipts.button' | transloco }}</span> <kbd>Alt+V</kbd></button>
+      }
+      <select class="tb lang" [value]="language.lang()" (change)="setLang($any($event.target).value)" [attr.aria-label]="'pos.language' | transloco">
         @for (l of languages; track l.id) {
           <option [value]="l.id">{{ l.label }}</option>
         }
       </select>
-      <button type="button" class="pos-btn" (click)="exit()">{{ 'pos.exit' | transloco }}</button>
     </div>
   </header>
 
@@ -42,254 +49,267 @@
       (leave)="leaveRegister()"
     />
   } @else {
-    <main class="register">
-      <section class="cart">
-        <label class="scan-row">
-          <span class="sr-only">{{ 'pos.scanLabel' | transloco }}</span>
-          <input
-            #scan
-            class="scan"
-            type="text"
-            autocomplete="off"
-            inputmode="text"
-            [placeholder]="'pos.scanPlaceholder' | transloco"
-            [value]="scanText()"
-            (input)="scanText.set($any($event.target).value)"
-            (keydown)="onScanKey($event)"
-            (blur)="onScanBlur()"
-          />
-          <button type="button" class="pos-btn" (click)="openIfSelling('search')">{{ 'pos.search' | transloco }} <kbd>F3</kbd></button>
-        </label>
-
-        @if (message(); as m) {
-          <p class="note" [class]="'note-' + (m.tone === 'success' ? 'info' : m.tone)" role="status">{{ m.key | transloco: m.params }}</p>
-        }
-        @if (!modal()) {
-          <erp-problem-note [problem]="problem()" />
-        }
-        @if (pick(); as p) {
-          <div class="suggest" data-variants role="group" [attr.aria-label]="'pos.chooseVariant' | transloco: { item: p.item }">
-            <span>{{ 'pos.chooseVariant' | transloco: { item: p.item } }}</span>
-            @for (v of p.items; track v.id) {
-              <button type="button" class="pos-btn" (click)="addAccessory(v)">{{ v.name }} <span class="num">{{ money(v.sale_price) }}</span></button>
-            }
+    <main class="register" [class.wide]="view() === 'cart'">
+      <div class="main">
+        <section class="find">
+          <div class="scan-row">
+            <erp-icon name="scan" />
+            <input
+              #scan
+              class="scan"
+              type="text"
+              autocomplete="off"
+              inputmode="text"
+              [attr.aria-label]="'pos.scanLabel' | transloco"
+              [placeholder]="'pos.scanPlaceholder' | transloco"
+              [value]="scanText()"
+              (input)="scanText.set($any($event.target).value)"
+              (keydown)="onScanKey($event)"
+              (blur)="onScanBlur()"
+            />
+            <button type="button" class="pos-btn" (click)="openIfSelling('search')"><erp-icon name="search" /> <span class="txt">{{ 'pos.search' | transloco }}</span> <kbd>F3</kbd></button>
+            <div class="seg view" role="group" [attr.aria-label]="'pos.view.label' | transloco">
+              <button type="button" [attr.aria-pressed]="view() === 'items'" [title]="'pos.view.items' | transloco" [attr.aria-label]="'pos.view.items' | transloco" (click)="setView('items')"><erp-icon name="grid" /></button>
+              <button type="button" [attr.aria-pressed]="view() === 'cart'" [title]="'pos.view.cart' | transloco" [attr.aria-label]="'pos.view.cart' | transloco" (click)="setView('cart')"><erp-icon name="list" /></button>
+            </div>
           </div>
-        }
-        @if (hasService()) {
-          <label class="suggest" data-job-ref>
-            <span>{{ 'pos.jobRef' | transloco }}</span>
-            <input class="pos-input" [value]="jobRef()" (input)="jobRef.set($any($event.target).value)" maxlength="60" [attr.aria-label]="'pos.jobRef' | transloco" />
-          </label>
-        }
-        @if (suggestions().length) {
-          <div class="suggest" data-suggest role="group" [attr.aria-label]="'pos.goesWith' | transloco: { item: suggestFor() }">
-            <span>{{ 'pos.goesWith' | transloco: { item: suggestFor() } }}</span>
-            @for (a of suggestions(); track a.id) {
-              <button type="button" class="pos-btn" (click)="addAccessory(a)">+ {{ a.name }} <span class="num">{{ money(a.sale_price) }}</span></button>
-            }
-          </div>
-        }
 
-        <div class="lines" role="region" [attr.aria-label]="'pos.cartLabel' | transloco">
-          @if (lines().length === 0) {
-            @if (last(); as l) {
-              <div class="done">
-                <p>{{ (l.queued ? 'pos.done.queued' : 'pos.done.posted') | transloco: { no: l.receipt.doc_no || l.receipt.local_no } }}</p>
-                <p class="change">
-                  {{ 'pos.pay.change' | transloco }} <strong class="num">{{ money(l.receipt.change) }}</strong>
-                </p>
-                <button type="button" class="pos-btn" (click)="print(l.receipt, true)">{{ 'pos.receipts.reprint' | transloco }}</button>
-              </div>
-            } @else {
-              <p class="center muted">{{ 'pos.emptyCart' | transloco }}</p>
-            }
-          } @else {
-            <table class="erp-table">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>{{ 'pos.item' | transloco }}</th>
-                  <th class="num">{{ 'pos.qty' | transloco }}</th>
-                  <th class="num">{{ 'pos.price' | transloco }}</th>
-                  <th class="num">{{ 'pos.discount' | transloco }}</th>
-                  <th class="num">{{ 'pos.total' | transloco }}</th>
-                  <th><span class="sr-only">{{ 'pos.actions' | transloco }}</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (l of lines(); track l.key; let i = $index) {
-                  <tr [class.sel]="selected()?.key === l.key" (click)="select(l.key)">
-                    <td>{{ i + 1 }}</td>
-                    <td>
-                      <strong>{{ l.name }}</strong>
-                      @if (lineChoices(l); as ch) {
-                        <div class="choices small">{{ ch }}</div>
-                      }
-                      <div class="muted small">
-                        {{ l.code }}
-                        @if (l.amount) {
-                          · {{ 'pos.byAmount' | transloco }}
-                        }
-                        @if (lineLot(l); as lot) {
-                          · {{ 'pos.batchLine' | transloco: { lot: lot.lot_no, date: lot.expiry_date || '—' } }}
-                          @let days = expiresIn(l);
-                          @if (days !== null && days <= nearExpiry) {
-                            · <span class="warn">{{ 'pos.nearExpiry' | transloco: { days: days } }}</span>
-                          }
-                        }
-                        @if (l.sent && tables().length) {
-                          · {{ 'pos.kitchen.sentQty' | transloco: { qty: l.sent } }}
-                        }
-                        @if (l.serial_item) {
-                          @if (serialsMissing(l)) {
-                            · <span class="warn">{{ 'pos.serialNeeded' | transloco }}</span>
-                          } @else {
-                            · {{ 'pos.serialLine' | transloco: { serials: l.serials!.join(', ') } }}
-                          }
-                        }
-                        @if (l.weight) {
-                          · {{ 'pos.weighed' | transloco: { kg: l.weight, price: money(l.kg_price || '0') } }}
-                        }
-                        @if (l.promo_name) {
-                          · <span class="promo" data-promo>{{ 'pos.promoLine' | transloco: { name: l.promo_name, amount: money(l.promo || '0') } }}</span>
-                        }
-                        @if (l.schedule) {
-                          · <span class="rx-tag" data-rx>{{ 'pos.rx.' + l.schedule | transloco }}</span>
-                        }
-                        @if (overLimit(l)) {
-                          · <span class="warn">{{ 'pos.discountNeedsSupervisor' | transloco }}</span>
-                        }
-                      </div>
-                    </td>
-                    <td class="num">{{ qty(l) }} {{ l.uom }}</td>
-                    <td class="num">{{ money(unitPrice(l)) }}</td>
-                    <td class="num">{{ l.amount ? '' : money(lineDiscount(l)) }}</td>
-                    <td class="num strong">{{ money(lineTotal(l)) }}</td>
-                    <td class="row-actions">
-                      <button type="button" class="pos-btn sq" [attr.aria-label]="'pos.less' | transloco" [disabled]="!!l.amount" (click)="bump(l.key, -1); $event.stopPropagation()">−</button>
-                      <button type="button" class="pos-btn sq" [attr.aria-label]="'pos.more' | transloco" [disabled]="!!l.amount" (click)="bump(l.key, 1); $event.stopPropagation()">+</button>
-                      <button type="button" class="pos-btn sq" [attr.aria-label]="'pos.remove' | transloco" (click)="removeLine(l.key); $event.stopPropagation()">×</button>
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
+          @if (message(); as m) {
+            <p class="note" [class]="'note-' + (m.tone === 'success' ? 'info' : m.tone)" role="status">{{ m.key | transloco: m.params }}</p>
           }
-        </div>
-      </section>
-
-      <aside class="side">
-        @if (usesOrderTypes()) {
-          <div class="order-types" role="group" [attr.aria-label]="'pos.orderType.label' | transloco">
-            @for (o of ['dine_in', 'takeaway', 'delivery']; track o) {
-              @if (o !== 'delivery' || canDelivery()) {
-                <button type="button" class="pos-btn" [class.primary]="(table() ? 'dine_in' : orderType()) === o" [attr.aria-pressed]="(table() ? 'dine_in' : orderType()) === o" (click)="setOrderType($any(o))">
-                  {{ 'pos.orderType.' + o | transloco }}
-                </button>
+          @if (!modal()) {
+            <erp-problem-note [problem]="problem()" />
+          }
+          @if (pick(); as p) {
+            <div class="suggest" data-variants role="group" [attr.aria-label]="'pos.chooseVariant' | transloco: { item: p.item }">
+              <span>{{ 'pos.chooseVariant' | transloco: { item: p.item } }}</span>
+              @for (v of p.items; track v.id) {
+                <button type="button" class="pos-btn" (click)="addAccessory(v)">{{ v.name }} <span class="num">{{ money(v.sale_price) }}</span></button>
               }
-            }
-          </div>
-        }
-        @if (orderType() === 'delivery' && delivery(); as d) {
-          <button type="button" class="table-chip delivery-chip pos-btn" (click)="setOrderType('delivery')">
-            <strong>{{ d.customer_name || d.phone }}</strong>
-            <span class="small">{{ d.phone }} · {{ d.address }}</span>
-            @if (deliveryZone(); as z) {
-              <span class="small muted">{{ z.name }} · {{ money(z.charge) }}</span>
-            }
-          </button>
-        }
-        @if (table(); as t) {
-          <div class="table-chip">
-            <strong>{{ 'pos.tables.table' | transloco: { code: t.code } }}</strong>
-            <label>
-              {{ 'pos.tables.guests' | transloco }}
-              <input class="pos-input" type="number" min="0" [value]="covers()" (input)="covers.set($any($event.target).value)" [attr.aria-label]="'pos.tables.guests' | transloco" />
+            </div>
+          }
+          @if (hasService()) {
+            <label class="suggest" data-job-ref>
+              <span>{{ 'pos.jobRef' | transloco }}</span>
+              <input class="pos-input" [value]="jobRef()" (input)="jobRef.set($any($event.target).value)" maxlength="60" [attr.aria-label]="'pos.jobRef' | transloco" />
             </label>
-          </div>
-        }
-        <button type="button" class="customer pos-btn" (click)="openIfSelling('customer')">
-          <span>{{ customer()?.name || ('pos.walkIn' | transloco) }}</span>
-          <kbd>F4</kbd>
-        </button>
-
-        @if (billDisc(); as b) {
-          <p class="small bill-chip">{{ b.coupon ? ('pos.bill.couponChip' | transloco: { code: b.coupon }) : ('pos.bill.discountChip' | transloco: { value: b.kind === 'pct' ? b.value + '%' : money(b.value) }) }}</p>
-        }
-        <dl class="totals">
-          <dt>{{ 'pos.items' | transloco: { count: totals().items } }}</dt>
-          <dd></dd>
-          <dt>{{ 'pos.subtotal' | transloco }}</dt>
-          <dd>{{ money(totals().subtotal) }}</dd>
-          <dt>{{ 'pos.discount' | transloco }}</dt>
-          <dd>{{ money(totals().discount) }}</dd>
-        </dl>
-        <p class="grand">
-          <span>{{ 'pos.total' | transloco }}</span>
-          <strong class="num">{{ money(totals().total) }}</strong>
-        </p>
-
-        <button type="button" class="pos-btn primary pay" [disabled]="lines().length === 0" (click)="openPay()">
-          {{ 'pos.payButton' | transloco }} <kbd>F10</kbd>
-        </button>
-        <div class="keys">
-          @if (tables().length) {
-            <button type="button" class="pos-btn" (click)="openTables()">{{ 'pos.tables.button' | transloco }} <kbd>Alt+T</kbd></button>
-            <button type="button" class="pos-btn" [disabled]="!table() && !unsent()" (click)="sendToKitchen()">{{ 'pos.kitchen.button' | transloco }} <kbd>Alt+K</kbd></button>
           }
-          @if (usesOrderTypes()) {
-            <button type="button" class="pos-btn" (click)="openIfSelling('menu')">{{ 'pos.menuGrid.button' | transloco }} <kbd>Alt+G</kbd></button>
+          @if (suggestions().length) {
+            <div class="suggest" data-suggest role="group" [attr.aria-label]="'pos.goesWith' | transloco: { item: suggestFor() }">
+              <span>{{ 'pos.goesWith' | transloco: { item: suggestFor() } }}</span>
+              @for (a of suggestions(); track a.id) {
+                <button type="button" class="pos-btn" (click)="addAccessory(a)">+ {{ a.name }} <span class="num">{{ money(a.sale_price) }}</span></button>
+              }
+            </div>
           }
+        </section>
+
+        @if (view() === 'items') {
+          <section class="items">
+            <pos-menu-grid [deals]="dealIds()" [hidden]="chargeItems()" [query]="scanText()" [counts]="counts()" (sell)="sellTile($event)" (more)="openIfSelling('search')" />
+          </section>
+        }
+        @if (view() === 'cart') {
+          <ng-container [ngTemplateOutlet]="cart" />
+        }
+        <nav class="acts" [attr.aria-label]="'pos.actions' | transloco">
+          <button type="button" (click)="newSale()"><erp-icon name="plus" /> {{ 'pos.newSale' | transloco }} <kbd>F1</kbd></button>
           @if (canDelivery()) {
-            <button type="button" class="pos-btn" (click)="openIfShift('deliveries')">{{ 'pos.delivery.board' | transloco }} <kbd>Alt+D</kbd></button>
+            <button type="button" (click)="openIfShift('deliveries')"><erp-icon name="truck" /> {{ 'pos.delivery.board' | transloco }} <kbd>Alt+D</kbd></button>
           }
-          <button type="button" class="pos-btn" [disabled]="lines().length === 0" (click)="openBill()">{{ 'pos.bill.button' | transloco }} <kbd>Alt+B</kbd></button>
-          <button type="button" class="pos-btn" [disabled]="lines().length === 0" (click)="openSplit()">{{ 'pos.bill.split' | transloco }} <kbd>Alt+L</kbd></button>
-          <button type="button" class="pos-btn" [disabled]="lines().length === 0" (click)="printBill()">{{ 'pos.bill.print' | transloco }} <kbd>Alt+P</kbd></button>
-          <button type="button" class="pos-btn" [disabled]="lines().length === 0" (click)="askHold()">{{ 'pos.hold.button' | transloco }} <kbd>F6</kbd></button>
-          <button type="button" class="pos-btn" (click)="openHeld()">{{ 'pos.held.button' | transloco }} <kbd>F7</kbd></button>
-          <button type="button" class="pos-btn" [disabled]="!selected() || !!selected()?.amount" (click)="openDiscount()">{{ 'pos.discount' | transloco }} <kbd>F8</kbd></button>
-          <button type="button" class="pos-btn" [disabled]="!selected()" (click)="openQty()">{{ 'pos.qty' | transloco }} <kbd>F9</kbd></button>
-          @if (menu()?.groups?.length) {
-            <button type="button" class="pos-btn" [disabled]="!canChoose()" (click)="openChoices()">{{ 'pos.choices.button' | transloco }} <kbd>Alt+C</kbd></button>
+          <button type="button" (click)="openReturn()"><erp-icon name="undo" /> {{ 'pos.return.button' | transloco }} <kbd>Alt+R</kbd></button>
+          <button type="button" (click)="openPriceCheck()"><erp-icon name="tag" /> {{ 'pos.priceCheck.button' | transloco }} <kbd>Alt+Q</kbd></button>
+          <button type="button" (click)="openGiftCard()"><erp-icon name="card" /> {{ 'pos.gift.button' | transloco }} <kbd>Alt+U</kbd></button>
+          <button type="button" (click)="openIfShift('cash')"><erp-icon name="cash" /> {{ 'pos.cash.button' | transloco }} <kbd>Alt+M</kbd></button>
+          @if (canX()) {
+            <button type="button" (click)="xReport()"><erp-icon name="chart" /> {{ 'pos.report.x' | transloco }} <kbd>Alt+X</kbd></button>
           }
-          <button type="button" class="pos-btn" [disabled]="lines().length === 0" (click)="exactCash()">{{ 'pos.exactCash' | transloco }} <kbd>F12</kbd></button>
-          <button type="button" class="pos-btn" (click)="newSale()">{{ 'pos.newSale' | transloco }} <kbd>F1</kbd></button>
-          <button type="button" class="pos-btn" (click)="openReceipts()">{{ 'pos.receipts.button' | transloco }} <kbd>Alt+V</kbd></button>
-          <button type="button" class="pos-btn" (click)="openReturn()">{{ 'pos.return.button' | transloco }} <kbd>Alt+R</kbd></button>
-          <button type="button" class="pos-btn" (click)="openIfShift('cash')">{{ 'pos.cash.button' | transloco }} <kbd>Alt+M</kbd></button>
-          <button type="button" class="pos-btn" (click)="openPriceCheck()">{{ 'pos.priceCheck.button' | transloco }} <kbd>Alt+Q</kbd></button>
-          <button type="button" class="pos-btn" (click)="openGiftCard()">{{ 'pos.gift.button' | transloco }} <kbd>Alt+U</kbd></button>
+          @if (canClose()) {
+            <button type="button" class="end-shift" (click)="openClose()"><erp-icon name="lock" /> {{ 'pos.closeShift.button' | transloco }}</button>
+          }
+        </nav>
+      </div>
+      <div class="side">
+        <section class="who-pays">
+          @if (usesOrderTypes()) {
+            <div class="seg order-types" role="group" [attr.aria-label]="'pos.orderType.label' | transloco">
+              @for (o of ['dine_in', 'takeaway', 'delivery']; track o) {
+                @if (o !== 'delivery' || canDelivery()) {
+                  <button type="button" [attr.aria-pressed]="(table() ? 'dine_in' : orderType()) === o" (click)="setOrderType($any(o))">
+                    {{ 'pos.orderType.' + o | transloco }}
+                  </button>
+                }
+              }
+            </div>
+          }
+          <div class="party">
+            <button type="button" class="customer" (click)="openIfSelling('customer')">
+              <erp-icon name="user" />
+              <strong>{{ customer()?.name || ('pos.walkIn' | transloco) }}</strong>
+              <kbd>F4</kbd>
+            </button>
+            @if (tables().length) {
+              <button type="button" class="customer" [class.on]="!!table()" (click)="openTables()">
+                <erp-icon name="cols" />
+                <strong>{{ table() ? ('pos.tables.table' | transloco: { code: table()!.code }) : ('pos.tables.button' | transloco) }}</strong>
+                <kbd>Alt+T</kbd>
+              </button>
+            }
+          </div>
+          @if (table()) {
+            <label class="covers">
+              <span>{{ 'pos.tables.guests' | transloco }}</span>
+              <input class="pos-input" type="number" min="0" [value]="covers()" (input)="covers.set($any($event.target).value)" />
+            </label>
+          }
+          @if (orderType() === 'delivery' && delivery(); as d) {
+            <button type="button" class="delivery-chip" (click)="setOrderType('delivery')">
+              <strong>{{ d.customer_name || d.phone }}</strong>
+              <span class="small">{{ d.phone }} · {{ d.address }}</span>
+              @if (deliveryZone(); as z) {
+                <span class="small muted">{{ z.name }} · {{ money(z.charge) }}</span>
+              }
+            </button>
+          }
+        </section>
+        @if (view() === 'items') {
+          <ng-container [ngTemplateOutlet]="cart" />
+        }
+        <section class="pay-box">
+          <div class="bill-acts">
+            <button type="button" [disabled]="lines().length === 0" (click)="openBill()">{{ 'pos.bill.button' | transloco }} <kbd>Alt+B</kbd></button>
+            <button type="button" [disabled]="lines().length === 0" (click)="openSplit()">{{ 'pos.bill.split' | transloco }} <kbd>Alt+L</kbd></button>
+            <button type="button" [disabled]="lines().length === 0" (click)="printBill()">{{ 'pos.bill.print' | transloco }} <kbd>Alt+P</kbd></button>
+          </div>
+          @if (billDisc(); as b) {
+            <p class="small promo">{{ b.coupon ? ('pos.bill.couponChip' | transloco: { code: b.coupon }) : ('pos.bill.discountChip' | transloco: { value: b.kind === 'pct' ? b.value + '%' : money(b.value) }) }}</p>
+          }
+          <dl class="totals">
+            <dt>{{ 'pos.subtotal' | transloco }} · {{ 'pos.items' | transloco: { count: totals().items } }}</dt>
+            <dd>{{ money(totals().subtotal) }}</dd>
+            <dt>{{ 'pos.discount' | transloco }}</dt>
+            <dd>{{ money(totals().discount) }}</dd>
+          </dl>
+          <p class="grand">
+            <span>{{ 'pos.total' | transloco }}</span>
+            <strong class="num">{{ money(totals().total) }}</strong>
+          </p>
           @if (rxNeed() !== 'none') {
             <button type="button" class="pos-btn" [class.primary]="!rx()" (click)="openRx()" data-rx-button>
               {{ (rx() ? 'pos.rx.edit' : 'pos.rx.button') | transloco }} <kbd>Alt+I</kbd>
             </button>
           }
-          @if (canX()) {
-            <button type="button" class="pos-btn" (click)="xReport()">{{ 'pos.report.x' | transloco }} <kbd>Alt+X</kbd></button>
-          }
-          @if (canClose()) {
-            <button type="button" class="pos-btn danger" (click)="openClose()">{{ 'pos.closeShift.button' | transloco }}</button>
-          }
-        </div>
-        <div class="print-opts">
-          <label>
-            <input type="checkbox" [checked]="autoPrint()" (change)="toggleAutoPrint()" />
-            {{ 'pos.autoPrint' | transloco }}
-          </label>
-          <select class="pos-input compact" [value]="paper()" (change)="setPaper($any($event.target).value)" [attr.aria-label]="'pos.paper' | transloco">
-            <option value="thermal80">80 mm</option>
-            <option value="thermal58">58 mm</option>
-          </select>
-        </div>
-      </aside>
+          <div class="pay-row">
+            <button type="button" class="pos-btn" [disabled]="lines().length === 0" (click)="askHold()">{{ 'pos.hold.button' | transloco }} <kbd>F6</kbd></button>
+            @if (tables().length) {
+              <button type="button" class="pos-btn send" [disabled]="!table() && !unsent()" (click)="sendToKitchen()">{{ 'pos.kitchen.button' | transloco }} <kbd>Alt+K</kbd></button>
+            }
+            <button type="button" class="pos-btn" [disabled]="lines().length === 0" (click)="exactCash()">{{ 'pos.exactCash' | transloco }} <kbd>F12</kbd></button>
+          </div>
+          <button type="button" class="pos-btn primary pay" [disabled]="lines().length === 0" (click)="openPay()">
+            <span>{{ 'pos.payButton' | transloco }}</span> <span class="num">{{ money(totals().total) }}</span> <kbd>F10</kbd>
+          </button>
+        </section>
+      </div>
+      @if (view() === 'items') {
+        <button type="button" class="pos-btn primary phone-cart" (click)="setView('cart')">
+          <span>{{ 'pos.items' | transloco: { count: totals().items } }}</span> <span class="num">{{ money(totals().total) }}</span> <erp-icon name="right" class="flip" />
+        </button>
+      }
     </main>
+    <ng-template #cart>
+      <section class="lines" role="region" [attr.aria-label]="'pos.cartLabel' | transloco">
+        @if (lines().length === 0) {
+          @if (last(); as l) {
+            <div class="done">
+              <span class="tick"><erp-icon name="check" [size]="22" /></span>
+              <p>{{ (l.queued ? 'pos.done.queued' : 'pos.done.posted') | transloco: { no: l.receipt.doc_no || l.receipt.local_no } }}</p>
+              <p class="change">
+                {{ 'pos.pay.change' | transloco }} <strong class="num">{{ money(l.receipt.change) }}</strong>
+              </p>
+              <button type="button" class="pos-btn" (click)="print(l.receipt, true)"><erp-icon name="print" /> {{ 'pos.receipts.reprint' | transloco }}</button>
+            </div>
+          } @else {
+            <div class="empty"><erp-icon name="bag" [size]="28" /><p>{{ 'pos.emptyCart' | transloco }}</p></div>
+          }
+        } @else {
+          <ul>
+            @for (l of lines(); track l.key) {
+              <li [class.sel]="selected()?.key === l.key" (click)="select(l.key)" data-line>
+                <div class="step">
+                  <button type="button" [attr.aria-label]="'pos.less' | transloco" [disabled]="!!l.amount" (click)="bump(l.key, -1); $event.stopPropagation()"><erp-icon name="minus" [size]="14" /></button>
+                  <span class="num">{{ qty(l) }}</span>
+                  <button type="button" [attr.aria-label]="'pos.more' | transloco" [disabled]="!!l.amount" (click)="bump(l.key, 1); $event.stopPropagation()"><erp-icon name="plus" [size]="14" /></button>
+                </div>
+                <div class="what">
+                  <strong>{{ l.name }}</strong>
+                  @if (lineChoices(l); as ch) {
+                    <div class="choices small">{{ ch }}</div>
+                  }
+                  <div class="muted small">
+                    {{ money(unitPrice(l)) }} / {{ l.uom }}
+                    @if (l.amount) {
+                      · {{ 'pos.byAmount' | transloco }}
+                    }
+                    @if (lineLot(l); as lot) {
+                      · {{ 'pos.batchLine' | transloco: { lot: lot.lot_no, date: lot.expiry_date || '—' } }}
+                      @let days = expiresIn(l);
+                      @if (days !== null && days <= nearExpiry) {
+                        · <span class="warn">{{ 'pos.nearExpiry' | transloco: { days: days } }}</span>
+                      }
+                    }
+                    @if (l.sent && tables().length) {
+                      · {{ 'pos.kitchen.sentQty' | transloco: { qty: l.sent } }}
+                    }
+                    @if (l.serial_item) {
+                      @if (serialsMissing(l)) {
+                        · <span class="warn">{{ 'pos.serialNeeded' | transloco }}</span>
+                      } @else {
+                        · {{ 'pos.serialLine' | transloco: { serials: l.serials!.join(', ') } }}
+                      }
+                    }
+                    @if (l.weight) {
+                      · {{ 'pos.weighed' | transloco: { kg: l.weight, price: money(l.kg_price || '0') } }}
+                    }
+                    @if (l.promo_name) {
+                      · <span class="promo" data-promo>{{ 'pos.promoLine' | transloco: { name: l.promo_name, amount: money(l.promo || '0') } }}</span>
+                    }
+                    @if (l.schedule) {
+                      · <span class="rx-tag" data-rx>{{ 'pos.rx.' + l.schedule | transloco }}</span>
+                    }
+                    @if (overLimit(l)) {
+                      · <span class="warn">{{ 'pos.discountNeedsSupervisor' | transloco }}</span>
+                    }
+                  </div>
+                </div>
+                <div class="sum num">
+                  <strong>{{ money(lineTotal(l)) }}</strong>
+                  @if (!l.amount && lineDiscount(l) !== '0.00' && lineDiscount(l) !== '0') {
+                    <span class="promo small">−{{ money(lineDiscount(l)) }}</span>
+                  }
+                </div>
+                <button type="button" class="rm" [attr.aria-label]="'pos.remove' | transloco" (click)="removeLine(l.key); $event.stopPropagation()"><erp-icon name="x" [size]="16" /></button>
+                @if (selected()?.key === l.key) {
+                  <div class="line-acts">
+                    <button type="button" (click)="openQty()">{{ 'pos.qty' | transloco }} <kbd>F9</kbd></button>
+                    <button type="button" [disabled]="!!l.amount" (click)="openDiscount()">{{ 'pos.discount' | transloco }} <kbd>F8</kbd></button>
+                    @if (menu()?.groups?.length && canChoose()) {
+                      <button type="button" (click)="openChoices()">{{ 'pos.choices.button' | transloco }} <kbd>Alt+C</kbd></button>
+                    }
+                  </div>
+                }
+              </li>
+            }
+          </ul>
+        }
+      </section>
+    </ng-template>
   }
 </div>
 
 @switch (modal()) {
   @case ('pay') {
-    <pos-modal [heading]="'pos.pay.title' | transloco" width="620px" (closed)="closeModal()">
+    <pos-modal [heading]="'pos.pay.title' | transloco" width="840px" (closed)="closeModal()">
       <pos-pay [shares]="shares()" [cod]="orderType() === 'delivery' && !table()" [total]="totals().total" [customer]="customer()?.name ?? null" [points]="pointsWorth()" [busy]="busy()" [problem]="problem()" (complete)="finish($event)" (cancel)="closeModal()" />
     </pos-modal>
   }
@@ -494,11 +514,6 @@
       <pos-delivery-board [shiftId]="reg.shift()!.id" [canDispatch]="canDispatch()" (settled)="onSettled($event)" (returned)="onReturned($event)" />
     </pos-modal>
   }
-  @case ('menu') {
-    <pos-modal [heading]="'pos.menuGrid.title' | transloco" width="900px" (closed)="closeModal()">
-      <pos-menu-grid [deals]="dealIds()" [hidden]="chargeItems()" (sell)="sellTile($event)" />
-    </pos-modal>
-  }
   @case ('bill') {
     <pos-modal [heading]="'pos.bill.title' | transloco" (closed)="closeModal()">
       <div class="stack">
@@ -552,6 +567,13 @@
   }
   @case ('receipts') {
     <pos-modal [heading]="'pos.receipts.title' | transloco" width="720px" (closed)="closeModal()">
+      <div class="print-opts">
+        <label><input type="checkbox" [checked]="autoPrint()" (change)="toggleAutoPrint()" /> {{ 'pos.autoPrint' | transloco }}</label>
+        <select [value]="paper()" (change)="setPaper($any($event.target).value)" [attr.aria-label]="'pos.paper' | transloco">
+          <option value="thermal80">80 mm</option>
+          <option value="thermal58">58 mm</option>
+        </select>
+      </div>
       <pos-receipts [receipts]="receipts()" [busy]="busy()" [canVoid]="canVoid()" [problem]="problem()" (reprint)="print($event, true)" (voidReceipt)="voidReceipt($event)" />
     </pos-modal>
   }
@@ -567,6 +589,9 @@
           [lookup]="returnLookup"
           (find)="findReceipt($event)"
           (send)="sendReturn($event)"
+          [cartItems]="lines().length"
+          [cartTotal]="totals().total"
+          (exchange)="exchange($event)"
         />
       } @else {
         <p class="note note-info">{{ 'pos.return.offline' | transloco }}</p>

@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
+import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
 import { LookupApi, PartyRef, partyDetail, partyLabel } from '../../shared/data/lookup.api';
 import { MoneyPipe } from '../../shared/pipes/format.pipes';
@@ -25,17 +26,19 @@ export function payablesTotals(rows: Payable[]): { open: string; overdue: string
   template: `
     <erp-page-header title="Payables" subtitle="What we still owe vendors">
       <a erp-button routerLink="/purchase/bills">Vendor bills</a>
-      <a erp-button variant="primary" routerLink="/purchase/pay">Pay a vendor</a>
+      @if (canPay) {<a erp-button variant="primary" routerLink="/purchase/pay">Pay a vendor</a>}
     </erp-page-header>
+    <div class="kpis">
+      <div><b>{{ totals().open | money }}</b><span>Owed in all</span></div>
+      <div [class.bad]="totals().overdue !== '0.00'"><b>{{ totals().overdue | money }}</b><span>Overdue</span></div>
+      <div><b>{{ vendors() }}</b><span>{{ vendors() === 1 ? 'Vendor' : 'Vendors' }}</span></div>
+    </div>
     <erp-card [flush]="true">
-      <div class="bar">
-        <erp-autocomplete [search]="lookups.searchVendors" [display]="partyLabel" [detail]="partyDetail" [(selected)]="vendor" placeholder="All vendors" ariaLabel="Vendor" />
-        <erp-input type="date" [(value)]="asOf" ariaLabel="As of" />
+      <div class="toolbar">
+        <erp-autocomplete class="search" [search]="lookups.searchVendors" [display]="partyLabel" [detail]="partyDetail" [(selected)]="vendor" placeholder="All vendors" ariaLabel="Vendor" />
+        <erp-input class="filter" type="date" [(value)]="asOf" ariaLabel="As of" />
         <label class="chk"><input type="checkbox" [checked]="overdueOnly()" (change)="overdueOnly.set($any($event.target).checked)" /> Overdue only</label>
       </div>
-      @if (rows().length) {
-        <p class="sum muted">Owed <strong>{{ totals().open | money }}</strong> · overdue {{ totals().overdue | money }}</p>
-      }
       <erp-data-grid
         [columns]="columns"
         [rows]="rows()"
@@ -50,22 +53,10 @@ export function payablesTotals(rows: Payable[]): { open: string; overdue: string
     </erp-card>
   `,
   styles: `
-    .bar {
-      display: grid;
-      grid-template-columns: minmax(0, 320px) 170px auto;
-      gap: var(--sp-3);
-      align-items: center;
-      padding: var(--sp-3);
-    }
     .chk {
       display: inline-flex;
       gap: var(--sp-2);
       align-items: center;
-      font-size: 13px;
-    }
-    .sum {
-      margin: 0;
-      padding: 0 var(--sp-3) var(--sp-2);
       font-size: 13px;
     }
   `,
@@ -83,6 +74,8 @@ export class PayablesPage {
   protected readonly overdueOnly = signal(false);
   protected readonly list = loadState<Payable[]>();
   protected readonly rows = computed(() => this.list.data() ?? []);
+  protected readonly vendors = computed(() => new Set(this.rows().map((r) => r.vendor_id)).size);
+  protected readonly canPay = inject(AuthStore).can('acct.payment.create');
   protected readonly totals = computed(() => payablesTotals(this.rows()));
 
   protected readonly columns: GridColumn<Payable>[] = [
@@ -97,7 +90,7 @@ export class PayablesPage {
       header: 'Late',
       type: 'badge',
       width: '120px',
-      format: (r) => (r.overdue ? `${r.days_overdue} days` : 'Not due'),
+      format: (r) => (r.overdue ? `${r.days_overdue} ${r.days_overdue === 1 ? 'day' : 'days'}` : 'Not due'),
       tone: (r) => (r.overdue ? 'danger' : 'neutral'),
     },
   ];
@@ -117,6 +110,7 @@ export class PayablesPage {
   }
 
   protected pay(p: Payable): void {
-    void this.router.navigate(['/purchase/pay'], { queryParams: { vendor_id: p.vendor_id } });
+    if (this.canPay) void this.router.navigate(['/purchase/pay'], { queryParams: { vendor_id: p.vendor_id } });
+    else if (p.source_type === 'purchase.vendor_bill') void this.router.navigate(['/purchase/bills', p.source_id]);
   }
 }

@@ -1,246 +1,223 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { RouterLink } from '@angular/router';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ToastService } from '../../core/notify/toast.service';
-import { PAYMENT_METHODS, PaymentMethod } from '../../shared/data/lookup.api';
-import { MoneyPipe, QtyPipe } from '../../shared/pipes/format.pipes';
+import { DayPipe, MoneyPipe, QtyPipe } from '../../shared/pipes/format.pipes';
 import {
+  BadgeComponent,
   ButtonComponent,
   CardComponent,
   DecimalInputComponent,
+  DialogComponent,
   ErrorStateComponent,
   FactsComponent,
   FormFieldComponent,
   InputComponent,
   PageHeaderComponent,
   ProblemNoteComponent,
-  SelectComponent,
   SkeletonComponent,
 } from '../../shared/ui';
 import { opt } from '../../shared/util/body';
 import { dateOnly } from '../../shared/util/dates';
-import { dec, div, formatMoney, mul, sum, toFixed, toMoneyString } from '../../shared/util/decimal';
+import { dec, sum } from '../../shared/util/decimal';
 import { trimZeros } from '../../shared/util/doc-lines';
 import { loadState, today } from '../../shared/util/load';
-import { statusLabel } from '../../shared/util/status';
+import { statusLabel, statusTone } from '../../shared/util/status';
 import { submitState } from '../../shared/util/submit';
-import { BillGrnRequest, Grn, GrnLine, Order, PurchaseApi } from './purchase.api';
+import { PrintButtonComponent, warehouseNames } from './doc-bits';
+import { Grn, GrnLine, PurchaseApi } from './purchase.api';
 
-export interface BillRow {
-  line: GrnLine;
-  item_name: string;
-  /** Not billed yet, in the unit the goods were received in. */
-  open: string;
-  qty: string;
-  price: string;
+/** Where a received line stands with its quality check, in words. */
+export function checkText(l: Pick<GrnLine, 'qc_required' | 'qc_status' | 'qty_rejected'>): string {
+  if (!l.qc_required) return '';
+  if (l.qc_status === 'pending') return 'Waiting for check';
+  return l.qc_status === 'accepted' ? 'Accepted' : l.qc_status === 'rejected' ? 'Rejected' : `${trimZeros(l.qty_rejected)} rejected`;
 }
 
-/** Bill rows of a receipt: each line with what is not billed yet, at the order price. */
-export function billRows(grn: Grn, order: Order | null): BillRow[] {
-  const byLine = new Map((order?.lines ?? []).map((l) => [l.id, l]));
-  return (grn.lines ?? [])
-    .map((line) => {
-      const ol = byLine.get(line.po_line_id);
-      // entered_qty is in the receipt unit, qty and qty_billed in the base unit.
-      const ratio = dec(line.qty).gt(0) ? div(line.entered_qty, line.qty) : dec(1);
-      const left = dec(line.qty).minus(dec(line.qty_billed));
-      const open = left.gt(0) ? trimZeros(toFixed(mul(left, ratio), 6)) : '0';
-      return { line, item_name: ol?.item_name ?? '', open, qty: open, price: ol ? trimZeros(ol.unit_price) : '' };
-    })
-    .filter((r) => dec(r.open).gt(0));
+/** The accepted and rejected amounts of each waiting line; an error text when they are more than waits. */
+export function checkLines(lines: GrnLine[], rejected: Record<string, string | undefined>): { lines: { grn_line_id: string; accepted: string; rejected: string }[]; error: string } {
+  const out: { grn_line_id: string; accepted: string; rejected: string }[] = [];
+  for (const l of lines) {
+    if (!dec(l.qty_pending || '0').gt(0)) continue;
+    const bad = dec(rejected[l.id] || '0');
+    if (bad.gt(dec(l.qty_pending))) return { lines: [], error: `${l.item_name}: only ${trimZeros(l.qty_pending)} wait for the check.` };
+    out.push({ grn_line_id: l.id, accepted: dec(l.qty_pending).minus(bad).toString(), rejected: bad.toString() });
+  }
+  return { lines: out, error: '' };
 }
 
-export interface BillForm {
-  docDate: string;
-  dueDate: string;
-  vendorRef: string;
-  /** False: bill everything not billed yet at the order price (no lines sent). */
-  byLine: boolean;
-  rows: BillRow[];
-  acceptVariance: boolean;
-  paidNow: string;
-  method: PaymentMethod;
-}
-
-/** POST /purchase/grns/{id}/bill body. */
-export function billBody(f: BillForm): BillGrnRequest {
-  return {
-    doc_date: f.docDate,
-    due_date: opt(f.dueDate),
-    vendor_ref: opt(f.vendorRef),
-    lines: f.byLine
-      ? f.rows
-          .filter((r) => dec(r.qty).gt(0))
-          .map((r) => ({ grn_line_id: r.line.id, entered_qty: r.qty, unit_price: r.price === '' ? undefined : toMoneyString(r.price) }))
-      : undefined,
-    accept_variance: f.acceptVariance || undefined,
-    payment: dec(f.paidNow).gt(0) ? { method: f.method, amount: toMoneyString(f.paidNow) } : undefined,
-  };
-}
-
-/** A goods receipt (GRN): what came in, and the vendor bill for it (3-way match: order, receipt, bill). */
+/** A goods receipt: what came in, its quality check, and the way to its vendor bill. */
 @Component({
   selector: 'erp-grn-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     RouterLink,
+    DayPipe,
     MoneyPipe,
     QtyPipe,
+    BadgeComponent,
     ButtonComponent,
     CardComponent,
     DecimalInputComponent,
+    DialogComponent,
     ErrorStateComponent,
     FactsComponent,
     FormFieldComponent,
     InputComponent,
     PageHeaderComponent,
+    PrintButtonComponent,
     ProblemNoteComponent,
-    SelectComponent,
     SkeletonComponent,
   ],
   template: `
     @if (grn.error(); as err) {
-      <erp-page-header title="Goods receipt" />
+      <erp-page-header title="Goods receipt" back="/purchase/grns" backLabel="Goods receipts" />
       <erp-error-state [problem]="err" (retry)="load()" />
     } @else if (!grn.data()) {
-      <erp-page-header title="Goods receipt" />
+      <erp-page-header title="Goods receipt" back="/purchase/grns" backLabel="Goods receipts" />
       <erp-card><erp-skeleton [lines]="6" height="24px" /></erp-card>
     } @else {
       @let g = grn.data()!;
-      <erp-page-header [title]="'Goods receipt ' + g.doc_no" [subtitle]="order.data()?.vendor_name ?? ''">
-        <a erp-button [routerLink]="['/purchase/orders', g.purchase_order_id]">Order {{ order.data()?.doc_no ?? '' }}</a>
-        @if (canPutAway) {
-          <a erp-button routerLink="/warehouse/putaway" [queryParams]="{ grn_id: g.id }">Put away</a>
-        }
-        @if (rows().length && canBill) {
-          <button erp-button variant="primary" type="button" [loading]="submit.saving()" (click)="save()">Save bill</button>
+      <erp-page-header [title]="g.doc_no" [subtitle]="g.vendor_name" back="/purchase/grns" backLabel="Goods receipts">
+        <erp-badge header-badge [tone]="tone(g.status)">{{ label(g.status) }}</erp-badge>
+        <erp-print-button doc="purchase.grn" [id]="g.id" />
+        @if (g.status === 'posted') {
+          @if (canPutAway) {<a erp-button routerLink="/warehouse/putaway" [queryParams]="{ grn_id: g.id }">Put away</a>}
+          @if (canCancel && !anyBilled()) {<button erp-button variant="danger" type="button" data-cancel-grn (click)="askCancel()">Cancel receipt</button>}
+          @if (waiting() && canCheck) {<button erp-button type="button" data-check-grn [variant]="toBill() ? 'secondary' : 'primary'" (click)="askCheck()">Quality check</button>}
+          @if (toBill() && canBill) {<a erp-button variant="primary" data-bill-grn routerLink="/purchase/bills/new" [queryParams]="{ grn: g.id }">Enter vendor bill</a>}
         }
       </erp-page-header>
 
-      <div class="doc-stack">
-        <erp-card>
-          <erp-facts [facts]="facts()" />
-        </erp-card>
+      <div class="kpis">
+        <div><b>{{ g.total_value | money }}</b><span>Stock value</span></div>
+        <div><b>{{ g.doc_date | day }}</b><span>Received on</span></div>
+        <div [class.warn]="toBill() > 0" [class.good]="!toBill() && g.status === 'posted'"><b>{{ toBill() || 'None' }}</b><span>Lines not billed yet</span></div>
+        @if (waiting()) {<div class="warn"><b>{{ waiting() }}</b><span>Lines waiting for a check</span></div>}
+      </div>
 
-        @if (!rows().length) {
-          <div class="note note-info">Everything on this receipt has been billed.</div>
-        } @else if (canBill) {
-          <erp-problem-note [problem]="submit.problem()" />
-          @if (variance()) {
-            <label class="note note-warning chk">
-              <input type="checkbox" [checked]="acceptVariance()" (change)="acceptVariance.set($any($event.target).checked)" />
-              The bill differs from the order price. Accept the difference and post the bill anyway.
-            </label>
-          }
-          <erp-card title="Vendor bill for this receipt">
-            <div class="doc-head">
-              <erp-form-field label="Bill date" [required]="true" [error]="errors()['doc_date']">
-                <erp-input type="date" [(value)]="docDate" ariaLabel="Bill date" />
-              </erp-form-field>
-              <erp-form-field label="Vendor bill no.">
-                <erp-input [(value)]="vendorRef" ariaLabel="Vendor bill number" />
-              </erp-form-field>
-              <erp-form-field label="Pay by" hint="Empty = the vendor's credit days.">
-                <erp-input type="date" [(value)]="dueDate" ariaLabel="Due date" />
-              </erp-form-field>
-              <erp-form-field label="Paid now" hint="Leave 0 to pay later.">
-                <erp-decimal-input [(value)]="paidNow" [precision]="2" ariaLabel="Paid now" />
-              </erp-form-field>
-              @if (paying()) {
-                <erp-form-field label="Paid by">
-                  <erp-select [options]="methods" [(value)]="method" ariaLabel="Paid by" />
-                </erp-form-field>
-              }
-            </div>
-            <label class="chk">
-              <input type="checkbox" [checked]="byLine()" (change)="byLine.set($any($event.target).checked)" />
-              The vendor's bill has different quantities or prices
-            </label>
-          </erp-card>
-
-          <erp-card title="Lines" [flush]="true">
+      <div class="doc-split">
+        <erp-card title="Items" [flush]="true">
+          <div class="scroll">
             <table class="erp-table">
               <thead>
-                <tr><th>Item</th><th class="num">Received</th><th class="num">Not billed</th><th class="num">Bill qty</th><th class="num">Bill price</th><th class="num">Amount</th></tr>
+                <tr><th>Item</th><th class="num">Received</th><th class="num">Billed</th><th class="num">Unit cost</th><th class="num">Value</th>@if (checked()) {<th>Quality</th>}</tr>
               </thead>
               <tbody>
-                @for (r of rows(); track r.line.id; let i = $index) {
+                @for (l of g.lines; track l.id) {
                   <tr>
-                    <td>{{ r.item_name }}</td>
-                    <td class="num">{{ r.line.entered_qty | qty }}</td>
-                    <td class="num">{{ r.open | qty }}</td>
-                    @if (byLine()) {
-                      <td class="num cell"><erp-decimal-input [compact]="true" [value]="r.qty" (valueChange)="set(i, 'qty', $event)" [precision]="6" [ariaLabel]="'Bill quantity, ' + r.item_name" /></td>
-                      <td class="num cell"><erp-decimal-input [compact]="true" [value]="r.price" (valueChange)="set(i, 'price', $event)" [precision]="4" [ariaLabel]="'Bill price, ' + r.item_name" /></td>
-                    } @else {
-                      <td class="num">{{ r.qty | qty }}</td>
-                      <td class="num">{{ r.price | money: 4 }}</td>
-                    }
-                    <td class="num">{{ amount(r) | money }}</td>
+                    <td><a [routerLink]="['/items', l.item_id]">{{ l.item_name }}</a></td>
+                    <td class="num">{{ l.qty | qty }}</td>
+                    <td class="num">{{ l.qty_billed | qty }}</td>
+                    <td class="num">{{ l.unit_cost | money: 2 }}</td>
+                    <td class="num">{{ l.value | money }}</td>
+                    @if (checked()) {<td>@if (check(l); as t) {<erp-badge [tone]="tone(l.qc_status)">{{ t }}</erp-badge>}</td>}
                   </tr>
                 }
               </tbody>
-              <tfoot>
-                <tr><th colspan="5">Bill total (before charges)</th><th class="num">{{ total() | money }}</th></tr>
-              </tfoot>
             </table>
-          </erp-card>
-        }
+          </div>
+        </erp-card>
+        <erp-card title="Details">
+          <erp-facts [facts]="facts()" />
+          <a class="more" [routerLink]="['/purchase/orders', g.purchase_order_id]">Open order {{ g.purchase_order_no }}</a>
+        </erp-card>
       </div>
     }
+
+    <erp-dialog title="Quality check" [(visible)]="checkOpen" [side]="true" width="560px">
+      <erp-problem-note [problem]="submit.problem()" />
+      <p class="muted">Type how many are rejected. The rest is accepted and can be billed and used.</p>
+      <table class="erp-table">
+        <thead><tr><th>Item</th><th class="num">Waiting</th><th class="num">Rejected</th></tr></thead>
+        <tbody>
+          @for (l of pending(); track l.id) {
+            <tr>
+              <td>{{ l.item_name }}</td>
+              <td class="num">{{ l.qty_pending | qty }}</td>
+              <td class="cell"><erp-decimal-input [compact]="true" [value]="rejected()[l.id] ?? ''" (valueChange)="reject(l.id, $event)" [precision]="6" [ariaLabel]="'Rejected, ' + l.item_name" /></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+      <erp-form-field label="Note" [error]="submit.errors()['lines']"><erp-input [(value)]="reason" placeholder="Broken seals" ariaLabel="Quality note" /></erp-form-field>
+      <div dialog-footer>
+        <button erp-button type="button" (click)="checkOpen.set(false)">Go back</button>
+        <button erp-button variant="primary" type="button" data-save-check [loading]="submit.saving()" (click)="saveCheck()">Save check</button>
+      </div>
+    </erp-dialog>
+
+    <erp-dialog title="Cancel this receipt?" [(visible)]="cancelOpen">
+      <erp-problem-note [problem]="submit.problem()" />
+      <p>The goods leave stock again and the order waits for them. This cannot be undone.</p>
+      <erp-form-field label="Reason" [required]="true" [error]="submit.errors()['reason']"><erp-input [(value)]="reason" ariaLabel="Reason" /></erp-form-field>
+      <erp-form-field label="Cancel on"><erp-input type="date" [(value)]="date" ariaLabel="Cancel date" /></erp-form-field>
+      <div dialog-footer>
+        <button erp-button type="button" (click)="cancelOpen.set(false)">Go back</button>
+        <button erp-button variant="danger" type="button" data-confirm-cancel [loading]="submit.saving()" (click)="cancel()">Cancel receipt</button>
+      </div>
+    </erp-dialog>
   `,
   styles: `
-    .chk {
-      display: flex;
-      gap: var(--sp-2);
-      align-items: center;
-      margin-top: var(--sp-3);
-      font-size: 13px;
+    .scroll {
+      overflow-x: auto;
     }
     .cell {
-      width: 150px;
+      width: 140px;
+    }
+    .more {
+      display: inline-block;
+      margin-block-start: var(--sp-3);
+    }
+    erp-form-field {
+      display: block;
+      margin-block-start: var(--sp-3);
     }
   `,
 })
 export class GrnPage {
   private readonly api = inject(PurchaseApi);
-  private readonly router = inject(Router);
   private readonly toast = inject(ToastService);
+  private readonly auth = inject(AuthStore);
 
   readonly id = input.required<string>();
 
-  protected readonly canBill = inject(AuthStore).can('purchase.bill.create');
+  protected readonly canBill = this.auth.can('purchase.bill.create');
+  protected readonly canCancel = this.auth.can('purchase.grn.cancel');
+  protected readonly canCheck = this.auth.can('purchase.grn.approve');
   /** Warehouse screens: make putaway tasks for the received goods. */
-  protected readonly canPutAway = inject(AuthStore).can('wms.task.create');
-  protected readonly methods = PAYMENT_METHODS;
+  protected readonly canPutAway = this.auth.can('wms.task.create');
+  protected readonly tone = statusTone;
+  protected readonly label = statusLabel;
+  protected readonly check = checkText;
+
   protected readonly grn = loadState<Grn>();
-  protected readonly order = loadState<Order>();
-  protected readonly submit = submitState();
-  protected readonly errors = this.submit.errors;
-
-  protected readonly rows = signal<BillRow[]>([]);
-  protected readonly docDate = signal(today());
-  protected readonly dueDate = signal('');
-  protected readonly vendorRef = signal('');
-  protected readonly byLine = signal(false);
-  protected readonly acceptVariance = signal(false);
-  protected readonly variance = signal(false);
-  protected readonly paidNow = signal('');
-  protected readonly method = signal<PaymentMethod | null>('cash');
-
-  protected readonly paying = computed(() => dec(this.paidNow()).gt(0));
-  protected readonly total = computed(() => toFixed(sum(this.rows().map((r) => this.amount(r))), 2));
+  private readonly places = warehouseNames();
+  private readonly lines = computed(() => this.grn.data()?.lines ?? []);
+  protected readonly pending = computed(() => this.lines().filter((l) => dec(l.qty_pending || '0').gt(0)));
+  protected readonly waiting = computed(() => (this.grn.data()?.status === 'posted' ? this.pending().length : 0));
+  protected readonly checked = computed(() => this.lines().some((l) => l.qc_required));
+  protected readonly toBill = computed(() =>
+    this.grn.data()?.status === 'posted' ? this.lines().filter((l) => dec(l.qty).minus(sum([l.qty_billed, l.qty_rejected || '0', l.qty_pending || '0'])).gt(0)).length : 0,
+  );
+  protected readonly anyBilled = computed(() => this.lines().some((l) => dec(l.qty_billed).gt(0)));
   protected readonly facts = computed<[string, string][]>(() => {
     const g = this.grn.data();
     if (!g) return [];
     return [
-      ['Status', statusLabel(g.status)],
+      ['Warehouse', this.places()[g.warehouse_id] ?? ''],
+      ['Delivery note', g.vendor_ref ?? ''],
+      ['Order status', statusLabel(g.order_status)],
       ['Received on', dateOnly(g.doc_date)],
-      ['Stock value', formatMoney(g.total_value)],
-      ['Order', this.order.data()?.doc_no ?? ''],
-      ['Order status', statusLabel(g.order_status ?? this.order.data()?.status)],
     ];
   });
+
+  protected readonly submit = submitState();
+  protected readonly checkOpen = signal(false);
+  protected readonly cancelOpen = signal(false);
+  protected readonly rejected = signal<Record<string, string | undefined>>({});
+  protected readonly reason = signal('');
+  protected readonly date = signal(today());
 
   constructor() {
     effect(() => {
@@ -250,46 +227,47 @@ export class GrnPage {
   }
 
   protected load(): void {
-    this.grn.run(this.api.grn(this.id()), (g) => {
-      this.rows.set(billRows(g, null));
-      this.order.run(this.api.order(g.purchase_order_id), (o) => this.rows.set(billRows(g, o)));
-    });
+    this.grn.run(this.api.grn(this.id()));
   }
 
-  protected amount(r: BillRow): string {
-    return toFixed(mul(r.qty || '0', r.price || '0'), 2);
+  protected reject(id: string, v: string): void {
+    this.rejected.update((r) => ({ ...r, [id]: v }));
   }
 
-  protected set(i: number, key: 'qty' | 'price', value: string): void {
-    this.rows.update((list) => list.map((r, j) => (j === i ? { ...r, [key]: value } : r)));
+  protected askCheck(): void {
+    this.submit.reset();
+    this.rejected.set({});
+    this.reason.set('');
+    this.checkOpen.set(true);
   }
 
-  protected save(): void {
-    const errors: Record<string, string> = {};
-    if (!this.docDate()) errors['doc_date'] = 'Enter the bill date.';
-    if (this.byLine() && !this.rows().some((r) => dec(r.qty).gt(0))) errors['lines'] = 'Enter a quantity on at least one line.';
-    if (!this.submit.check(errors)) {
-      this.toast.warning('Cannot save yet', Object.values(errors)[0]);
-      return;
-    }
-    const body = billBody({
-      docDate: this.docDate(),
-      dueDate: this.dueDate(),
-      vendorRef: this.vendorRef(),
-      byLine: this.byLine(),
-      rows: this.rows(),
-      acceptVariance: this.acceptVariance(),
-      paidNow: this.paidNow(),
-      method: this.method() ?? 'cash',
-    });
+  protected saveCheck(): void {
+    const r = checkLines(this.lines(), this.rejected());
+    if (!this.submit.check(r.error ? { lines: r.error } : {})) return;
     this.submit.run(
-      (key) => this.api.billGrn(this.id(), body, key),
-      (res) => {
-        this.toast.success(`Bill ${res.doc_no} saved`, dec(res.open_amount).gt(0) ? `${formatMoney(res.open_amount)} to pay.` : 'Paid in full.');
-        void this.router.navigate(['/purchase/bills', res.id]);
+      (key) => this.api.checkGrn(this.id(), { doc_date: today(), reason: opt(this.reason()), lines: r.lines }, key),
+      () => {
+        this.checkOpen.set(false);
+        this.toast.success('Quality check saved');
+        this.load();
       },
-      (p) => {
-        if (p.code === 'match_out_of_tolerance') this.variance.set(true);
+    );
+  }
+
+  protected askCancel(): void {
+    this.submit.reset();
+    this.reason.set('');
+    this.cancelOpen.set(true);
+  }
+
+  protected cancel(): void {
+    if (!this.submit.check(this.reason().trim() ? {} : { reason: 'Say why it is cancelled.' })) return;
+    this.submit.run(
+      () => this.api.cancelGrn(this.id(), this.reason().trim(), this.date()),
+      () => {
+        this.cancelOpen.set(false);
+        this.toast.success('Receipt cancelled', 'The goods are out of stock again.');
+        this.load();
       },
     );
   }

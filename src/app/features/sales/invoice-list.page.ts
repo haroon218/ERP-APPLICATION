@@ -1,10 +1,11 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
+import { ShortcutService } from '../../core/shortcuts/shortcut.service';
 import { LookupApi, PartyRef, partyDetail, partyLabel } from '../../shared/data/lookup.api';
 import { MoneyPipe } from '../../shared/pipes/format.pipes';
-import { AutocompleteComponent, ButtonComponent, CardComponent, InputComponent, PageHeaderComponent, SelectComponent } from '../../shared/ui';
+import { AutocompleteComponent, ButtonComponent, CardComponent, IconComponent, InputComponent, PageHeaderComponent, SelectComponent } from '../../shared/ui';
 import { Tone } from '../../shared/ui/basics';
 import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
 import { dec, formatMoney, sum, toFixed } from '../../shared/util/decimal';
@@ -32,62 +33,51 @@ export function invoicePayState(i: Pick<InvoiceRow, 'status' | 'total' | 'credit
 @Component({
   selector: 'erp-invoice-list-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, MoneyPipe, AutocompleteComponent, ButtonComponent, CardComponent, InputComponent, PageHeaderComponent, SelectComponent, DataGridComponent],
+  imports: [RouterLink, MoneyPipe, AutocompleteComponent, ButtonComponent, CardComponent, IconComponent, InputComponent, PageHeaderComponent, SelectComponent, DataGridComponent],
   template: `
-    <erp-page-header title="Sales invoices" subtitle="Every sale from Quick Sale, Point of Sale and On Approval">
+    <erp-page-header title="Sales invoices" subtitle="Every sale from Quick Sale, the register, orders and On Approval">
       @if (canSeeReturns) {
         <a erp-button routerLink="/sales/returns">Returns</a>
       }
       @if (canSell) {
-        <a erp-button variant="primary" routerLink="/sales/quick">Quick Sale</a>
+        <a erp-button variant="primary" routerLink="/sales/quick"><erp-icon name="plus" [size]="16" />New sale <kbd>Alt N</kbd></a>
       }
     </erp-page-header>
-    <erp-card [flush]="true">
-      <div class="bar">
-        <erp-autocomplete [search]="lookups.searchCustomers" [display]="partyLabel" [detail]="partyDetail" [(selected)]="customer" placeholder="Any customer" ariaLabel="Customer" />
-        <erp-select [options]="kinds" [(value)]="kind" ariaLabel="Kind of sale" />
-        <erp-input type="date" [(value)]="from" ariaLabel="From date" />
-        <erp-input type="date" [(value)]="to" ariaLabel="To date" />
-      </div>
-      @if (list.rows().length) {
-        <p class="sum muted">
-          {{ list.rows().length }} {{ list.rows().length === 1 ? 'sale' : 'sales' }} · total {{ total() | money }} · still owed <strong>{{ owed() | money }}</strong>
-          @if (seeProfit) {
-            · profit <strong>{{ profit() | money }}</strong>
-          }
-        </p>
+    <div class="kpis">
+      <div><b>{{ live().length }}{{ list.hasMore() ? '+' : '' }}</b><span>Sales in these dates</span></div>
+      <div><b>{{ total() | money }}</b><span>Sold</span></div>
+      <div [class.warn]="someOwed()"><b>{{ owed() | money }}</b><span>Still owed</span></div>
+      @if (seeProfit) {
+        <div><b>{{ profit() | money }}</b><span>Profit after returns</span></div>
       }
+    </div>
+    <erp-card [flush]="true">
+      <div class="toolbar">
+        <erp-autocomplete class="search" [search]="lookups.searchCustomers" [display]="partyLabel" [detail]="partyDetail" [(selected)]="customer" placeholder="Any customer" ariaLabel="Customer" />
+        <erp-select class="filter" [options]="kinds" [(value)]="kind" ariaLabel="Kind of sale" />
+        <erp-input class="filter" type="date" [(value)]="from" ariaLabel="From date" />
+        <erp-input class="filter" type="date" [(value)]="to" ariaLabel="To date" />
+        <div class="end seg" role="group" aria-label="Payment">
+          <button type="button" [attr.aria-pressed]="!unpaid()" (click)="unpaid.set(false)">All</button>
+          <button type="button" [attr.aria-pressed]="unpaid()" (click)="unpaid.set(true)">Unpaid</button>
+        </div>
+      </div>
       <erp-data-grid
         [columns]="columns"
-        [rows]="list.rows()"
+        [rows]="shown()"
         [loading]="list.loading()"
         [error]="list.error()"
         [hasMore]="list.hasMore()"
-        emptyTitle="No sales in these dates"
+        scrollHeight="calc(100vh - 380px)"
+        [emptyTitle]="unpaid() ? 'Nothing unpaid in these dates' : 'No sales in these dates'"
         emptyMessage="Sales appear here when you sell with Quick Sale, the register or On Approval."
         (loadMore)="list.more()"
         (retry)="list.reload()"
         (rowClick)="open($event)"
-      />
+      >
+        @if (canSell) {<a grid-empty-action erp-button variant="primary" routerLink="/sales/quick">New sale</a>}
+      </erp-data-grid>
     </erp-card>
-  `,
-  styles: `
-    .bar {
-      display: grid;
-      grid-template-columns: minmax(0, 300px) 180px 160px 160px;
-      gap: var(--sp-3);
-      padding: var(--sp-3);
-    }
-    @media (max-width: 900px) {
-      .bar {
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      }
-    }
-    .sum {
-      margin: 0;
-      padding: 0 var(--sp-3) var(--sp-2);
-      font-size: 13px;
-    }
   `,
 })
 export class InvoiceListPage {
@@ -103,6 +93,8 @@ export class InvoiceListPage {
   protected readonly canSeeReturns = this.auth.can('sales.return.view');
   protected readonly kinds = [{ value: '', label: 'All sales' }, ...Object.entries(SALE_KINDS).map(([value, label]) => ({ value, label }))];
 
+  /** `?customer_id=`: the customer the list starts with (from their account). */
+  readonly customer_id = input<string>('');
   protected readonly customer = signal<PartyRef | null>(null);
   protected readonly kind = signal<string | null>('');
   protected readonly from = signal(`${today().slice(0, 7)}-01`);
@@ -110,9 +102,12 @@ export class InvoiceListPage {
   protected readonly list = listState<InvoiceRow>(() =>
     this.api.invoices({ customer_id: this.customer()?.id, kind: this.kind(), from: this.from(), to: this.to() }),
   );
-  private readonly live = computed(() => this.list.rows().filter((i) => i.status !== 'cancelled'));
+  protected readonly live = computed(() => this.list.rows().filter((i) => i.status !== 'cancelled'));
   protected readonly total = computed(() => toFixed(sum(this.live().map((i) => i.total)), 2));
   protected readonly owed = computed(() => toFixed(sum(this.live().map((i) => i.open_amount)), 2));
+  protected readonly someOwed = computed(() => dec(this.owed()).gt(0));
+  protected readonly unpaid = signal(false);
+  protected readonly shown = computed(() => (this.unpaid() ? this.live().filter((i) => dec(i.open_amount).gt(0)) : this.list.rows()));
   protected readonly profit = computed(() => toFixed(sum(this.live().map(profitAfterReturns)), 2));
 
   protected readonly columns: GridColumn<InvoiceRow>[] = [
@@ -128,6 +123,17 @@ export class InvoiceListPage {
   ];
 
   constructor() {
+    effect(() => {
+      const id = this.customer_id();
+      if (!id) return;
+      untracked(() => {
+        this.from.set(`${+today().slice(0, 4) - 1}-01-01`);
+        this.lookups.party(id).subscribe({ next: (p) => this.customer.set(p), error: () => undefined });
+      });
+    });
+    inject(ShortcutService).registerFor(inject(DestroyRef), [
+      { combo: 'alt+n', description: 'New sale', handler: () => void (this.canSell && this.router.navigateByUrl('/sales/quick')) },
+    ]);
     effect(() => {
       this.customer();
       this.kind();

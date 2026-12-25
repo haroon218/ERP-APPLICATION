@@ -1,11 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { ContextStore } from '../../core/context/context.store';
 import { ApiClient } from '../../core/http/api-client';
 import { MoneyPipe } from '../../shared/pipes/format.pipes';
 import { ButtonComponent, CardComponent, PageHeaderComponent, SelectComponent } from '../../shared/ui';
 import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
-import { sum, toFixed } from '../../shared/util/decimal';
+import { formatQty, sum, toFixed } from '../../shared/util/decimal';
 import { listState } from '../../shared/util/load';
 
 /** A row of the stock.expiry report (reports/stock.go ExpiryRow). */
@@ -46,15 +46,17 @@ export function expiredValue(rows: ExpiryRow[]): string {
     <erp-page-header title="Expiring stock" subtitle="Batches past or near their expiry date. Sell the near ones first; expired ones cannot be sold.">
       <a erp-button routerLink="/inventory/write-off">Write off expired</a>
     </erp-page-header>
-    <erp-card [flush]="true">
-      <div class="bar">
-        <erp-select [options]="windows" [value]="days()" (valueChange)="days.set($event ?? '90')" ariaLabel="Expiring within" />
+    @if (list.rows().length) {
+      <div class="kpis">
+        <div [class.bad]="expiredCount() > 0"><b>{{ expiredCount() }}</b><span>Batches expired</span></div>
+        <div [class.bad]="expiredCount() > 0"><b>{{ expired() | money }}</b><span>Value of expired stock</span></div>
+        <div><b>{{ list.rows().length - expiredCount() }}</b><span>Batches expiring soon</span></div>
       </div>
-      @if (list.rows().length) {
-        <p class="sum muted">
-          {{ list.rows().length }} {{ list.rows().length === 1 ? 'batch' : 'batches' }} · {{ expiredCount() }} expired, worth <strong>{{ expired() | money }}</strong>
-        </p>
-      }
+    }
+    <erp-card [flush]="true">
+      <div class="toolbar">
+        <erp-select class="filter" [options]="windows" [value]="days()" (valueChange)="days.set($event ?? '90')" ariaLabel="Expiring within" />
+      </div>
       <erp-data-grid
         [columns]="columns"
         [rows]="list.rows()"
@@ -65,24 +67,15 @@ export function expiredValue(rows: ExpiryRow[]): string {
         emptyMessage="Batch items bought with an expiry date show here as their date comes close."
         (loadMore)="list.more()"
         (retry)="list.reload()"
+        (rowClick)="open($event)"
       />
     </erp-card>
-  `,
-  styles: `
-    .bar {
-      max-width: 280px;
-      padding: var(--sp-3);
-    }
-    .sum {
-      margin: 0;
-      padding: 0 var(--sp-3) var(--sp-2);
-      font-size: 13px;
-    }
   `,
 })
 export class ExpiringPage {
   private readonly api = inject(ApiClient);
   private readonly ctx = inject(ContextStore);
+  private readonly router = inject(Router);
 
   protected readonly windows = [
     { value: '30', label: 'Within 30 days' },
@@ -101,7 +94,7 @@ export class ExpiringPage {
     { field: 'lot_no', header: 'Batch', width: '130px' },
     { field: 'expiry_date', header: 'Expiry', type: 'date', width: '120px' },
     { field: 'days_left', header: 'When', type: 'badge', width: '170px', format: (r) => daysText(r.days_left), tone: (r) => (r.days_left < 0 ? 'danger' : r.days_left <= 30 ? 'warning' : 'neutral') },
-    { field: 'qty', header: 'On hand', type: 'qty', width: '110px', format: (r) => `${r.qty} ${r.base_uom_code}` },
+    { field: 'qty', header: 'On hand', type: 'qty', width: '110px', format: (r) => formatQty(r.qty, 3, r.base_uom_code) },
     { field: 'value', header: 'Value', type: 'money', width: '120px' },
     { field: 'warehouse_name', header: 'Warehouse', width: '160px' },
   ];
@@ -112,5 +105,10 @@ export class ExpiringPage {
       this.ctx.companyId();
       this.list.reload();
     });
+  }
+
+  /** The item's stock: hold the batch there, or see where it is. */
+  protected open(r: ExpiryRow): void {
+    void this.router.navigate(['/items', r.item_id], { queryParams: { tab: 'stock' } });
   }
 }
