@@ -200,7 +200,13 @@
       "offlineReceipts": "Offline Receipts",
       "signinSecurity": "Sign-in Security",
       "auditLog": "Audit Log",
-      "backgroundJobs": "Background Jobs"
+      "backgroundJobs": "Background Jobs",
+      "categoriesAndBrands": "Categories and Brands",
+      "stockAdjustments": "Stock Adjustments",
+      "goodsReceipts": "Goods Receipts",
+      "gate": "Gate",
+      "qualityCheck": "Quality Check",
+      "kits": "Kits"
     },
     "sub": {
       "everyday": "Everyday",

@@ -35,6 +35,42 @@ export const WMS_ROUTES: Routes = [
     loadComponent: () => import('./shipping.page').then((m) => m.WmsShippingPage),
   },
   {
+    path: 'shipping/:id',
+    title: 'Ship an order',
+    canActivate: [permissionGuard('sales.order.view')],
+    loadComponent: () => import('./ship-order.page').then((m) => m.ShipOrderPage),
+  },
+  {
+    path: 'shipments/:id',
+    title: 'Shipment',
+    canActivate: [permissionGuard('wms.shipment.view')],
+    loadComponent: () => import('./shipment.page').then((m) => m.ShipmentPage),
+  },
+  {
+    path: 'gate',
+    title: 'Gate',
+    canActivate: [permissionGuard('wms.gate_entry.create')],
+    loadComponent: () => import('./gate.page').then((m) => m.GatePage),
+  },
+  {
+    path: 'qc',
+    title: 'Quality check',
+    canActivate: [permissionGuard('wms.qc.decide')],
+    loadComponent: () => import('./qc.page').then((m) => m.QcPage),
+  },
+  {
+    path: 'kits',
+    title: 'Kits',
+    canActivate: [permissionGuard('wms.task.create')],
+    loadComponent: () => import('./kits.page').then((m) => m.KitsPage),
+  },
+  {
+    path: 'kits/:id',
+    title: 'Kit',
+    canActivate: [permissionGuard('wms.task.view')],
+    loadComponent: () => import('./kit.page').then((m) => m.KitPage),
+  },
+  {
     path: 'counts',
     title: 'Stock counts',
     canActivate: [permissionGuard('wms.count.view')],

@@ -44,7 +44,8 @@
     "assigned": "سونپا گیا",
     "in_progress": "جاری",
     "done": "مکمل",
-    "cancelled": "منسوخ"
+    "cancelled": "منسوخ",
+    "short": "کم ملا"
   },
   "task": {
     "gone": "یہ کام اب آپ کی فہرست میں نہیں۔",
@@ -91,6 +92,22 @@
     "save": "گنتی محفوظ کریں",
     "binNotOnSheet": "بن {{ bin }} اس گنتی میں نہیں۔",
     "itemNotOnSheet": "{{ item }} اس گنتی میں {{ bin }} کے لیے نہیں۔",
-    "saved": "{{ item }}: {{ qty }} محفوظ"
+    "saved": "{{ item }}: {{ qty }} محفوظ",
+    "again": "{{ item }}: فرق زیادہ ہے۔ دوبارہ گنیں۔"
+  },
+  "binType": {
+    "receiving": "وصولی",
+    "qc": "معیار کی جانچ",
+    "staging": "روانگی کی جگہ",
+    "damaged": "خراب مال",
+    "pick": "اٹھانے کا شیلف",
+    "bulk": "ذخیرہ",
+    "reserve": "محفوظ ذخیرہ"
+  },
+  "state": {
+    "qc": "جانچ کا منتظر",
+    "damaged": "خراب",
+    "reserved": "مخصوص",
+    "in_transit": "راستے میں"
   }
 }

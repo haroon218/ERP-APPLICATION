@@ -92,6 +92,24 @@ export const routes: Routes = [
         loadComponent: () => import('./features/items/write-off.page').then((m) => m.WriteOffPage),
       },
       {
+        path: 'inventory/adjustments',
+        title: 'Stock adjustments',
+        canActivate: [permissionGuard('inventory.adjustment.view')],
+        loadComponent: () => import('./features/items/adjustment-list.page').then((m) => m.AdjustmentListPage),
+      },
+      {
+        path: 'inventory/adjustments/new',
+        title: 'New adjustment',
+        canActivate: [permissionGuard('inventory.adjustment.create')],
+        loadComponent: () => import('./features/items/adjustment-form.page').then((m) => m.AdjustmentFormPage),
+      },
+      {
+        path: 'inventory/adjustments/:id',
+        title: 'Stock adjustment',
+        canActivate: [permissionGuard('inventory.adjustment.view')],
+        loadComponent: () => import('./features/items/adjustment.page').then((m) => m.AdjustmentPage),
+      },
+      {
         path: 'inventory/shelf-labels',
         title: 'Shelf labels',
         canActivate: [permissionGuard('inventory.item.view')],

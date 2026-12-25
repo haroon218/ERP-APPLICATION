@@ -1,13 +1,17 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
+import { catchError, forkJoin, of } from 'rxjs';
 import { ToastService } from '../../core/notify/toast.service';
 import { ShortcutService } from '../../core/shortcuts/shortcut.service';
+import { ItemRef, LookupApi } from '../../shared/data/lookup.api';
 import { QtyPipe } from '../../shared/pipes/format.pipes';
 import {
   ButtonComponent,
   CardComponent,
   DecimalInputComponent,
+  EmptyStateComponent,
   ErrorStateComponent,
+  FormActionsComponent,
   FormFieldComponent,
   InputComponent,
   PageHeaderComponent,
@@ -19,6 +23,7 @@ import { dec, div, toFixed } from '../../shared/util/decimal';
 import { trimZeros } from '../../shared/util/doc-lines';
 import { loadState, today } from '../../shared/util/load';
 import { submitState } from '../../shared/util/submit';
+import { unitCodes } from './doc-bits';
 import { Order, OrderLine, PurchaseApi, ReceiveRequest } from './purchase.api';
 
 export interface ReceiveRow {
@@ -28,6 +33,8 @@ export interface ReceiveRow {
   qty: string;
   lot_no: string;
   expiry_date: string;
+  /** Pieces counted, for items kept in two measures. */
+  qty2?: string;
 }
 
 /** Rows of the receive screen: open order lines, prefilled with what is still to come. */
@@ -43,9 +50,10 @@ export function receiveRows(o: Order): ReceiveRow[] {
 }
 
 /** POST /purchase/orders/{id}/receive body. Lines with nothing received are left out. */
-export function receiveBody(docDate: string, vendorRef: string, rows: ReceiveRow[]): ReceiveRequest {
+export function receiveBody(docDate: string, vendorRef: string, rows: ReceiveRow[], check = false): ReceiveRequest {
   return {
     doc_date: docDate,
+    ...(check ? { qc_required: true } : {}),
     vendor_ref: opt(vendorRef),
     lines: rows
       .filter((r) => r.qty !== '' && dec(r.qty).gt(0))
@@ -55,6 +63,7 @@ export function receiveBody(docDate: string, vendorRef: string, rows: ReceiveRow
         entered_uom_id: r.line.entered_uom_id || undefined,
         lot_no: opt(r.lot_no),
         expiry_date: opt(r.expiry_date),
+        ...(r.qty2 && dec(r.qty2).gt(0) ? { qty2: r.qty2 } : {}),
       })),
   };
 }
@@ -69,7 +78,9 @@ export function receiveBody(docDate: string, vendorRef: string, rows: ReceiveRow
     ButtonComponent,
     CardComponent,
     DecimalInputComponent,
+    EmptyStateComponent,
     ErrorStateComponent,
+    FormActionsComponent,
     FormFieldComponent,
     InputComponent,
     PageHeaderComponent,
@@ -77,15 +88,18 @@ export function receiveBody(docDate: string, vendorRef: string, rows: ReceiveRow
     SkeletonComponent,
   ],
   template: `
-    <erp-page-header [title]="'Receive goods' + (order.data() ? ' · ' + order.data()!.doc_no : '')" [subtitle]="order.data()?.vendor_name ?? ''">
-      <a erp-button [routerLink]="['/purchase/orders', id()]">Back to order</a>
-      <button erp-button variant="primary" type="button" [loading]="submit.saving()" (click)="save()">Save receipt <kbd>Ctrl S</kbd></button>
-    </erp-page-header>
+    <erp-page-header title="Receive goods" [subtitle]="order.data() ? order.data()!.doc_no + ' · ' + order.data()!.vendor_name : ''" [back]="['/purchase/orders', id()]" [backLabel]="order.data()?.doc_no ?? 'Purchase order'" />
 
     @if (order.error(); as err) {
       <erp-error-state [problem]="err" (retry)="load()" />
     } @else if (!order.data()) {
       <erp-card><erp-skeleton [lines]="5" height="28px" /></erp-card>
+    } @else if (!rows().length) {
+      <erp-card>
+        <erp-empty-state title="Everything has come in" message="Nothing is left to receive on this order.">
+          <a erp-button [routerLink]="['/purchase/orders', id()]">Open the order</a>
+        </erp-empty-state>
+      </erp-card>
     } @else {
       <div class="doc-stack">
         <erp-problem-note [problem]="submit.problem()" />
@@ -94,49 +108,78 @@ export function receiveBody(docDate: string, vendorRef: string, rows: ReceiveRow
             <erp-form-field label="Received on" [required]="true" [error]="errors()['doc_date']">
               <erp-input type="date" [(value)]="docDate" ariaLabel="Received on" />
             </erp-form-field>
-            <erp-form-field label="Delivery note no." hint="The number on the vendor's delivery note.">
-              <erp-input [(value)]="vendorRef" ariaLabel="Delivery note number" />
+            <erp-form-field label="Delivery note number">
+              <erp-input [(value)]="vendorRef" placeholder="From the vendor's paper" ariaLabel="Delivery note number" />
             </erp-form-field>
+            <label class="chk"><input type="checkbox" data-qc [checked]="check()" (change)="check.set($any($event.target).checked)" /> Hold for a quality check</label>
           </div>
         </erp-card>
         <erp-card title="What arrived" [flush]="true">
-          @if (!rows().length) {
-            <p class="pad muted">Everything on this order has been received.</p>
-          } @else {
+          <div card-actions>
+            <button erp-button size="sm" type="button" (click)="fill('all')">All arrived</button>
+            <button erp-button size="sm" variant="ghost" type="button" (click)="fill('none')">Clear</button>
+          </div>
+          <div class="scroll">
             <table class="erp-table">
               <thead>
-                <tr><th>Item</th><th class="num">Ordered</th><th class="num">Still to come</th><th class="num">Received now</th><th>Lot no.</th><th>Expiry</th></tr>
+                <tr>
+                  <th>Item</th>
+                  <th class="num">Ordered</th>
+                  <th class="num">Still to come</th>
+                  <th class="num">Received now</th>
+                  @if (duals()) {<th class="num">Pieces counted</th>}
+                  @if (batches()) {<th>Batch number</th><th>Expiry</th>}
+                </tr>
               </thead>
               <tbody>
                 @for (r of rows(); track r.line.id; let i = $index) {
                   <tr>
                     <td>{{ r.line.item_name }}</td>
-                    <td class="num">{{ r.line.entered_qty | qty }}</td>
-                    <td class="num">{{ r.open | qty }}</td>
-                    <td class="num cell">
-                      <erp-decimal-input [compact]="true" [value]="r.qty" (valueChange)="set(i, 'qty', $event)" [precision]="6" [invalid]="!!errors()['lines[' + i + '].entered_qty']" [ariaLabel]="'Received now, ' + r.line.item_name" />
+                    <td class="num">{{ r.line.entered_qty | qty }} {{ unit(r) }}</td>
+                    <td class="num">{{ r.open | qty }} {{ unit(r) }}</td>
+                    <td class="cell">
+                      <erp-decimal-input [compact]="true" [value]="r.qty" (valueChange)="set(i, 'qty', $event)" [precision]="6" [suffix]="unit(r)" [invalid]="!!errors()['lines[' + i + '].entered_qty']" [ariaLabel]="'Received now, ' + r.line.item_name" />
                     </td>
-                    <td class="cell"><erp-input [compact]="true" [value]="r.lot_no" (valueChange)="set(i, 'lot_no', $event)" [ariaLabel]="'Lot, ' + r.line.item_name" /></td>
-                    <td class="cell"><erp-input type="date" [compact]="true" [value]="r.expiry_date" (valueChange)="set(i, 'expiry_date', $event)" [ariaLabel]="'Expiry, ' + r.line.item_name" /></td>
+                    @if (duals()) {
+                      <td class="cell">
+                        @if (items()[r.line.item_id]?.track_mode === 'dual') {
+                          <erp-decimal-input [compact]="true" [value]="r.qty2 ?? ''" (valueChange)="set(i, 'qty2', $event)" [precision]="3" [suffix]="items()[r.line.item_id].secondary_uom_code ?? ''" [ariaLabel]="'Pieces, ' + r.line.item_name" />
+                        }
+                      </td>
+                    }
+                    @if (batches()) {
+                      <td class="cell">@if (batch(r)) {<erp-input [compact]="true" [value]="r.lot_no" (valueChange)="set(i, 'lot_no', $event)" [ariaLabel]="'Batch, ' + r.line.item_name" />}</td>
+                      <td class="cell">@if (batch(r)) {<erp-input type="date" [compact]="true" [value]="r.expiry_date" (valueChange)="set(i, 'expiry_date', $event)" [ariaLabel]="'Expiry, ' + r.line.item_name" />}</td>
+                    }
                   </tr>
                 }
               </tbody>
             </table>
-            @if (errors()['lines']; as msg) {
-              <p class="line-error" role="alert">{{ msg }}</p>
-            }
-          }
+          </div>
+          @if (lineError(); as msg) {<p class="line-error" role="alert">{{ msg }}</p>}
         </erp-card>
+        <erp-form-actions>
+          <span form-info>{{ arriving() }} of {{ rows().length }} {{ rows().length === 1 ? 'item' : 'items' }} arriving</span>
+          <a erp-button [routerLink]="['/purchase/orders', id()]">Cancel</a>
+          <button erp-button variant="primary" type="button" data-save-receipt [loading]="submit.saving()" (click)="save()">Save receipt <kbd>Ctrl S</kbd></button>
+        </erp-form-actions>
       </div>
     }
   `,
   styles: `
-    .pad {
-      padding: var(--sp-4);
-      margin: 0;
+    .scroll {
+      overflow-x: auto;
     }
     .cell {
-      width: 150px;
+      width: 170px;
+      min-width: 130px;
+    }
+    .chk {
+      display: flex;
+      gap: var(--sp-2);
+      align-items: center;
+      align-self: end;
+      min-height: 38px;
     }
     .line-error {
       margin: 0;
@@ -150,6 +193,7 @@ export class ReceivePage {
   private readonly api = inject(PurchaseApi);
   private readonly router = inject(Router);
   private readonly toast = inject(ToastService);
+  private readonly lookups = inject(LookupApi);
 
   readonly id = input.required<string>();
 
@@ -159,7 +203,13 @@ export class ReceivePage {
   protected readonly docDate = signal(today());
   protected readonly vendorRef = signal('');
   protected readonly rows = signal<ReceiveRow[]>([]);
-  protected readonly anything = computed(() => this.rows().some((r) => dec(r.qty).gt(0)));
+  protected readonly check = signal(false);
+  protected readonly arriving = computed(() => this.rows().filter((r) => dec(r.qty || '0').gt(0)).length);
+  protected readonly items = signal<Record<string, ItemRef>>({});
+  protected readonly batches = computed(() => this.rows().some((r) => this.batch(r)));
+  protected readonly duals = computed(() => this.rows().some((r) => this.items()[r.line.item_id]?.track_mode === 'dual'));
+  protected readonly lineError = computed(() => Object.entries(this.errors()).find(([k]) => k.startsWith('lines'))?.[1] ?? '');
+  private readonly codes = unitCodes();
 
   constructor() {
     inject(ShortcutService).registerFor(inject(DestroyRef), [{ combo: 'ctrl+s', description: 'Save the receipt', handler: () => this.save() }]);
@@ -170,22 +220,47 @@ export class ReceivePage {
   }
 
   protected load(): void {
-    this.order.run(this.api.order(this.id()), (o) => this.rows.set(receiveRows(o)));
+    this.order.run(this.api.order(this.id()), (o) => {
+      const rows = receiveRows(o);
+      this.rows.set(rows);
+      // The order says only the item's name; whether it is kept by batch comes from the item.
+      const ids = [...new Set(rows.map((r) => r.line.item_id))];
+      if (ids.length) {
+        forkJoin(ids.map((i) => this.lookups.item(i).pipe(catchError(() => of(null))))).subscribe((list) =>
+          this.items.set(Object.fromEntries(list.filter((x): x is ItemRef => !!x).map((x) => [x.id, x]))),
+        );
+      }
+    });
   }
 
-  protected set(i: number, key: 'qty' | 'lot_no' | 'expiry_date', value: string): void {
+  protected batch(r: ReceiveRow): boolean {
+    return this.items()[r.line.item_id]?.tracking === 'lot';
+  }
+
+  protected unit(r: ReceiveRow): string {
+    return this.codes()[r.line.entered_uom_id] ?? '';
+  }
+
+  protected fill(how: 'all' | 'none'): void {
+    this.rows.update((list) => list.map((r) => ({ ...r, qty: how === 'all' ? r.open : '' })));
+  }
+
+  protected set(i: number, key: 'qty' | 'qty2' | 'lot_no' | 'expiry_date', value: string): void {
     this.rows.update((list) => list.map((r, j) => (j === i ? { ...r, [key]: value } : r)));
   }
 
   protected save(): void {
     const errors: Record<string, string> = {};
     if (!this.docDate()) errors['doc_date'] = 'Enter the date.';
-    if (!this.anything()) errors['lines'] = 'Enter the quantity received on at least one line.';
+    if (!this.arriving()) errors['lines'] = 'Enter the quantity received on at least one line.';
+    this.rows().forEach((r, i) => {
+      if (dec(r.qty || '0').gt(0) && this.items()[r.line.item_id]?.has_expiry && !r.expiry_date) errors[`lines[${i}].expiry_date`] = `${r.line.item_name}: enter the expiry date of the batch.`;
+    });
     if (!this.submit.check(errors)) return;
     this.submit.run(
-      (key) => this.api.receive(this.id(), receiveBody(this.docDate(), this.vendorRef(), this.rows()), key),
+      (key) => this.api.receive(this.id(), receiveBody(this.docDate(), this.vendorRef(), this.rows(), this.check()), key),
       (grn) => {
-        this.toast.success(`Goods receipt ${grn.doc_no} saved`, 'The stock is in. Bill it when the vendor invoice arrives.');
+        this.toast.success(`Goods receipt ${grn.doc_no} saved`, this.check() ? 'It waits for the quality check.' : 'The stock is in. Bill it when the vendor invoice arrives.');
         void this.router.navigate(['/purchase/grns', grn.id]);
       },
     );

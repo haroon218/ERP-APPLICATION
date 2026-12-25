@@ -3,6 +3,7 @@ import { TranslocoPipe } from '@jsverse/transloco';
 import { translator } from '../core/i18n/translator';
 import { ProblemDetails, toProblem } from '../core/errors/problem';
 import { QtyPipe } from '../shared/pipes/format.pipes';
+import { IconComponent } from '../shared/ui/icon';
 import { DecimalInputComponent } from '../shared/ui/inputs';
 import { dec } from '../shared/util/decimal';
 import { CountRow, CountSheetLine, WmsApi, WmsWarehouse } from '../features/wms/wms.api';
@@ -30,7 +31,7 @@ export function countProgress(lines: CountSheetLine[]): { counted: number; total
 @Component({
   selector: 'erp-mobile-count',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoPipe, QtyPipe, ScanInputComponent, DecimalInputComponent],
+  imports: [TranslocoPipe, QtyPipe, ScanInputComponent, DecimalInputComponent, IconComponent],
   template: `
     @if (!wh.id()) {
       <p class="m-msg warn">{{ 'scanner.chooseWarehouse' | transloco }}</p>
@@ -44,7 +45,7 @@ export function countProgress(lines: CountSheetLine[]): { counted: number; total
         <button class="m-btn" type="button" (click)="loadCounts()">{{ 'common.retry' | transloco }}</button>
       }
       @if (!countsLoading() && !countRows().length && !problem()) {
-        <p class="m-muted">{{ 'scanner.count.none' | transloco }}</p>
+        <p class="m-empty"><erp-icon name="check" [size]="32" />{{ 'scanner.count.none' | transloco }}</p>
       }
       <ul class="m-list">
         @for (c of countRows(); track c.id) {
@@ -98,6 +99,9 @@ export function countProgress(lines: CountSheetLine[]): { counted: number; total
       @if (message()) {
         <p class="m-msg bad" role="alert">{{ message() }}</p>
       }
+      @if (again()) {
+        <p class="m-msg warn" role="alert">{{ again() }}</p>
+      }
       @if (saved()) {
         <p class="m-msg ok" role="status">{{ saved() }}</p>
       }
@@ -125,6 +129,8 @@ export class MobileCountPage {
   protected readonly busy = signal(false);
   protected readonly message = signal('');
   protected readonly saved = signal('');
+  /** The difference was too big: the server wants a second count. */
+  protected readonly again = signal('');
   protected readonly problem = signal<ProblemDetails | null>(null);
   protected readonly progress = computed(() => countProgress(this.sheet()));
   protected readonly validQty = computed(() => this.qty() !== '' && dec(this.qty()).gte(0));
@@ -183,6 +189,7 @@ export class MobileCountPage {
   }
 
   protected onBin(code: string): void {
+    this.again.set('');
     this.saved.set('');
     if (!linesInBin(this.sheet(), code).length) {
       this.message.set(this.t()('scanner.count.binNotOnSheet', { bin: code }));
@@ -195,6 +202,7 @@ export class MobileCountPage {
   protected onItem(code: string): void {
     const wh = this.wh.id();
     if (!wh) return;
+    this.again.set('');
     this.saved.set('');
     this.message.set('');
     this.checking.set(true);
@@ -230,7 +238,9 @@ export class MobileCountPage {
       next: (r) => {
         this.busy.set(false);
         this.sheet.update((all) => all.map((x) => (x.line_id === l.line_id ? { ...x, counted_qty: qty, status: r.status } : x)));
-        this.saved.set(this.t()('scanner.count.saved', { item: l.item_name, qty }));
+        const recount = r.status === 'recount';
+        this.again.set(recount ? this.t()('scanner.count.again', { item: l.item_name }) : '');
+        this.saved.set(recount ? '' : this.t()('scanner.count.saved', { item: l.item_name, qty }));
         this.line.set(null);
       },
       error: (e: unknown) => {

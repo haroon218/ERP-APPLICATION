@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, Injectable, ViewEncapsulation, inje
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { Observable, map, of, tap } from 'rxjs';
+import { IconComponent } from '../shared/ui/icon';
 import { WmsApi, WmsTask, WmsWarehouse } from '../features/wms/wms.api';
 
 /**
@@ -40,12 +41,12 @@ export class MobileTasks {
   selector: 'erp-mobile-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
   encapsulation: ViewEncapsulation.None,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, TranslocoPipe],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, TranslocoPipe, IconComponent],
   styleUrl: './mobile.css',
   template: `
     <div class="m-app">
       <header class="m-top">
-        <h1>{{ 'scanner.title' | transloco }}</h1>
+        <h1><erp-icon name="scan" [size]="22" />{{ 'scanner.title' | transloco }}</h1>
         <select class="m-select" [attr.aria-label]="'scanner.warehouse' | transloco" [value]="wh.id() ?? ''" (change)="wh.choose($any($event.target).value || null)">
           @if (!wh.id()) {
             <option value="">{{ 'scanner.chooseWarehouse' | transloco }}</option>
@@ -54,7 +55,7 @@ export class MobileTasks {
             <option [value]="o.value" [selected]="o.value === wh.id()">{{ o.label }}</option>
           }
         </select>
-        <a class="m-btn" routerLink="/home" [attr.aria-label]="'scanner.desktop' | transloco">⤢</a>
+        <a class="m-btn icon" routerLink="/home" [attr.aria-label]="'scanner.desktop' | transloco"><erp-icon name="home" [size]="20" /></a>
       </header>
       <main class="m-main" id="main">
         @if (wh.failed()) {
@@ -63,9 +64,9 @@ export class MobileTasks {
         <router-outlet />
       </main>
       <nav class="m-nav" [attr.aria-label]="'scanner.nav' | transloco">
-        <a routerLink="/m/tasks" routerLinkActive="on">{{ 'scanner.tab.tasks' | transloco }}</a>
-        <a routerLink="/m/scan" routerLinkActive="on">{{ 'scanner.tab.lookup' | transloco }}</a>
-        <a routerLink="/m/count" routerLinkActive="on">{{ 'scanner.tab.count' | transloco }}</a>
+        <a routerLink="/m/tasks" routerLinkActive="on"><erp-icon name="list" [size]="22" />{{ 'scanner.tab.tasks' | transloco }}</a>
+        <a routerLink="/m/scan" routerLinkActive="on"><erp-icon name="search" [size]="22" />{{ 'scanner.tab.lookup' | transloco }}</a>
+        <a routerLink="/m/count" routerLinkActive="on"><erp-icon name="check" [size]="22" />{{ 'scanner.tab.count' | transloco }}</a>
       </nav>
     </div>
   `,

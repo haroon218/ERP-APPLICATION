@@ -4,7 +4,7 @@ import { ContextStore } from '../../core/context/context.store';
 import { toProblem } from '../../core/errors/problem';
 import { ApiClient } from '../../core/http/api-client';
 import { ToastService } from '../../core/notify/toast.service';
-import { BadgeComponent, ButtonComponent, CardComponent, DialogComponent, ErrorStateComponent, InputComponent, PageHeaderComponent } from '../../shared/ui';
+import { BadgeComponent, ButtonComponent, CardComponent, DialogComponent, EmptyStateComponent, ErrorStateComponent, InputComponent, PageHeaderComponent, SkeletonComponent } from '../../shared/ui';
 import { formatMoney } from '../../shared/util/decimal';
 import { listState } from '../../shared/util/load';
 
@@ -87,17 +87,23 @@ export function warrantyCardHtml(company: string, r: SerialRow): string {
 @Component({
   selector: 'erp-serials-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, BadgeComponent, ButtonComponent, CardComponent, DialogComponent, ErrorStateComponent, InputComponent, PageHeaderComponent],
+  imports: [DatePipe, BadgeComponent, ButtonComponent, CardComponent, DialogComponent, EmptyStateComponent, ErrorStateComponent, InputComponent, PageHeaderComponent, SkeletonComponent],
   template: `
-    <erp-page-header title="Serial numbers" subtitle="Find a unit by its IMEI or serial: which bill brought it, which invoice sold it, its warranty and history." />
+    <erp-page-header title="Serial numbers" subtitle="Find a unit by its IMEI or serial: who it came from, who has it and its warranty" />
     <erp-card [flush]="true">
-      <div class="bar">
-        <erp-input [value]="q()" (valueChange)="q.set($event)" placeholder="IMEI or serial number" ariaLabel="IMEI or serial number" />
+      <div class="toolbar">
+        <erp-input class="search" type="search" [value]="q()" (valueChange)="q.set($event)" placeholder="IMEI or serial number" ariaLabel="IMEI or serial number" />
       </div>
       @if (list.error(); as err) {
         <erp-error-state [problem]="err" (retry)="list.reload()" />
+      } @else if (!list.rows().length) {
+        @if (list.loading()) {
+          <div class="pad"><erp-skeleton [lines]="5" height="24px" /></div>
+        } @else {
+          <erp-empty-state [title]="q() ? 'No unit has this number' : 'No serial numbers yet'" message="They are recorded when an item kept by serial number is bought: Quick purchase, Serial / IMEI column." />
+        }
       } @else {
-        <table class="erp-table" aria-label="Serial numbers">
+        <div class="scroll"><table class="erp-table" aria-label="Serial numbers">
           <thead><tr><th>Serial / IMEI</th><th>Item</th><th>Status</th><th>Bought</th><th class="num">Cost</th><th>Sold</th><th>Warranty</th><th></th></tr></thead>
           <tbody>
             @for (r of list.rows(); track r.id) {
@@ -114,15 +120,13 @@ export function warrantyCardHtml(company: string, r: SerialRow): string {
                   @if (r.status === 'sold') {<button erp-button size="sm" type="button" data-warranty-card (click)="printCard(r)">Warranty card</button>}
                 </td>
               </tr>
-            } @empty {
-              <tr><td colspan="8" class="muted">{{ list.loading() ? 'Loading…' : 'No serial numbers found. They are recorded when a serial item is bought (Quick Purchase, Serial / IMEI column).' }}</td></tr>
             }
           </tbody>
-        </table>
+        </table></div>
       }
     </erp-card>
 
-    <erp-dialog [title]="'History of ' + (shown()?.serial_no ?? '')" [(visible)]="historyOpen">
+    <erp-dialog [title]="'History of ' + (shown()?.serial_no ?? '')" [(visible)]="historyOpen" [side]="true" width="640px">
       <table class="erp-table" aria-label="Serial history">
         <thead><tr><th>Date</th><th>What happened</th><th>Document</th><th>Party</th><th>Note</th></tr></thead>
         <tbody>
@@ -137,9 +141,11 @@ export function warrantyCardHtml(company: string, r: SerialRow): string {
     </erp-dialog>
   `,
   styles: `
-    .bar {
-      max-width: 360px;
-      padding: var(--sp-3);
+    .pad {
+      padding: var(--sp-4);
+    }
+    .scroll {
+      overflow-x: auto;
     }
     .acts {
       display: flex;
@@ -161,10 +167,11 @@ export class SerialsPage {
   protected readonly history = signal<SerialEvent[]>([]);
 
   constructor() {
-    effect(() => {
+    effect((done) => {
       this.q();
       this.ctx.companyId();
-      this.list.reload();
+      const timer = setTimeout(() => this.list.reload(), 200);
+      done(() => clearTimeout(timer));
     });
   }
 

@@ -200,7 +200,13 @@
       "offlineReceipts": "إيصالات غير متصلة",
       "signinSecurity": "أمان تسجيل الدخول",
       "auditLog": "سجل التدقيق",
-      "backgroundJobs": "مهام الخلفية"
+      "backgroundJobs": "مهام الخلفية",
+      "categoriesAndBrands": "الفئات والعلامات التجارية",
+      "stockAdjustments": "تسويات المخزون",
+      "goodsReceipts": "استلام البضائع",
+      "gate": "البوابة",
+      "qualityCheck": "فحص الجودة",
+      "kits": "الأطقم"
     },
     "sub": {
       "everyday": "يوميًا",

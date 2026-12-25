@@ -30,18 +30,21 @@ export function onHandText(r: Pick<StockRow, 'qty' | 'qty_display' | 'base_uom_c
         <button erp-button type="button" [loading]="exporting()" (click)="exportCsv()">Download CSV</button>
       }
     </erp-page-header>
+    @if (totals(); as t) {
+      <div class="kpis">
+        <div><b>{{ t.value | moneyOrDash }}</b><span>Stock value</span></div>
+        <div><b>{{ t.rows }}</b><span>{{ t.rows === 1 ? 'Line' : 'Lines' }}</span></div>
+      </div>
+    }
     <erp-card [flush]="true">
-      <div class="bar">
-        <erp-input type="search" [(value)]="query" placeholder="Search item" ariaLabel="Search stock" />
-        <erp-select [options]="warehouseOptions()" [(value)]="warehouseId" [clearable]="true" placeholder="All warehouses" ariaLabel="Warehouse" />
-        <erp-select [options]="categoryOptions()" [(value)]="categoryId" [clearable]="true" placeholder="All categories" ariaLabel="Category" />
-        <label class="chk"><input type="checkbox" [checked]="belowReorder()" (change)="belowReorder.set($any($event.target).checked)" /> Only items to reorder</label>
-        <label class="chk"><input type="checkbox" [checked]="showZero()" (change)="showZero.set($any($event.target).checked)" /> Show items with no stock</label>
+      <div class="toolbar">
+        <erp-input class="search" type="search" [(value)]="query" placeholder="Search item" ariaLabel="Search stock" />
+        <erp-select class="filter" [options]="warehouseOptions()" [(value)]="warehouseId" [clearable]="true" placeholder="All warehouses" ariaLabel="Warehouse" />
+        <erp-select class="filter" [options]="categoryOptions()" [(value)]="categoryId" [clearable]="true" placeholder="All categories" ariaLabel="Category" />
+        <label class="chk"><input type="checkbox" [checked]="belowReorder()" (change)="belowReorder.set($any($event.target).checked)" /> To reorder</label>
+        <label class="chk"><input type="checkbox" [checked]="showZero()" (change)="showZero.set($any($event.target).checked)" /> Also with no stock</label>
       </div>
       <erp-problem-note [problem]="exportError()" />
-      @if (totals(); as t) {
-        <p class="sum muted">{{ t.rows }} {{ t.rows === 1 ? 'line' : 'lines' }} · stock value <strong>{{ t.value | moneyOrDash }}</strong></p>
-      }
       <erp-data-grid
         [columns]="columns"
         [rows]="list.rows()"
@@ -58,28 +61,10 @@ export function onHandText(r: Pick<StockRow, 'qty' | 'qty_display' | 'base_uom_c
     </erp-card>
   `,
   styles: `
-    .bar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--sp-3);
-      align-items: center;
-      padding: var(--sp-3);
-    }
-    erp-input {
-      width: 260px;
-      max-width: 100%;
-    }
-    erp-select {
-      width: 200px;
-    }
     .chk {
       display: inline-flex;
       gap: var(--sp-2);
       align-items: center;
-    }
-    .sum {
-      margin: 0;
-      padding: 0 var(--sp-3) var(--sp-3);
     }
   `,
 })
@@ -121,12 +106,12 @@ export class StockPage {
   );
 
   protected readonly columns: GridColumn<StockRow>[] = [
-    { field: 'code', header: 'Code', width: '120px' },
     { field: 'name', header: 'Item' },
+    { field: 'code', header: 'Code', width: '120px' },
     { field: 'warehouse_name', header: 'Warehouse', width: '140px' },
-    { field: 'lot_no', header: 'Lot', width: '110px', format: (r) => (r.lot_no ? r.lot_no + (r.expiry_date ? ` · exp ${r.expiry_date.slice(0, 10)}` : '') : '') },
+    { field: 'lot_no', header: 'Batch', width: '110px', format: (r) => (r.lot_no ? r.lot_no + (r.expiry_date ? ` · exp ${r.expiry_date.slice(0, 10)}` : '') : '') },
     { field: 'qty', header: 'On hand', type: 'qty', format: onHandText },
-    { field: 'reserved', header: 'Reserved', type: 'qty' },
+    { field: 'reserved', header: 'Promised', type: 'qty' },
     { field: 'available', header: 'Free to sell', type: 'qty' },
     { field: 'avg_cost', header: 'Avg cost', type: 'money', format: (r) => moneyOrDash(r.avg_cost) },
     { field: 'value', header: 'Value', type: 'money', format: (r) => moneyOrDash(r.value) },
@@ -162,6 +147,6 @@ export class StockPage {
   }
 
   protected open(row: StockRow): void {
-    void this.router.navigate(['/items', row.item_id, 'story']);
+    void this.router.navigate(['/items', row.item_id], { queryParams: { tab: 'stock' } });
   }
 }

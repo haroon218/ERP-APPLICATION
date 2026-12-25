@@ -7,7 +7,7 @@ import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { ApiClient } from '../../core/http/api-client';
 import { ToastService } from '../../core/notify/toast.service';
 import { LookupApi, Warehouse, warehouseOptionsFor } from '../../shared/data/lookup.api';
-import { ButtonComponent, CardComponent, DecimalInputComponent, ErrorStateComponent, PageHeaderComponent, SelectComponent } from '../../shared/ui';
+import { ButtonComponent, CardComponent, DecimalInputComponent, EmptyStateComponent, ErrorStateComponent, PageHeaderComponent, SelectComponent, SkeletonComponent } from '../../shared/ui';
 import { formatMoney } from '../../shared/util/decimal';
 import { trimZeros } from '../../shared/util/doc-lines';
 import { today } from '../../shared/util/load';
@@ -21,9 +21,9 @@ import { ReorderRow, ordersFrom } from './stock-setup';
 @Component({
   selector: 'erp-reorder-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, ButtonComponent, CardComponent, DecimalInputComponent, ErrorStateComponent, PageHeaderComponent, SelectComponent],
+  imports: [RouterLink, ButtonComponent, CardComponent, DecimalInputComponent, EmptyStateComponent, ErrorStateComponent, PageHeaderComponent, SelectComponent, SkeletonComponent],
   template: `
-    <erp-page-header title="Reorder Suggestions" subtitle="Items running low, how much to order and from whom">
+    <erp-page-header title="Reorder suggestions" subtitle="Items running low, how much to order and from whom">
       <button erp-button type="button" data-refresh-reorder [loading]="busy()" (click)="refresh()">Check stock now</button>
       @if (canOrder && orders().length) {
         <button erp-button variant="primary" type="button" data-make-orders [loading]="busy()" (click)="makeOrders()">
@@ -34,16 +34,30 @@ import { ReorderRow, ordersFrom } from './stock-setup';
     @if (error(); as err) {
       <erp-error-state [problem]="err" (retry)="load()" />
     } @else {
+      @if (rows().length) {
+        <div class="kpis">
+          <div class="warn"><b>{{ rows().length }}</b><span>Items running low</span></div>
+          <div><b>{{ orders().length }}</b><span>Orders to make, one per vendor</span></div>
+          <div [class.bad]="noVendor() > 0"><b>{{ noVendor() }}</b><span>Without a vendor</span></div>
+        </div>
+      }
       <erp-card [flush]="true">
-        @if (canOrder && rows().length) {
-          <div class="bar"><span class="muted">Receive into</span><erp-select [options]="warehouseOptions()" [(value)]="warehouseId" ariaLabel="Warehouse" /></div>
+        @if (!rows().length) {
+          @if (loading()) {
+            <div class="pad"><erp-skeleton [lines]="5" height="24px" /></div>
+          } @else {
+            <erp-empty-state title="Nothing is running low" message="Give an item a reorder level and it shows here when its stock falls to that." />
+          }
+        } @else {
+        @if (canOrder) {
+          <div class="toolbar"><span class="muted">Receive into</span><erp-select class="filter" [options]="warehouseOptions()" [(value)]="warehouseId" ariaLabel="Warehouse" /></div>
         }
-        <table class="erp-table" aria-label="Reorder suggestions">
+        <div class="scroll"><table class="erp-table" aria-label="Reorder suggestions">
           <thead><tr><th>Item</th><th class="num">On hand</th><th class="num">Reorder level</th><th class="num">Order</th><th>Unit</th><th>Vendor</th><th class="num">Last price</th></tr></thead>
           <tbody>
             @for (r of rows(); track r.item_id) {
               <tr>
-                <td><a [routerLink]="['/items', r.item_id]">{{ r.code }}</a> · {{ r.name }}</td>
+                <td><a [routerLink]="['/items', r.item_id]">{{ r.name }}</a> <span class="muted">{{ r.code }}</span></td>
                 <td class="num">{{ qty(r.on_hand) }}</td>
                 <td class="num">{{ qty(r.reorder_level) }}</td>
                 <td class="num order"><erp-decimal-input [value]="orderQty(r)" (valueChange)="setQty(r, $event)" [precision]="3" [ariaLabel]="'Order ' + r.code" /></td>
@@ -51,19 +65,19 @@ import { ReorderRow, ordersFrom } from './stock-setup';
                 <td>{{ r.vendor_name || 'Not bought yet' }}</td>
                 <td class="num">{{ r.last_price ? money(r.last_price) : '' }}</td>
               </tr>
-            } @empty {
-              <tr><td colspan="7" class="muted">Nothing is running low. Give an item a reorder level and it shows here when stock falls to it.</td></tr>
             }
           </tbody>
-        </table>
+        </table></div>
+        }
       </erp-card>
       @if (noVendor()) {
-        <p class="muted">{{ noVendor() }} item{{ noVendor() === 1 ? ' has' : 's have' }} never been bought, so no vendor is known: buy {{ noVendor() === 1 ? 'it' : 'them' }} through Buy → Quick Purchase.</p>
+        <p class="muted">{{ noVendor() }} item{{ noVendor() === 1 ? ' has' : 's have' }} no vendor yet: name one on the item, tab Buying, or buy {{ noVendor() === 1 ? 'it' : 'them' }} once with Quick purchase.</p>
       }
     }
   `,
   styles: `
-    .bar { display: flex; gap: var(--sp-3); align-items: center; padding: var(--sp-3); }
+    .pad { padding: var(--sp-4); }
+    .scroll { overflow-x: auto; }
     .order { width: 140px; }
   `,
 })
@@ -76,6 +90,7 @@ export class ReorderPage {
   protected readonly rows = signal<ReorderRow[]>([]);
   protected readonly error = signal<ProblemDetails | null>(null);
   protected readonly busy = signal(false);
+  protected readonly loading = signal(false);
   private readonly changed = signal<Record<string, string>>({});
   private readonly warehouses = signal<Warehouse[]>([]);
   protected readonly warehouseOptions = computed(() => warehouseOptionsFor(this.warehouses(), this.ctx.branchId()));
@@ -98,10 +113,20 @@ export class ReorderPage {
 
   protected load(): void {
     this.error.set(null);
+    this.loading.set(true);
     this.api
       .get<{ items: ReorderRow[] | null }>('/inventory/reorder-suggestions', undefined, { silent: true })
       .pipe(map((r) => r.items ?? []))
-      .subscribe({ next: (r) => this.rows.set(r), error: (e: unknown) => this.error.set(toProblem(e)) });
+      .subscribe({
+        next: (r) => {
+          this.rows.set(r);
+          this.loading.set(false);
+        },
+        error: (e: unknown) => {
+          this.error.set(toProblem(e));
+          this.loading.set(false);
+        },
+      });
   }
 
   protected qty(v: string): string {
