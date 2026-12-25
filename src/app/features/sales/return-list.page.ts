@@ -1,13 +1,17 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
+import { ShortcutService } from '../../core/shortcuts/shortcut.service';
 import { LookupApi, PartyRef, partyDetail, partyLabel } from '../../shared/data/lookup.api';
+import { PrintService } from '../../shared/data/print.service';
 import { MoneyPipe } from '../../shared/pipes/format.pipes';
-import { AutocompleteComponent, ButtonComponent, CardComponent, InputComponent, PageHeaderComponent } from '../../shared/ui';
+import { AutocompleteComponent, ButtonComponent, CardComponent, DialogComponent, FactsComponent, IconComponent, InputComponent, PageHeaderComponent } from '../../shared/ui';
 import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
-import { sum, toFixed } from '../../shared/util/decimal';
+import { formatMoney, sum, toFixed } from '../../shared/util/decimal';
+import { hasId } from '../../shared/util/ids';
 import { listState, today } from '../../shared/util/load';
+import { dateOnly } from '../../shared/util/dates';
 import { ReturnRow, SalesApi } from './sales.api';
 
 /** How the money went back, in plain words. */
@@ -16,6 +20,7 @@ export const REFUND_LABELS: Record<string, string> = {
   cash: 'Cash',
   bank: 'Bank',
   store_credit: 'Store credit',
+  credit_note: 'On account',
   exchange: 'Exchange',
 };
 
@@ -23,53 +28,61 @@ export const REFUND_LABELS: Record<string, string> = {
 @Component({
   selector: 'erp-return-list-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, MoneyPipe, AutocompleteComponent, ButtonComponent, CardComponent, InputComponent, PageHeaderComponent, DataGridComponent],
+  imports: [RouterLink, MoneyPipe, AutocompleteComponent, ButtonComponent, CardComponent, DialogComponent, FactsComponent, IconComponent, InputComponent, PageHeaderComponent, DataGridComponent],
   template: `
     <erp-page-header title="Sales returns" subtitle="Goods customers brought back">
-      <a erp-button routerLink="/sales/invoices">Invoices</a>
+      @if (canLoose) {
+        <a erp-button routerLink="/sales/returns/without-sale">Return without the sale</a>
+      }
       @if (canReturn) {
-        <a erp-button variant="primary" routerLink="/sales/returns/new">Return goods</a>
+        <a erp-button variant="primary" routerLink="/sales/returns/new"><erp-icon name="plus" [size]="16" />Return goods <kbd>Alt N</kbd></a>
       }
     </erp-page-header>
+    <div class="kpis">
+      <div><b>{{ list.rows().length }}{{ list.hasMore() ? '+' : '' }}</b><span>Returns in these dates</span></div>
+      <div><b>{{ total() | money }}</b><span>Taken back</span></div>
+      <div><b>{{ paidBack() | money }}</b><span>Paid back in cash or by bank</span></div>
+    </div>
     <erp-card [flush]="true">
-      <div class="bar">
-        <erp-autocomplete [search]="lookups.searchCustomers" [display]="partyLabel" [detail]="partyDetail" [(selected)]="customer" placeholder="Any customer" ariaLabel="Customer" />
-        <erp-input type="date" [(value)]="from" ariaLabel="From date" />
-        <erp-input type="date" [(value)]="to" ariaLabel="To date" />
+      <div class="toolbar">
+        <erp-autocomplete class="search" [search]="lookups.searchCustomers" [display]="partyLabel" [detail]="partyDetail" [(selected)]="customer" placeholder="Any customer" ariaLabel="Customer" />
+        <erp-input class="filter" type="date" [(value)]="from" ariaLabel="From date" />
+        <erp-input class="filter" type="date" [(value)]="to" ariaLabel="To date" />
       </div>
-      @if (list.rows().length) {
-        <p class="sum muted">{{ list.rows().length }} {{ list.rows().length === 1 ? 'return' : 'returns' }} · total <strong>{{ total() | money }}</strong></p>
-      }
       <erp-data-grid
         [columns]="columns"
         [rows]="list.rows()"
         [loading]="list.loading()"
         [error]="list.error()"
         [hasMore]="list.hasMore()"
+        scrollHeight="calc(100vh - 380px)"
         emptyTitle="No returns in these dates"
-        emptyMessage="When a customer brings goods back, open their sale and choose Return goods."
+        emptyMessage="When a customer brings goods back, find their sale and say what came back."
         (loadMore)="list.more()"
         (retry)="list.reload()"
-        (rowClick)="open($event)"
-      />
+        (rowClick)="picked.set($event)"
+      >
+        @if (canReturn) {<a grid-empty-action erp-button variant="primary" routerLink="/sales/returns/new">Return goods</a>}
+      </erp-data-grid>
     </erp-card>
+
+    <erp-dialog [title]="'Return ' + (picked()?.doc_no ?? '')" [side]="true" width="420px" [visible]="!!picked()" (visibleChange)="$event || picked.set(null)">
+      <erp-facts [facts]="facts()" />
+      <div dialog-footer class="foot">
+        @if (canPrint) {
+          <button erp-button type="button" [loading]="print.busy()" (click)="print.print('sales.sales_return', picked()!.id)">Print</button>
+        }
+        @if (canSale && has(picked()?.invoice_id)) {
+          <a erp-button variant="primary" [routerLink]="['/sales/invoices', picked()?.invoice_id]">Open the sale</a>
+        }
+      </div>
+    </erp-dialog>
   `,
   styles: `
-    .bar {
-      display: grid;
-      grid-template-columns: minmax(0, 300px) 160px 160px;
-      gap: var(--sp-3);
-      padding: var(--sp-3);
-    }
-    @media (max-width: 900px) {
-      .bar {
-        grid-template-columns: minmax(0, 1fr);
-      }
-    }
-    .sum {
-      margin: 0;
-      padding: 0 var(--sp-3) var(--sp-2);
-      font-size: 13px;
+    .foot {
+      display: flex;
+      justify-content: flex-end;
+      gap: var(--sp-2);
     }
   `,
 })
@@ -80,7 +93,14 @@ export class ReturnListPage {
   protected readonly lookups = inject(LookupApi);
   protected readonly partyLabel = partyLabel;
   protected readonly partyDetail = partyDetail;
-  protected readonly canReturn = inject(AuthStore).can('sales.return.post');
+  private readonly auth = inject(AuthStore);
+  protected readonly print = inject(PrintService);
+  protected readonly has = hasId;
+  protected readonly canReturn = this.auth.can('sales.return.post');
+  protected readonly canLoose = this.canReturn && this.auth.can('sales.return.without_invoice');
+  protected readonly canPrint = this.auth.can('sales.return.print');
+  protected readonly canSale = this.auth.can('sales.invoice.view');
+  protected readonly picked = signal<ReturnRow | null>(null);
 
   protected readonly customer = signal<PartyRef | null>(null);
   protected readonly from = signal(`${today().slice(0, 7)}-01`);
@@ -88,10 +108,26 @@ export class ReturnListPage {
   protected readonly list = listState<ReturnRow>(() => this.api.returns({ customer_id: this.customer()?.id, from: this.from(), to: this.to() }));
   protected readonly total = computed(() => toFixed(sum(this.list.rows().map((r) => r.total)), 2));
 
+  protected readonly paidBack = computed(() => toFixed(sum(this.list.rows().filter((r) => ['cash', 'bank'].includes(r.refund_method)).map((r) => r.total)), 2));
+  protected readonly facts = computed<[string, string][]>(() => {
+    const r = this.picked();
+    if (!r) return [];
+    return [
+      ['Customer', r.customer_name || 'Walk-in customer'],
+      ['Date', dateOnly(r.doc_date)],
+      ['From sale', r.invoice_no || 'Not known'],
+      ['Money', REFUND_LABELS[r.refund_method] ?? r.refund_method],
+      ['Total', formatMoney(r.total)],
+      ['Tax given back', formatMoney(r.tax_total)],
+      ['Warehouse', r.warehouse_name],
+      ['Reason', r.reason],
+    ];
+  });
+
   protected readonly columns: GridColumn<ReturnRow>[] = [
     { field: 'doc_no', header: 'Return', width: '130px' },
     { field: 'doc_date', header: 'Date', type: 'date', width: '110px' },
-    { field: 'invoice_no', header: 'Sale', width: '130px' },
+    { field: 'invoice_no', header: 'Sale', width: '130px', format: (r) => r.invoice_no || 'Not known' },
     { field: 'customer_name', header: 'Customer', format: (r) => r.customer_name || 'Walk-in' },
     { field: 'refund_method', header: 'Money', width: '120px', format: (r) => REFUND_LABELS[r.refund_method] ?? r.refund_method },
     { field: 'total', header: 'Total', type: 'money' },
@@ -99,6 +135,9 @@ export class ReturnListPage {
   ];
 
   constructor() {
+    inject(ShortcutService).registerFor(inject(DestroyRef), [
+      { combo: 'alt+n', description: 'Return goods', handler: () => void (this.canReturn && this.router.navigateByUrl('/sales/returns/new')) },
+    ]);
     effect(() => {
       this.customer();
       this.from();
@@ -106,9 +145,5 @@ export class ReturnListPage {
       this.ctx.companyId();
       this.list.reload();
     });
-  }
-
-  protected open(r: ReturnRow): void {
-    void this.router.navigate(['/sales/invoices', r.invoice_id]);
   }
 }

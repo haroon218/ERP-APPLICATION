@@ -13,6 +13,8 @@ import {
   CardComponent,
   DecimalInputComponent,
   DialogComponent,
+  EmptyStateComponent,
+  IconComponent,
   ErrorStateComponent,
   FormFieldComponent,
   InputComponent,
@@ -64,6 +66,8 @@ export function markedDown(price: string, percent: string): string {
     CardComponent,
     DecimalInputComponent,
     DialogComponent,
+    EmptyStateComponent,
+    IconComponent,
     ErrorStateComponent,
     FormFieldComponent,
     InputComponent,
@@ -72,67 +76,84 @@ export function markedDown(price: string, percent: string): string {
   ],
   template: `
     <erp-page-header title="Markdowns" subtitle="Cut prices for a season, a collection or a category, and undo it later">
-      @if (canCreate) {<button erp-button variant="primary" type="button" data-new-markdown (click)="start()">New markdown</button>}
+      @if (canCreate) {<button erp-button variant="primary" type="button" data-new-markdown (click)="start()"><erp-icon name="plus" [size]="16" />New markdown</button>}
     </erp-page-header>
     @if (error(); as err) {
       <erp-error-state [problem]="err" (retry)="load()" />
     } @else {
-      <erp-card [flush]="true">
+      <erp-card [flush]="true"><div class="scroll">
         <table class="erp-table" aria-label="Markdowns">
           <thead><tr><th>No.</th><th>Name</th><th>Applies to</th><th class="num">Off</th><th class="num">Items</th><th>Made</th><th>Status</th><th></th></tr></thead>
           <tbody>
             @for (m of rows(); track m.id) {
               <tr>
                 <td>{{ m.doc_no }}</td>
-                <td>{{ m.name }}</td>
+                <td><strong>{{ m.name }}</strong></td>
                 <td>{{ scope(m) }}</td>
                 <td class="num">{{ pct(m.percent) }}%</td>
                 <td class="num">{{ m.items }}</td>
                 <td>{{ m.created_at | date: 'mediumDate' }}</td>
                 <td><erp-badge [tone]="m.status === 'applied' ? 'success' : 'neutral'">{{ m.status === 'applied' ? 'In force' : 'Undone' }}</erp-badge></td>
-                <td class="acts">
+                <td><div class="acts">
                   <button erp-button size="sm" type="button" (click)="open(m)">Items</button>
-                  @if (m.status === 'applied' && canEdit) {<button erp-button size="sm" type="button" (click)="revert(m)">Undo</button>}
-                </td>
+                  @if (m.status === 'applied' && canEdit) {<button erp-button size="sm" type="button" (click)="undoing.set(m)">Undo</button>}
+                </div></td>
               </tr>
             } @empty {
-              <tr><td colspan="8" class="muted">No markdowns yet. Give a season, collection or category a lasting price cut, e.g. 30% off Summer 2027.</td></tr>
+              <tr><td colspan="8">
+                <erp-empty-state title="No markdowns yet" message="Give a season, collection or category a lasting price cut, for example 30% off Summer 2027.">
+                  @if (canCreate) {<button erp-button variant="primary" type="button" (click)="start()">New markdown</button>}
+                </erp-empty-state>
+              </td></tr>
             }
           </tbody>
         </table>
-      </erp-card>
+      </div></erp-card>
     }
 
-    <erp-dialog title="New markdown" [(visible)]="formOpen">
+    <erp-dialog title="New markdown" [side]="true" width="460px" [(visible)]="formOpen">
       <div class="doc-head">
         <erp-form-field label="Name" [required]="true"><erp-input [(value)]="fName" ariaLabel="Markdown name" placeholder="End of season" /></erp-form-field>
         <erp-form-field label="Percent off" [required]="true"><erp-decimal-input [(value)]="fPercent" [precision]="2" ariaLabel="Percent off" /></erp-form-field>
+      </div>
+      <p class="lbl">What to cut</p>
+      <div class="doc-head">
         <erp-form-field label="Season"><erp-input [(value)]="fSeason" ariaLabel="Markdown season" placeholder="Summer 2027" /></erp-form-field>
         <erp-form-field label="Collection"><erp-input [(value)]="fCollection" ariaLabel="Markdown collection" /></erp-form-field>
         <erp-form-field label="Category"><erp-select [options]="categoryOptions()" [(value)]="fCategory" ariaLabel="Markdown category" /></erp-form-field>
       </div>
-      <p class="muted">Every priced item matching all that you give is cut, variants included. Its old price is kept.</p>
+      <p class="muted">Give at least one. Every priced item matching all that you give is cut, variants included. Its old price is kept.</p>
       @if (fError()) {<p class="err" role="alert">{{ fError() }}</p>}
-      <div dialog-footer>
+      <div dialog-footer class="acts">
         <button erp-button type="button" (click)="formOpen.set(false)">Go back</button>
         <button erp-button variant="primary" type="button" data-apply-markdown [loading]="busy()" (click)="apply()">Mark down</button>
       </div>
     </erp-dialog>
 
-    <erp-dialog [title]="(shown()?.doc_no ?? '') + ' · ' + (shown()?.name ?? '')" [(visible)]="itemsOpen">
-      <table class="erp-table" aria-label="Marked down items">
+    <erp-dialog [title]="(shown()?.doc_no ?? '') + ' · ' + (shown()?.name ?? '')" [side]="true" width="620px" [(visible)]="itemsOpen">
+      <div class="scroll"><table class="erp-table" aria-label="Marked down items">
         <thead><tr><th>Code</th><th>Item</th><th class="num">Was</th><th class="num">Now</th></tr></thead>
         <tbody>
           @for (l of shown()?.lines ?? []; track l.item_id) {
             <tr><td>{{ l.code }}</td><td>{{ l.name }}</td><td class="num">{{ money(l.old_price) }}</td><td class="num">{{ money(l.new_price) }}</td></tr>
           }
         </tbody>
-      </table>
-      <div dialog-footer><button erp-button type="button" (click)="itemsOpen.set(false)">Close</button></div>
+      </table></div>
+      <div dialog-footer class="acts"><button erp-button type="button" (click)="itemsOpen.set(false)">Close</button></div>
+    </erp-dialog>
+
+    <erp-dialog [title]="'Undo ' + (undoing()?.name ?? '') + '?'" [visible]="!!undoing()" (visibleChange)="$event || undoing.set(null)">
+      <p>Items still at the marked-down price go back to their old price. Items repriced since keep their new price.</p>
+      <div dialog-footer class="acts">
+        <button erp-button type="button" (click)="undoing.set(null)">Go back</button>
+        <button erp-button variant="primary" type="button" (click)="revert(undoing()!)">Undo markdown</button>
+      </div>
     </erp-dialog>
   `,
   styles: `
     .acts { display: flex; gap: var(--sp-2); justify-content: flex-end; }
+    .scroll { overflow-x: auto; }
+    .lbl { margin: var(--sp-5) 0 var(--sp-3); font-weight: 600; }
     .err { color: var(--danger); }
     p.muted { font-size: 13px; }
   `,
@@ -160,6 +181,7 @@ export class MarkdownsPage {
   protected readonly fCategory = signal('');
   protected readonly fError = signal('');
 
+  protected readonly undoing = signal<Markdown | null>(null);
   protected readonly itemsOpen = signal(false);
   protected readonly shown = signal<Markdown | null>(null);
 
@@ -244,6 +266,7 @@ export class MarkdownsPage {
   }
 
   protected revert(m: Markdown): void {
+    this.undoing.set(null);
     this.api.post<Markdown>(`/inventory/markdowns/${m.id}/revert`, {}, { silent: true }).subscribe({
       next: () => {
         this.toast.success(`${m.doc_no} undone`, 'Items still at the marked-down price are back to their old price.');

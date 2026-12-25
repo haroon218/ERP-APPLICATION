@@ -10,6 +10,9 @@ export interface OpenItem {
   open_amount: string;
   /** Installment of a loan or an installment plan; installments of one loan share its doc_no. */
   installment_no?: number;
+  /** The document it comes from. */
+  source_type?: string;
+  source_id?: string;
 }
 
 export interface Allocation {

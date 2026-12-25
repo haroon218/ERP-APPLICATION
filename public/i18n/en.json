@@ -134,7 +134,6 @@
       "writeOff": "Write Off",
       "unpack": "Unpack",
       "onApproval": "On Approval",
-      "lendCash": "Lend Cash",
       "invoices": "Invoices",
       "returns": "Returns",
       "expenses": "Expenses",
@@ -206,7 +205,8 @@
       "goodsReceipts": "Goods Receipts",
       "gate": "Gate",
       "qualityCheck": "Quality Check",
-      "kits": "Kits"
+      "kits": "Kits",
+      "cashLent": "Cash Lent"
     },
     "sub": {
       "everyday": "Everyday",

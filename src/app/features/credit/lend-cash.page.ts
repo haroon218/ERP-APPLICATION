@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ProblemDetails, fieldErrors, toProblem } from '../../core/errors/problem';
@@ -16,12 +16,12 @@ import {
   InputComponent,
   PageHeaderComponent,
   SelectComponent,
-  SkeletonComponent,
 } from '../../shared/ui';
 import { dec, formatMoney } from '../../shared/util/decimal';
 import { dateOnly } from '../../shared/util/dates';
 import { today } from '../../shared/util/load';
-import { LoanFrequency, LoanResult, LoanSummary, LoansApi, defaultFirstDue, loanBody, loanSchedule } from './loans.api';
+import { SavedBarComponent } from '../sales/saved-bar';
+import { LoanFrequency, LoanResult, LoansApi, defaultFirstDue, loanBody, loanSchedule } from './loans.api';
 
 /**
  * Lend Cash (Scenario 7): money given to a customer as a loan. It is kept apart from what they owe for
@@ -40,14 +40,21 @@ import { LoanFrequency, LoanResult, LoanSummary, LoansApi, defaultFirstDue, loan
     FormFieldComponent,
     InputComponent,
     PageHeaderComponent,
+    SavedBarComponent,
     SelectComponent,
-    SkeletonComponent,
   ],
   template: `
-    <erp-page-header title="Lend Cash" subtitle="Money lent to a customer is not a sale. It is kept apart from their bills and never counts as income.">
+    <erp-page-header title="Lend cash" subtitle="Money lent to a customer is not a sale. It is kept apart from their bills and never counts as income." back="/credit/loans" backLabel="Cash lent">
       <button erp-button type="button" (click)="reset()">New <kbd>Alt N</kbd></button>
-      <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">Lend <kbd>Ctrl S</kbd></button>
     </erp-page-header>
+
+    @if (done(); as l) {
+      <erp-saved-bar [title]="l.doc_no + ' saved, ' + money(l.principal) + ' lent'" [detail]="doneText()" (closed)="done.set(null)">
+        @if (canView()) {
+          <a erp-button size="sm" [routerLink]="['/credit/loans', l.id]">Open loan</a>
+        }
+      </erp-saved-bar>
+    }
 
     <div class="doc-split">
       <div class="doc-stack">
@@ -88,7 +95,7 @@ import { LoanFrequency, LoanResult, LoanSummary, LoansApi, defaultFirstDue, loan
           </div>
         </erp-card>
 
-        <erp-card [title]="saved() ? 'Repayment plan of ' + saved()!.doc_no : 'Repayment plan'" [flush]="true">
+        <erp-card title="Repayment plan" [flush]="true">
           @if (plan().length) {
             <table class="erp-table">
               <thead>
@@ -112,55 +119,6 @@ import { LoanFrequency, LoanResult, LoanSummary, LoansApi, defaultFirstDue, loan
             <p class="muted pad">Enter the amount to see when each installment is due.</p>
           }
         </erp-card>
-
-        @if (canSeeSummary()) {
-          <erp-card title="Money lent and recovered" [flush]="true">
-            @if (summaryLoading() && !summary()) {
-              <div class="pad"><erp-skeleton [lines]="3" height="28px" /></div>
-            } @else if (summaryError(); as p) {
-              <div class="pad">
-                <div class="note note-danger" role="alert">
-                  <strong>{{ p.title }}</strong>
-                  <button erp-button size="sm" type="button" (click)="loadSummary()">Try again</button>
-                </div>
-              </div>
-            } @else if (!summary()?.rows?.length) {
-              <p class="muted pad">No money has been lent yet.</p>
-            } @else {
-              <table class="erp-table">
-                <thead>
-                  <tr>
-                    <th>Customer</th>
-                    <th class="num">Lent</th>
-                    <th class="num">Recovered</th>
-                    <th class="num">Outstanding</th>
-                    <th class="num">Overdue</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  @for (r of summary()!.rows; track r.party_id) {
-                    <tr>
-                      <td><a [routerLink]="['/credit/customers', r.party_id]">{{ r.party_name }}</a></td>
-                      <td class="num">{{ r.lent | money }}</td>
-                      <td class="num">{{ r.recovered | money }}</td>
-                      <td class="num">{{ r.outstanding | money }}</td>
-                      <td class="num" [class.bad]="isOverdue(r.overdue)">{{ r.overdue | money }}</td>
-                    </tr>
-                  }
-                </tbody>
-                <tfoot>
-                  <tr>
-                    <td>Total</td>
-                    <td class="num">{{ summary()!.lent | money }}</td>
-                    <td class="num">{{ summary()!.recovered | money }}</td>
-                    <td class="num">{{ summary()!.outstanding | money }}</td>
-                    <td></td>
-                  </tr>
-                </tfoot>
-              </table>
-            }
-          </erp-card>
-        }
       </div>
 
       <erp-card title="Summary">
@@ -177,8 +135,8 @@ import { LoanFrequency, LoanResult, LoanSummary, LoansApi, defaultFirstDue, loan
               <dd>{{ plan()[plan().length - 1].due }}</dd>
             }
           </dl>
-          <p class="muted small">The customer pays it back from Receive Payment, choosing "Loan repayment".</p>
-          <button erp-button variant="primary" size="lg" type="button" [loading]="saving()" (click)="save()">Lend</button>
+          <p class="muted small">The customer pays it back through Receive Payment, for a loan repayment.</p>
+          <button erp-button variant="primary" size="lg" type="button" [loading]="saving()" (click)="save()">Lend cash <kbd>Ctrl S</kbd></button>
         </div>
       </erp-card>
     </div>
@@ -190,12 +148,6 @@ import { LoanFrequency, LoanResult, LoanSummary, LoansApi, defaultFirstDue, loan
     .small {
       margin: 0;
       font-size: 12px;
-    }
-    .bad {
-      color: var(--danger);
-    }
-    tfoot td {
-      font-weight: 600;
     }
   `,
 })
@@ -215,7 +167,10 @@ export class LendCashPage {
     { value: 'monthly' as LoanFrequency, label: 'Month' },
     { value: 'weekly' as LoanFrequency, label: 'Week' },
   ];
-  protected readonly canSeeSummary = computed(() => this.auth.can('reports.credit.view'));
+  protected readonly canView = computed(() => this.auth.can('sales.loan.view'));
+  protected readonly money = formatMoney;
+  /** `?party_id=`: the customer the loan is for (from their account). */
+  readonly party_id = input<string>('');
 
   protected readonly customer = signal<PartyRef | null>(null);
   protected readonly amount = signal('');
@@ -233,19 +188,13 @@ export class LendCashPage {
   private idempotencyKey = newIdempotencyKey();
   private readonly customerBox = viewChild<AutocompleteComponent<PartyRef>>('customerBox');
 
-  protected readonly summary = signal<LoanSummary | null>(null);
-  protected readonly summaryLoading = signal(false);
-  protected readonly summaryError = signal<ProblemDetails | null>(null);
-
-  /** The loan just saved, until a new amount is typed. */
-  protected readonly saved = computed(() => (this.amount() === '' ? this.done() : null));
-
-  /** The plan as saved, or the preview of what will be saved. */
-  protected readonly plan = computed(() => {
-    const d = this.saved();
-    if (d) return d.schedule.map((s) => ({ no: s.installment_no, due: dateOnly(s.due_date), amount: s.amount }));
-    return loanSchedule(this.amount(), parseInt(this.installments(), 10), this.frequency() ?? 'monthly', this.firstDue());
+  protected readonly doneText = computed(() => {
+    const s = this.done()?.schedule ?? [];
+    return s.length ? `${s.length} installment${s.length === 1 ? '' : 's'}, the first due ${dateOnly(s[0].due_date)}.` : '';
   });
+
+  /** The preview of what will be saved. */
+  protected readonly plan = computed(() => loanSchedule(this.amount(), parseInt(this.installments(), 10), this.frequency() ?? 'monthly', this.firstDue()));
 
   constructor() {
     inject(ShortcutService).registerFor(inject(DestroyRef), [
@@ -258,28 +207,11 @@ export class LendCashPage {
       const freq = this.frequency() ?? 'monthly';
       untracked(() => this.firstDue.set(defaultFirstDue(date, freq)));
     });
-    this.loadSummary();
-    setTimeout(() => this.customerBox()?.focus());
-  }
-
-  protected loadSummary(): void {
-    if (!this.canSeeSummary()) return;
-    this.summaryLoading.set(true);
-    this.summaryError.set(null);
-    this.api.summary().subscribe({
-      next: (s) => {
-        this.summary.set(s);
-        this.summaryLoading.set(false);
-      },
-      error: (e: unknown) => {
-        this.summaryError.set(toProblem(e));
-        this.summaryLoading.set(false);
-      },
+    effect(() => {
+      const id = this.party_id();
+      if (id) untracked(() => this.lookups.party(id).subscribe({ next: (p) => this.customer.set(p), error: () => undefined }));
     });
-  }
-
-  protected isOverdue(v: string): boolean {
-    return dec(v || '0').gt(0);
+    setTimeout(() => this.customerBox()?.focus());
   }
 
   private validate(): Record<string, string> {
@@ -301,7 +233,6 @@ export class LendCashPage {
       this.toast.warning('Cannot lend yet', Object.values(errors)[0]);
       return;
     }
-    const who = this.customer()!.name;
     const body = loanBody({
       customerId: this.customer()!.id,
       date: this.docDate(),
@@ -315,10 +246,8 @@ export class LendCashPage {
     this.saving.set(true);
     this.api.lend(body, this.idempotencyKey).subscribe({
       next: (loan) => {
-        this.toast.success(`${loan.doc_no}: ${formatMoney(loan.principal)} lent to ${who}`, `${loan.schedule.length} installment${loan.schedule.length === 1 ? '' : 's'}, the first due ${dateOnly(loan.schedule[0]?.due_date)}.`);
         this.done.set(loan);
         this.clearForm();
-        this.loadSummary();
       },
       error: (e: unknown) => {
         const p = toProblem(e);
@@ -330,7 +259,7 @@ export class LendCashPage {
     });
   }
 
-  /** Empties the form but keeps the saved plan on screen. */
+  /** Empties the form; what was saved stays named above it. */
   private clearForm(): void {
     this.idempotencyKey = newIdempotencyKey();
     this.customer.set(null);

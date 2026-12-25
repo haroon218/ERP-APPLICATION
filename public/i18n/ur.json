@@ -134,7 +134,6 @@
       "writeOff": "نقصان درج کریں",
       "unpack": "کٹ کھولیں",
       "onApproval": "منظوری پر مال",
-      "lendCash": "نقد قرض دیں",
       "invoices": "انوائسز",
       "returns": "واپسی",
       "expenses": "اخراجات",
@@ -206,7 +205,8 @@
       "goodsReceipts": "مال کی وصولی",
       "gate": "گیٹ",
       "qualityCheck": "معیار کی جانچ",
-      "kits": "کٹس"
+      "kits": "کٹس",
+      "cashLent": "دیا گیا نقد قرض"
     },
     "sub": {
       "everyday": "روزمرہ",
