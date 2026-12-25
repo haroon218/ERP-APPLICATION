@@ -64,7 +64,7 @@ import { Routing, ShopfloorApi } from './shopfloor.api';
     </erp-dialog>
   `,
   styles: `
-    .stack { display: grid; gap: var(--sp-4); }
+    .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--sp-3) var(--sp-4); }
     h3 { margin: 0 0 8px; font-size: 14px; }
     .line { display: flex; gap: 12px; align-items: flex-start; }

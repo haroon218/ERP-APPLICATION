@@ -69,7 +69,7 @@ export class JournalListPage {
 
   protected readonly columns: GridColumn<JournalSummary>[] = [
     { field: 'doc_no', header: 'Journal', width: '130px' },
-    { field: 'doc_date', header: 'Date', type: 'date', width: '110px' },
+    { field: 'doc_date', header: 'Date', type: 'date', width: '130px' },
     { field: 'source_type', header: 'From', width: '180px', format: journalSource },
     { field: 'memo', header: 'Note', format: (j) => j.memo ?? '' },
     { field: 'total', header: 'Amount', type: 'money', width: '140px' },

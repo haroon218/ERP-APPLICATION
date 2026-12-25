@@ -76,7 +76,7 @@ export class WorkOrderListPage {
 
   protected readonly columns: GridColumn<WorkOrderSummary>[] = [
     { field: 'doc_no', header: 'Work order', width: '140px' },
-    { field: 'date', header: 'Date', type: 'date', width: '110px' },
+    { field: 'date', header: 'Date', type: 'date', width: '130px' },
     { field: 'item_name', header: 'Item', format: (r) => `${r.item_name} (${r.item_code})` },
     { field: 'qty_planned', header: 'Planned', type: 'qty' },
     { field: 'qty_done', header: 'Made', type: 'qty', format: (r) => `${formatQty(r.qty_done)} (${madePct(r)}%)` },
