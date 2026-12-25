@@ -482,7 +482,9 @@ export class PosPage {
       {
         combo: 'alt+g',
         description: 'Menu grid',
-        handler: ignoreWhilePin(() => this.setView(this.view() === 'items' ? 'cart' : 'items')),
+        handler: ignoreWhilePin(() => {
+          if (!this.modal()) this.setView(this.view() === 'items' ? 'cart' : 'items');
+        }),
       },
       {
         combo: 'alt+b',

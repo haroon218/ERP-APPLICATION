@@ -39,7 +39,7 @@ import { TenderMethod } from './pos.api';
                 inputmode="decimal"
                 [attr.aria-label]="'pos.tender.' + t.method | transloco"
                 [value]="amountOf(t.method)"
-                (input)="set(t.method, $any($event.target).value)"
+                (input)="type(t.method, $any($event.target))"
                 (focus)="active.set(t.method); fresh = true; $any($event.target).select()"
               />
             </div>
@@ -214,6 +214,12 @@ export class PosPayComponent {
     this.tenders.set(fillTender(this.tenders(), method, this.total()));
     const i = this.tenderList().findIndex((t) => t.method === method);
     queueMicrotask(() => this.amounts()[i]?.nativeElement.select());
+  }
+
+  /** Only money goes in the box; anything else (a letter, a scanned card) leaves it as it was. */
+  protected type(method: TenderMethod, box: HTMLInputElement): void {
+    if (/^\d*\.?\d{0,2}$/.test(box.value.replace(/,/g, '').trim())) this.set(method, box.value);
+    else box.value = this.amountOf(method);
   }
 
   protected set(method: TenderMethod, raw: string): void {

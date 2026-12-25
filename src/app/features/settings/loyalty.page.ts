@@ -70,7 +70,7 @@ export function pointsFor(p: ProgramDraft, amount: string): string {
         </div>
         <label class="check"><input type="checkbox" [checked]="p().is_active" (change)="set({ is_active: $any($event.target).checked })" /> {{ 'settings.loyalty.active' | transloco }}</label>
         @if (problem(); as k) {
-          <div class="note note-warning">{{ 'settings.loyalty.problems.' + k | transloco }}</div>
+          @if (touched()) {<div class="note note-warning">{{ 'settings.loyalty.problems.' + k | transloco }}</div>}
         } @else {
           <div class="note note-info">{{ 'settings.loyalty.example' | transloco: { points: example(), value: exampleValue() } }}</div>
         }
@@ -119,6 +119,8 @@ export class LoyaltyPage {
   private readonly t = translator('settings');
 
   protected readonly p = signal<ProgramDraft>({ points_per_unit: '', point_value: '', min_redeem_points: '0', is_active: true, version: 0 });
+  /** A new form does not start with a warning. */
+  protected readonly touched = signal(false);
   protected readonly saving = signal(false);
   protected readonly saveError = signal<ProblemDetails | null>(null);
   protected readonly code = signal('');
@@ -188,6 +190,7 @@ export class LoyaltyPage {
   }
 
   protected set(patch: Partial<ProgramDraft>): void {
+    this.touched.set(true);
     this.p.update((x) => ({ ...x, ...patch }));
   }
 
