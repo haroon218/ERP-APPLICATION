@@ -1,5 +1,6 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, input, signal } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Router } from '@angular/router';
+import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
 import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { ToastService } from '../../core/notify/toast.service';
@@ -24,6 +25,7 @@ import { dec, formatMoney, sum, toFixed, toMoneyString } from '../../shared/util
 import { ItemLine, blankItemLine, defaultsFor, isFilled, linePrecision, lineUnit, priceIn, reconcileLines, uomOf, uomOptions } from '../../shared/util/doc-lines';
 import { today } from '../../shared/util/load';
 import { submitState } from '../../shared/util/submit';
+import { lineDiscount } from './line-discount';
 import { DocLine, SalesDocsApi } from './orders.api';
 
 /** Lines for a quotation or order; a blank price is left for the server (the customer's price list). */
@@ -32,7 +34,7 @@ export function docLines(rows: ItemLine[]): DocLine[] {
     .filter((l) => l.item)
     .map((l) => {
       const u = lineUnit(l);
-      return { item_id: l.item!.id, qty: l.qty, uom_id: u.id, uom: u.code, unit_price: l.price === '' ? undefined : toMoneyString(l.price) };
+      return { item_id: l.item!.id, qty: l.qty, uom_id: u.id, uom: u.code, unit_price: l.price === '' ? undefined : toMoneyString(l.price), discount: lineDiscount(l) ? toMoneyString(lineDiscount(l)) : undefined };
     });
 }
 
@@ -44,7 +46,6 @@ export function docLines(rows: ItemLine[]): DocLine[] {
   selector: 'erp-sales-doc-form-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    RouterLink,
     MoneyPipe,
     AutocompleteComponent,
     ButtonComponent,
@@ -58,10 +59,7 @@ export function docLines(rows: ItemLine[]): DocLine[] {
     SelectComponent,
   ],
   template: `
-    <erp-page-header [title]="isOrder() ? 'New sales order' : 'New quotation'" [subtitle]="isOrder() ? 'Stock is reserved for the customer until it is delivered.' : 'Prices offered to a customer. Nothing is reserved or posted.'">
-      <a erp-button [routerLink]="isOrder() ? '/sales/orders' : '/sales/quotations'">Cancel</a>
-      <button erp-button variant="primary" type="button" [loading]="submit.saving()" (click)="save()">Save <kbd>Ctrl S</kbd></button>
-    </erp-page-header>
+    <erp-page-header [title]="isOrder() ? 'New sales order' : 'New quotation'" [subtitle]="isOrder() ? 'Stock is reserved for the customer until it is delivered.' : 'Prices offered to a customer. Nothing is reserved or posted.'" [back]="isOrder() ? '/sales/orders' : '/sales/quotations'" [backLabel]="isOrder() ? 'Sales orders' : 'Quotations'" />
 
     @if (loadError(); as err) {
       <erp-error-state [problem]="err" (retry)="load()" />
@@ -107,13 +105,17 @@ export function docLines(rows: ItemLine[]): DocLine[] {
         <erp-card title="Total">
           <div class="doc-stack">
             <dl class="totals">
-              <dt>Lines</dt>
-              <dd>{{ filled() }}</dd>
+              <dt>{{ filled() === 1 ? '1 item' : filled() + ' items' }}</dt>
+              <dd>{{ gross() | money }}</dd>
+              @if (hasDiscount()) {
+                <dt>Discount</dt>
+                <dd>−{{ discount() | money }}</dd>
+              }
               <dt class="grand">Before tax</dt>
               <dd class="grand">{{ total() | money: 2 : ctx.currency() }}</dd>
             </dl>
             <p class="muted small">Tax is added by the item's tax group when saved. A blank price takes the customer's price list.</p>
-            <button erp-button variant="primary" size="lg" type="button" [loading]="submit.saving()" (click)="save()">{{ isOrder() ? 'Save order' : 'Save quotation' }}</button>
+            <button erp-button variant="primary" size="lg" type="button" [loading]="submit.saving()" (click)="save()">{{ isOrder() ? 'Save order' : 'Save quotation' }} <kbd>Ctrl S</kbd></button>
           </div>
         </erp-card>
       </div>
@@ -144,6 +146,8 @@ export class SalesDocFormPage {
   protected readonly ctx = inject(ContextStore);
   protected readonly lookups = inject(LookupApi);
 
+  /** `?customer_id=`: the customer the document starts with. */
+  readonly customer_id = input<string>('');
   readonly mode = input<'quotation' | 'order'>('quotation');
   protected readonly isOrder = computed(() => this.mode() === 'order');
 
@@ -165,18 +169,29 @@ export class SalesDocFormPage {
 
   protected readonly warehouseOptions = computed(() => warehouseOptionsFor(this.warehouses(), this.ctx.branchId()));
   protected readonly filled = computed(() => this.rows().filter(isFilled).length);
-  protected readonly total = computed(() => toFixed(sum(this.rows().filter(isFilled).map((l) => l.amount || '0')), 2));
+  protected readonly gross = computed(() => toFixed(sum(this.rows().filter(isFilled).map((l) => l.amount || '0')), 2));
+  protected readonly discount = computed(() => toFixed(sum(this.rows().filter(isFilled).map(lineDiscount)), 2));
+  protected readonly hasDiscount = computed(() => dec(this.discount()).gt(0));
+  protected readonly total = computed(() => toFixed(dec(this.gross()).minus(dec(this.discount())), 2));
+  private readonly canDiscount = inject(AuthStore).can('sales.discount.apply');
 
   protected readonly columns: LineColumn<ItemLine>[] = [
     { key: 'item', header: 'Item', type: 'lookup', search: this.lookups.searchItems, display: itemLabel, detail: itemDetail, placeholder: 'Type name, code or scan', error: (_, i) => this.errors()[`lines[${i}].item_id`] },
-    { key: 'uom_id', header: 'Unit', type: 'select', width: '110px', options: (r) => uomOptions(r.item) },
-    { key: 'qty', header: 'Qty', type: 'decimal', width: '120px', precision: linePrecision, error: (_, i) => this.errors()[`lines[${i}].qty`] },
-    { key: 'price', header: 'Price', type: 'decimal', width: '130px', precision: 4 },
-    { key: 'amount', header: 'Amount', type: 'readonly', width: '130px', numeric: true, format: (r) => (r.amount ? formatMoney(r.amount) : '') },
+    { key: 'uom_id', header: 'Unit', type: 'select', width: '84px', options: (r) => uomOptions(r.item) },
+    { key: 'qty', header: 'Qty', type: 'decimal', width: '84px', precision: linePrecision, error: (_, i) => this.errors()[`lines[${i}].qty`] },
+    { key: 'price', header: 'Price', type: 'decimal', width: '100px', precision: 4 },
+    ...(this.canDiscount
+      ? [{ key: 'discount', header: 'Discount', type: 'decimal' as const, width: '90px', precision: 2, enabled: (r: ItemLine) => !!r.item, error: (_: ItemLine, i: number) => this.errors()[`lines[${i}].discount`] }]
+      : []),
+    { key: 'amount', header: 'Amount', type: 'readonly', width: '110px', numeric: true, format: (r) => (r.amount ? formatMoney(dec(r.amount).minus(dec(lineDiscount(r)))) : '') },
   ];
 
   constructor() {
     inject(ShortcutService).registerFor(inject(DestroyRef), [{ combo: 'ctrl+s', description: 'Save', handler: () => this.save() }]);
+    effect(() => {
+      const id = this.customer_id();
+      if (id) untracked(() => this.lookups.party(id).subscribe({ next: (p) => this.customer.set(p), error: () => undefined }));
+    });
     this.load();
   }
 
@@ -217,6 +232,7 @@ export class SalesDocFormPage {
     if (!this.rows().some((l) => l.item)) errors['lines'] = 'Add at least one item.';
     this.rows().forEach((l, i) => {
       if (l.item && (l.qty === '' || dec(l.qty).lte(0))) errors[`lines[${i}].qty`] = 'Enter a quantity.';
+      if (l.item && l.amount && dec(lineDiscount(l)).gt(dec(l.amount))) errors[`lines[${i}].discount`] = 'More than the line is worth.';
     });
     return errors;
   }

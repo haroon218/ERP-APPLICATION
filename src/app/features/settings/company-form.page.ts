@@ -17,6 +17,9 @@ import {
   PageHeaderComponent,
   SelectComponent,
   SkeletonComponent,
+  FormActionsComponent,
+  FormSectionComponent,
+  ProblemNoteComponent,
 } from '../../shared/ui';
 import {
   Company,
@@ -31,7 +34,7 @@ import {
   timeZones,
   validateCompany,
 } from './settings.api';
-import { SETTINGS_FORM_STYLES, problemText } from './settings-shared';
+import { RECORD_FORM_STYLES, problemText } from './settings-shared';
 
 /** Settings → Companies → new or edit. A new company comes with a Head Office branch and a Main warehouse. */
 @Component({
@@ -40,6 +43,9 @@ import { SETTINGS_FORM_STYLES, problemText } from './settings-shared';
   imports: [
     TranslocoPipe,
     RouterLink,
+    ProblemNoteComponent,
+    FormSectionComponent,
+    FormActionsComponent,
     ButtonComponent,
     CardComponent,
     ErrorStateComponent,
@@ -50,11 +56,7 @@ import { SETTINGS_FORM_STYLES, problemText } from './settings-shared';
     SkeletonComponent,
   ],
   template: `
-    <erp-page-header [title]="(id() ? 'settings.companies.edit' : 'settings.companies.new') | transloco" [subtitle]="before()?.name ?? ''">
-      <a erp-button routerLink="/settings/companies">{{ 'common.cancel' | transloco }}</a>
-      @if (!locked()) {
-        <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">{{ 'common.save' | transloco }} <kbd>Ctrl S</kbd></button>
-      }
+    <erp-page-header [title]="before()?.name ?? ((id() ? 'settings.companies.edit' : 'settings.companies.new') | transloco)" [subtitle]="before()?.code ?? ''" back="/settings/companies" [backLabel]="'settings.companies.title' | transloco">
     </erp-page-header>
 
     @if (loadError(); as err) {
@@ -63,17 +65,7 @@ import { SETTINGS_FORM_STYLES, problemText } from './settings-shared';
       <erp-card><erp-skeleton [lines]="6" height="36px" /></erp-card>
     } @else {
       <form class="doc-stack" (submit)="$event.preventDefault(); save()" novalidate>
-        @if (saveError(); as p) {
-          <div class="note note-danger" role="alert">
-            <strong>{{ p.title }}</strong>
-            @if (p.detail) {
-              <span>{{ p.detail }}</span>
-            }
-            @if (p.fix) {
-              <span>{{ p.fix }}</span>
-            }
-          </div>
-        }
+        <erp-problem-note [problem]="saveError()" />
         @if (locked()) {
           <div class="note note-info">{{ 'settings.viewOnly' | transloco }}</div>
         }
@@ -81,8 +73,8 @@ import { SETTINGS_FORM_STYLES, problemText } from './settings-shared';
           <div class="note note-info">{{ 'settings.companies.createsWith' | transloco }}</div>
         }
 
-        <erp-card [title]="'settings.companies.cardCompany' | transloco">
-          <div class="doc-head">
+        <erp-card [flush]="true">
+          <erp-form-section [title]="'settings.sec.company' | transloco" [help]="'settings.sec.companyHelp' | transloco">
             <erp-form-field [label]="'settings.field.code' | transloco" [required]="!id()" [hint]="id() ? '' : ('settings.companies.codeHint' | transloco)" [error]="errors()['code']">
               @if (id()) {
                 <span class="readonly">{{ v().code }}</span>
@@ -102,11 +94,8 @@ import { SETTINGS_FORM_STYLES, problemText } from './settings-shared';
             <erp-form-field [label]="'settings.field.country' | transloco" [hint]="'settings.companies.countryHint' | transloco" [error]="errors()['country']">
               <erp-input [value]="v().country" (valueChange)="set('country', $event)" [invalid]="!!errors()['country']" [disabled]="locked()" [ariaLabel]="'settings.field.country' | transloco" />
             </erp-form-field>
-          </div>
-        </erp-card>
-
-        <erp-card [title]="'settings.companies.cardMoney' | transloco">
-          <div class="doc-head">
+          </erp-form-section>
+          <erp-form-section [title]="'settings.sec.money' | transloco" [help]="'settings.sec.moneyHelp' | transloco">
             <erp-form-field [label]="'settings.field.currency' | transloco" [required]="!id()" [hint]="id() ? ('settings.companies.currencyFixed' | transloco) : ('settings.companies.currencyHint' | transloco)" [error]="errors()['base_currency']">
               @if (id()) {
                 <span class="readonly">{{ v().base_currency }}</span>
@@ -125,6 +114,8 @@ import { SETTINGS_FORM_STYLES, problemText } from './settings-shared';
                 <erp-select [options]="valuations()" [value]="v().valuation" (valueChange)="set('valuation', $event ?? 'wavg')" [disabled]="locked()" [ariaLabel]="'settings.field.valuation' | transloco" />
               </erp-form-field>
             }
+          </erp-form-section>
+          <erp-form-section [title]="'settings.sec.brand' | transloco" [help]="'settings.sec.brandHelp' | transloco">
             <erp-form-field [label]="'settings.field.brandColor' | transloco" [hint]="'settings.companies.colorHint' | transloco" [error]="errors()['brand_color']">
               <div class="color">
                 <erp-input [value]="v().brand_color" (valueChange)="set('brand_color', $event)" [invalid]="!!errors()['brand_color']" [disabled]="locked()" [ariaLabel]="'settings.field.brandColor' | transloco" />
@@ -133,29 +124,33 @@ import { SETTINGS_FORM_STYLES, problemText } from './settings-shared';
                 }
               </div>
             </erp-form-field>
-          </div>
+          </erp-form-section>
+          @if (!id()) {
+            <erp-form-section [title]="'settings.sec.template' | transloco" [help]="'settings.sec.templateHelp' | transloco">
+              <erp-form-field [label]="'settings.field.industry' | transloco" [error]="errors()['industry_template']">
+                <erp-select [options]="templateOptions()" [value]="v().industry_template" (valueChange)="set('industry_template', $event ?? '')" [ariaLabel]="'settings.field.industry' | transloco" />
+              </erp-form-field>
+              @if (template(); as tpl) {
+                <p class="muted tpl full">{{ tpl.description }}</p>
+              }
+            </erp-form-section>
+          } @else if (before()?.industry_template; as code) {
+            <erp-form-section [title]="'settings.sec.template' | transloco" [help]="'settings.sec.templateHelp' | transloco">
+              <span class="readonly">{{ code }}</span>
+            </erp-form-section>
+          }
         </erp-card>
-
-        @if (!id()) {
-          <erp-card [title]="'settings.companies.cardTemplate' | transloco">
-            <erp-form-field [label]="'settings.field.industry' | transloco" [hint]="'settings.companies.industryHint' | transloco" [error]="errors()['industry_template']">
-              <erp-select [options]="templateOptions()" [value]="v().industry_template" (valueChange)="set('industry_template', $event ?? '')" [ariaLabel]="'settings.field.industry' | transloco" />
-            </erp-form-field>
-            @if (template(); as tpl) {
-              <p class="muted tpl">{{ tpl.description }}</p>
-            }
-          </erp-card>
-        }
-        @if (before()?.industry_template; as code) {
-          <erp-card [title]="'settings.companies.cardTemplate' | transloco">
-            <span class="readonly">{{ code }}</span>
-          </erp-card>
+        @if (!locked()) {
+          <erp-form-actions>
+            <a erp-button routerLink="/settings/companies">{{ 'common.cancel' | transloco }}</a>
+            <button erp-button variant="primary" type="submit" [loading]="saving()">{{ 'common.save' | transloco }} <kbd>Ctrl S</kbd></button>
+          </erp-form-actions>
         }
       </form>
     }
   `,
   styles: [
-    SETTINGS_FORM_STYLES,
+    RECORD_FORM_STYLES,
     `
       .color {
         display: flex;
@@ -173,7 +168,7 @@ import { SETTINGS_FORM_STYLES, problemText } from './settings-shared';
         flex: none;
       }
       .tpl {
-        margin-block: var(--sp-2) 0;
+        margin: 0;
       }
     `,
   ],

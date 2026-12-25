@@ -1,12 +1,14 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe, provideTranslocoScope } from '@jsverse/transloco';
+import { AuthStore } from '../../core/auth/auth.store';
 import { ProblemDetails, fieldErrors, toProblem } from '../../core/errors/problem';
 import { newIdempotencyKey } from '../../core/http/interceptors';
 import { translator } from '../../core/i18n/translator';
 import { ToastService } from '../../core/notify/toast.service';
 import { ShortcutService } from '../../core/shortcuts/shortcut.service';
 import { LookupApi, PAYMENT_METHODS, PartyRef, PaymentMethod, partyDetail, partyLabel } from '../../shared/data/lookup.api';
+import { PrintService } from '../../shared/data/print.service';
 import { opt } from '../../shared/util/body';
 import { MoneyPipe } from '../../shared/pipes/format.pipes';
 import {
@@ -32,6 +34,7 @@ import {
 } from '../../shared/util/allocation';
 import { dec, formatMoney, sum, toFixed, toMoneyString } from '../../shared/util/decimal';
 import { loadState, today } from '../../shared/util/load';
+import { SavedBarComponent } from '../sales/saved-bar';
 import { CreditApi, CreditSummary, ReceiptRequest } from './credit.api';
 
 export type ReceiptPurpose = 'bills' | 'loan';
@@ -70,14 +73,23 @@ export type { PreviewRow } from '../../shared/util/allocation';
     FormFieldComponent,
     InputComponent,
     PageHeaderComponent,
+    SavedBarComponent,
     SelectComponent,
     SkeletonComponent,
   ],
   template: `
     <erp-page-header [title]="'credit.receive.title' | transloco" [subtitle]="'credit.receive.subtitle' | transloco">
       <button erp-button type="button" (click)="reset()">{{ 'credit.receive.new' | transloco }} <kbd>Alt N</kbd></button>
-      <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">{{ 'credit.receive.save' | transloco }} <kbd>Ctrl S</kbd></button>
     </erp-page-header>
+
+    @if (saved(); as s) {
+      <erp-saved-bar [title]="s.title" [detail]="s.detail" [closeLabel]="'credit.receive.close' | transloco" (closed)="saved.set(null)">
+        @if (canPrint) {
+          <button erp-button size="sm" type="button" [loading]="print.busy()" (click)="print.print('acct.payment', s.id)">{{ 'credit.receive.print' | transloco }}</button>
+        }
+        <a erp-button size="sm" [routerLink]="['/credit/customers', s.customer]">{{ 'credit.receive.openAccount' | transloco }}</a>
+      </erp-saved-bar>
+    }
 
     <div class="doc-split">
       <div class="doc-stack">
@@ -204,9 +216,9 @@ export type { PreviewRow } from '../../shared/util/allocation';
             <dd class="grand">{{ remaining() | money }}</dd>
           </dl>
           @if (customer(); as c) {
-            <a [routerLink]="['/credit/customers', c.id]">{{ 'credit.receive.openKhata' | transloco }}</a>
+            <a [routerLink]="['/credit/customers', c.id]">{{ 'credit.receive.openAccount' | transloco }}</a>
           }
-          <button erp-button variant="primary" size="lg" type="button" [loading]="saving()" (click)="save()">{{ 'credit.receive.savePayment' | transloco }}</button>
+          <button erp-button variant="primary" size="lg" type="button" [loading]="saving()" (click)="save()">{{ 'credit.receive.savePayment' | transloco }} <kbd>Ctrl S</kbd></button>
         </div>
       </erp-card>
     </div>
@@ -240,6 +252,13 @@ export class ReceivePaymentPage {
 
   /** Optional `?party_id=` to start with a customer chosen (from the khata screen). */
   readonly party_id = input<string>('');
+
+  /** Optional `?purpose=loan` to start on a loan repayment. */
+  readonly startPurpose = input<string>('', { alias: 'purpose' });
+  protected readonly print = inject(PrintService);
+  private readonly auth = inject(AuthStore);
+  protected readonly canPrint = this.auth.can('acct.receipt.print') || this.auth.can('acct.payment.print');
+  protected readonly saved = signal<{ id: string; customer: string; title: string; detail: string } | null>(null);
 
   protected readonly partyLabel = partyLabel;
   protected readonly partyDetail = partyDetail;
@@ -323,7 +342,7 @@ export class ReceivePaymentPage {
       return;
     }
     this.open.run(this.api.summary(c.id), (s) => {
-      this.purpose.set(defaultPurpose(s));
+      this.purpose.set(this.startPurpose() === 'loan' && dec(s.loan_balance || '0').gt(0) ? 'loan' : defaultPurpose(s));
       setTimeout(() => this.amountBox()?.focus());
     });
   }
@@ -393,12 +412,12 @@ export class ReceivePaymentPage {
       next: (res) => {
         const t = this.t();
         const name = this.customer()!.name;
-        if (loan) {
-          this.toast.success(t('credit.receive.loanSaved', { no: res.doc_no }), t('credit.receive.loanNowOwes', { name, amount: formatMoney(res.party_balance) }));
-        } else {
-          this.toast.success(t('credit.receive.saved', { no: res.doc_no }), t('credit.receive.nowOwes', { name, amount: formatMoney(res.party_balance) }));
-        }
+        const amount = formatMoney(res.party_balance);
+        const saved = loan
+          ? { title: t('credit.receive.loanSaved', { no: res.doc_no }), detail: t('credit.receive.loanNowOwes', { name, amount }) }
+          : { title: t('credit.receive.saved', { no: res.doc_no }), detail: t('credit.receive.nowOwes', { name, amount }) };
         this.reset();
+        this.saved.set({ id: res.id, customer: body.customer_id, ...saved });
       },
       error: (e: unknown) => {
         const p = toProblem(e);
@@ -418,6 +437,7 @@ export class ReceivePaymentPage {
     this.errors.set({});
     this.saveError.set(null);
     this.saving.set(false);
+    this.saved.set(null);
     setTimeout(() => this.customerBox()?.focus());
   }
 }

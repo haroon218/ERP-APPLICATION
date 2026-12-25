@@ -34,7 +34,7 @@ const SCREEN_ICON: Record<string, IconName> = {
   '/sales/recurring': 'refresh',
   '/credit/receive': 'cash',
   '/credit/due': 'clock',
-  '/credit/lend': 'card',
+  '/credit/loans': 'card',
   '/sales/routes': 'route',
   '/sales/commissions': 'percent',
   '/kds': 'pot',
@@ -125,7 +125,10 @@ const SCREEN_ICON: Record<string, IconName> = {
   '/settings/payment-terms': 'calendar',
   '/settings/users': 'users',
   '/settings/roles': 'shield',
+  '/settings/sign-in-security': 'lock',
+  '/settings/audit-log': 'history',
   '/settings/pos-registers': 'till',
+  '/settings/offline-receipts': 'clock',
   '/settings/fiscal': 'print',
   '/settings/print-layouts': 'file',
   '/settings/extra-fields': 'form',
@@ -133,6 +136,7 @@ const SCREEN_ICON: Record<string, IconName> = {
   '/settings/import': 'upload',
   '/settings/api-keys': 'key',
   '/settings/webhooks': 'plug',
+  '/settings/background-jobs': 'clock',
 };
 
 export function screenIcon(route: string): IconName {

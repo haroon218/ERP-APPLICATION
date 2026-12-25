@@ -91,19 +91,97 @@ export function screenSections(grantable: ReadonlySet<string>, nav: NavGroup[] =
     .filter((s) => s.screens.length > 0);
 }
 
+/** The actions every record type can have, in the order the editor shows them; the rest are special ones. */
+export const BASE_ACTIONS = ['view', 'create', 'edit', 'delete', 'approve', 'post', 'cancel', 'print', 'export'] as const;
+
+export type AccessLevel = 'none' | 'view' | 'some' | 'all';
+
+/** One record type of a module: its everyday actions by column, and the actions only it has. */
+export interface AccessRow {
+  resource: string;
+  label: string;
+  base: Partial<Record<string, string>>;
+  special: { code: string; label: string }[];
+}
+
+export interface AccessModule {
+  module: string;
+  permissions: string[];
+  rows: AccessRow[];
+  /** Menu entries that open with a permission of this module. */
+  screens: ScreenChoice[];
+}
+
+const words = (s: string): string => s.replace(/_/g, ' ');
+const sentence = (s: string): string => `${s.charAt(0).toUpperCase()}${s.slice(1)}`;
+
+/** Order of the modules in the editor, the same as the menu; an unknown one comes last. */
+const MODULE_ORDER = ['sales', 'pos', 'inventory', 'purchase', 'wms', 'mfg', 'projects', 'acct', 'hr', 'payroll', 'reports', 'core', 'audit'];
+const orderOf = (m: string): number => (MODULE_ORDER.indexOf(m) + 1 || 99);
+
+/** Permissions that only let someone look: every report too, but not saving or sending one. */
+export function isView(code: string): boolean {
+  return code.split('.')[2] === 'view';
+}
+
+export function accessLevel(permissions: readonly string[], held: ReadonlySet<string>): AccessLevel {
+  const on = permissions.filter((p) => held.has(p));
+  if (!on.length) return 'none';
+  if (on.length === permissions.length) return 'all';
+  const views = permissions.filter(isView);
+  return on.length === views.length && on.every(isView) ? 'view' : 'some';
+}
+
+/** Gives a module one level: other modules keep what they have. */
+export function setLevel(perms: readonly string[], module: readonly string[], level: 'none' | 'view' | 'all'): string[] {
+  const out = new Set(perms);
+  for (const p of module) {
+    if (level === 'all' || (level === 'view' && isView(p))) out.add(p);
+    else out.delete(p);
+  }
+  return [...out].sort();
+}
+
+/**
+ * What the role editor lists. A module switched off for the company (all its permissions denied) is
+ * left out, unless the role already holds something of it, so nothing stays hidden.
+ */
+export function accessModules(grantable: readonly string[], held: readonly string[], denied: ReadonlySet<string>, nav: NavGroup[] = NAV): AccessModule[] {
+  const heldSet = new Set(held);
+  const all = [...new Set([...grantable, ...held.filter((p) => p !== '*')])];
+  const screens = screenSections(new Set(all), nav).flatMap((s) => s.screens);
+  return byModule(all)
+    .filter((m) => m.permissions.some((p) => heldSet.has(p) || !denied.has(p)))
+    .sort((a, b) => orderOf(a.module) - orderOf(b.module))
+    .map(({ module, permissions }) => {
+      const rows = new Map<string, AccessRow>();
+      for (const code of permissions) {
+        const [, resource = '', action = ''] = code.split('.');
+        const row = rows.get(resource) ?? { resource, label: sentence(words(resource)), base: {}, special: [] };
+        if ((BASE_ACTIONS as readonly string[]).includes(action)) row.base[action] = code;
+        else row.special.push({ code, label: sentence(words(action || resource)) });
+        rows.set(resource, row);
+      }
+      return { module, permissions, rows: [...rows.values()], screens: screens.filter((s) => s.permissions.some((p) => p.startsWith(`${module}.`))) };
+    });
+}
+
+/** The modules with only the rows that match the words typed; the whole module when its name matches. */
+export function findAccess(modules: AccessModule[], text: string, nameOf: (module: string) => string): AccessModule[] {
+  const q = text.trim().toLowerCase();
+  if (!q) return modules;
+  return modules
+    .map((m) =>
+      nameOf(m.module).toLowerCase().includes(q)
+        ? m
+        : { ...m, rows: m.rows.filter((r) => r.label.toLowerCase().includes(q) || r.special.some((x) => x.label.toLowerCase().includes(q))) },
+    )
+    .filter((m) => m.rows.length > 0);
+}
+
 /** A screen is shown to the role when it holds any one of the screen's permissions. */
 export function screenOn(s: ScreenChoice, held: ReadonlySet<string>): boolean {
   return s.permissions.some((p) => held.has(p));
-}
-
-/** Switches a screen: on adds every permission behind it, off removes them all. */
-export function toggleScreen(perms: string[], s: ScreenChoice, on: boolean): string[] {
-  const set = new Set(perms);
-  for (const p of s.permissions) {
-    if (on) set.add(p);
-    else set.delete(p);
-  }
-  return [...set].sort();
 }
 
 /** Permission codes grouped by module ("sales.order.post" → "sales"), modules and codes sorted. */
@@ -115,14 +193,6 @@ export function byModule(perms: readonly string[]): { module: string; permission
     groups.get(m)!.push(p);
   }
   return [...groups.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([module, list]) => ({ module, permissions: list.sort() }));
-}
-
-/** "sales.quick_sale.post" → "Quick sale · post". */
-export function permissionLabel(code: string): string {
-  const [, resource = '', action = ''] = code.split('.');
-  const words = (s: string): string => s.replace(/_/g, ' ');
-  const r = words(resource);
-  return `${r.charAt(0).toUpperCase()}${r.slice(1)} · ${words(action)}`;
 }
 
 /** Who may change a role. */

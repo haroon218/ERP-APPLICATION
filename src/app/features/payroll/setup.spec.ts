@@ -2,7 +2,9 @@ import { dec } from '../../shared/util/decimal';
 import { shiftProblem } from '../hr/hr-setup.page';
 import { EmployeeForm, employeeBody, parsePunchCsv } from '../hr/hr.api';
 import { installmentCount, loanProblem } from './loans.page';
-import { valuesText } from './salaries.page';
+import { nextPeriod, periodOptions } from './run-list.page';
+import { compareValues, valuesText } from './salaries.page';
+import { previewBody } from './setup.page';
 import { PK_PAYROLL, PayComponent, SlabRow, Structure, missingPayroll, salaryFields, slabTax, slabsProblem, taxYearOf } from './setup.api';
 
 describe('People → HR setup and punches', () => {
@@ -111,5 +113,39 @@ describe('Payroll → Loans', () => {
     expect(installmentCount('60000', '5000')).toBe(12);
     expect(installmentCount('61000', '5000')).toBe(13);
     expect(installmentCount('10000', '')).toBe(1);
+  });
+});
+
+describe('Payroll → Periods, trials and salary changes', () => {
+  it('names each period and the run that covers it', () => {
+    const p = { cutoff: '', pay_date: '', days: 31 };
+    expect(periodOptions([{ ...p, start: '2026-11-01T00:00:00Z', end: '2026-11-30T00:00:00Z', run_no: 'PR-1' }, { ...p, start: '2026-12-01T00:00:00Z', end: '2026-12-31T00:00:00Z' }])).toEqual([
+      { value: '2026-11-01', label: '2026-11-01 to 2026-11-30 · PR-1' },
+      { value: '2026-12-01', label: '2026-12-01 to 2026-12-31' },
+    ]);
+  });
+
+  it('offers the period after the last run, or the current one', () => {
+    const p = (m: string, run?: string) => ({ cutoff: '', pay_date: '', days: 30, start: `2026-${m}-01T00:00:00Z`, end: `2026-${m}-28T00:00:00Z`, run_no: run });
+    expect(nextPeriod([p('10'), p('11', 'PR-1'), p('12')], '2026-12-25')?.start).toContain('-12-');
+    expect(nextPeriod([p('10'), p('11'), p('12')], '2026-11-05')?.start).toContain('-11-');
+    expect(nextPeriod([p('10', 'PR-1')], '2026-11-05')).toBeUndefined();
+  });
+
+  it('sends fixed amounts as values and monthly ones as inputs', () => {
+    const comps = [{ code: 'BASIC', calc: 'fixed' }, { code: 'BONUS', calc: 'input' }] as PayComponent[];
+    const b = previewBody('s1', comps, [{ code: 'BASIC', value: '50000' }, { code: 'BONUS', value: '2000' }, { code: 'EOBI', value: '' }], undefined, '2026-12-25');
+    expect(b.values).toEqual({ BASIC: '50000' });
+    expect(b.inputs).toEqual({ BONUS: '2000' });
+    expect(b.employee_id).toBeUndefined();
+  });
+
+  it('compares the old and new salary', () => {
+    expect(compareValues({ BASIC: '50000', FUEL: '1000' }, { BASIC: '55000', EOBI: '400' })).toEqual([
+      { code: 'BASIC', before: '50000', after: '55000', diff: '+5,000.00' },
+      { code: 'EOBI', before: '0', after: '400', diff: '+400.00' },
+      { code: 'FUEL', before: '1000', after: '0', diff: '-1,000.00' },
+    ]);
+    expect(compareValues(null, { BASIC: '1' })[0].before).toBe('0');
   });
 });

@@ -14,7 +14,9 @@ import {
   CardComponent,
   DialogComponent,
   ErrorStateComponent,
+  EmptyStateComponent,
   FormFieldComponent,
+  IconComponent,
   InputComponent,
   LineColumn,
   LineGridComponent,
@@ -99,43 +101,55 @@ export function runSummary(runs: RecurringRun[]): string {
     FormFieldComponent,
     InputComponent,
     LineGridComponent,
+    IconComponent,
+    EmptyStateComponent,
     PageHeaderComponent,
     SelectComponent,
   ],
   template: `
-    <erp-page-header title="Recurring Invoices" subtitle="Invoices that repeat: retainers, support, rent, subscriptions">
+    <erp-page-header title="Recurring invoices" subtitle="Invoices that repeat: retainers, support, rent, subscriptions">
       @if (canCreate) {
         <button erp-button type="button" data-run-recurring [loading]="busy()" (click)="run()">Make due invoices</button>
-        <button erp-button variant="primary" type="button" data-new-recurring (click)="start()">New recurring invoice</button>
+        <button erp-button variant="primary" type="button" data-new-recurring (click)="start()"><erp-icon name="plus" [size]="16" />New recurring invoice</button>
       }
     </erp-page-header>
 
     @if (error(); as err) {
       <erp-error-state [problem]="err" (retry)="load()" />
     } @else {
-      <erp-card [flush]="true">
+      <div class="kpis">
+        <div><b>{{ live().length }}</b><span>Active</span></div>
+        <div [class.warn]="due() > 0"><b>{{ due() }}</b><span>Due now, not made yet</span></div>
+        <div [class.bad]="failing() > 0"><b>{{ failing() }}</b><span>Last try failed</span></div>
+        <div><b>{{ made() }}</b><span>Invoices made so far</span></div>
+      </div>
+      <erp-card [flush]="true"><div class="scroll">
         <table class="erp-table" aria-label="Recurring invoices">
           <thead><tr><th>Name</th><th>Customer</th><th>Repeats</th><th>Next invoice</th><th class="num">Made</th><th>Status</th><th></th></tr></thead>
           <tbody>
             @for (r of rows(); track r.id) {
               <tr>
-                <td>{{ r.name }}@if (r.last_error) {<div class="err">Last try failed: {{ r.last_error }}</div>}</td>
+                <td><strong>{{ r.name }}</strong>@if (r.last_error) {<div class="err">Last try failed: {{ r.last_error }}</div>}</td>
                 <td>{{ r.customer_name }}</td>
                 <td>{{ frequency(r.frequency) }}</td>
                 <td>{{ r.next_date | date: 'mediumDate' }}@if (r.end_date) {<span class="muted"> · until {{ r.end_date | date: 'mediumDate' }}</span>}</td>
                 <td class="num" data-made>{{ r.invoices }}</td>
                 <td><erp-badge [tone]="r.is_active ? 'success' : 'neutral'">{{ r.is_active ? 'Active' : 'Paused' }}</erp-badge></td>
-                <td>@if (canCreate) {<button erp-button size="sm" type="button" data-toggle-recurring (click)="toggle(r)">{{ r.is_active ? 'Pause' : 'Resume' }}</button>}</td>
+                <td class="num">@if (canCreate) {<button erp-button size="sm" type="button" data-toggle-recurring (click)="toggle(r)">{{ r.is_active ? 'Pause' : 'Resume' }}</button>}</td>
               </tr>
             } @empty {
-              <tr><td colspan="7" class="muted">Nothing repeats yet. Set one up once and the invoice is made for you on its date.</td></tr>
+              <tr><td colspan="7">
+                <erp-empty-state title="Nothing repeats yet" message="Set one up once and the invoice is made for you on its date.">
+                  @if (canCreate) {<button erp-button variant="primary" type="button" (click)="start()">New recurring invoice</button>}
+                </erp-empty-state>
+              </td></tr>
             }
           </tbody>
         </table>
-      </erp-card>
+      </div></erp-card>
     }
 
-    <erp-dialog title="New recurring invoice" [(visible)]="open" width="760px">
+    <erp-dialog title="New recurring invoice" [side]="true" width="760px" [(visible)]="open">
       <div class="doc-head">
         <erp-form-field label="Name" [required]="true"><erp-input [(value)]="name" ariaLabel="Name" /></erp-form-field>
         <erp-form-field label="Customer" [required]="true">
@@ -146,16 +160,19 @@ export function runSummary(runs: RecurringRun[]): string {
         <erp-form-field label="Until" hint="Blank = until you pause it."><erp-input type="date" [(value)]="endDate" ariaLabel="Until" /></erp-form-field>
         <erp-form-field label="Warehouse"><erp-select [options]="warehouseOptions()" [(value)]="warehouseId" ariaLabel="Warehouse" /></erp-form-field>
       </div>
-      <erp-line-grid [columns]="columns" [rows]="lines()" (rowsChange)="lines.set($event)" [newRow]="newRow" />
+      <erp-line-grid class="lines" [columns]="columns" [rows]="lines()" (rowsChange)="lines.set($event)" [newRow]="newRow" />
       <p class="muted">Leave the price blank to take the item's price on the day of each invoice.</p>
       @if (formError()) {<p class="err" role="alert">{{ formError() }}</p>}
-      <div dialog-footer>
+      <div dialog-footer class="foot">
         <button erp-button type="button" (click)="open.set(false)">Go back</button>
         <button erp-button variant="primary" type="button" data-save-recurring [loading]="busy()" (click)="save()">Save</button>
       </div>
     </erp-dialog>
   `,
   styles: `
+    .lines { display: block; margin-block: var(--sp-4); }
+    .foot { display: flex; justify-content: flex-end; gap: var(--sp-2); }
+    .scroll { overflow-x: auto; }
     .err { color: var(--danger); font-size: 12px; }
   `,
 })
@@ -177,6 +194,10 @@ export class RecurringPage {
   ];
 
   protected readonly rows = signal<Recurring[]>([]);
+  protected readonly live = computed(() => this.rows().filter((r) => r.is_active));
+  protected readonly due = computed(() => this.live().filter((r) => r.next_date.slice(0, 10) <= today()).length);
+  protected readonly failing = computed(() => this.live().filter((r) => r.last_error).length);
+  protected readonly made = computed(() => this.rows().reduce((n, r) => n + r.invoices, 0));
   protected readonly error = signal<ProblemDetails | null>(null);
   protected readonly busy = signal(false);
   private readonly warehouses = signal<Warehouse[]>([]);

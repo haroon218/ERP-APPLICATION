@@ -6,7 +6,8 @@ import { DecimalInputComponent } from '../shared/ui/inputs';
 import { dec, formatMoney, formatQty, mul, sum, toFixed } from '../shared/util/decimal';
 import { HeldEntry } from './pos-register.service';
 import { LocalReceipt, OutboxEntry, SyncRow } from './pos-sync.service';
-import { CashKind, ReturnRequest } from './pos.api';
+import { TenderLine } from './pos-cart';
+import { CashKind, ReturnRequest, TenderMethod } from './pos.api';
 
 const money = (v: string | null | undefined): string => formatMoney(v ?? '0');
 const time = (iso: string): string => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -328,7 +329,29 @@ interface ReturnRow {
       </div>
     }
     }
+    @if (cartItems() > 0) {
+      <label class="pos-check" data-exchange>
+        <input type="checkbox" [checked]="swap()" (change)="swap.set($any($event.target).checked)" /> {{ 'pos.return.swap' | transloco: { count: cartItems(), amount: money(cartTotal()) } }}
+      </label>
+    }
     <div class="pos-row">
+      @if (exchanging()) {
+      <label class="pos-field">
+        <span>{{ (due().gt(0) ? 'pos.return.payBy' : 'pos.return.giveBack') | transloco }}</span>
+        @if (due().gt(0)) {
+          <select class="pos-input" [value]="payBy()" (change)="payBy.set($any($event.target).value)">
+            @for (m of payMethods; track m) {
+              <option [value]="m">{{ 'pos.tender.' + m | transloco }}</option>
+            }
+          </select>
+        } @else {
+          <select class="pos-input" [value]="payOut()" (change)="payOut.set($any($event.target).value)">
+            <option value="cash">{{ 'pos.tender.cash' | transloco }}</option>
+            <option value="store_credit">{{ 'pos.tender.store_credit' | transloco }}</option>
+          </select>
+        }
+      </label>
+      } @else {
       <label class="pos-field">
         <span>{{ 'pos.return.refund' | transloco }}</span>
         <select class="pos-input" [value]="refund()" (change)="refund.set($any($event.target).value)">
@@ -338,20 +361,28 @@ interface ReturnRow {
           <option value="store_credit">{{ 'pos.tender.store_credit' | transloco }}</option>
         </select>
       </label>
+      }
       <label class="pos-field grow">
         <span>{{ 'pos.return.reason' | transloco }} *</span>
         <input class="pos-input" type="text" [value]="reason()" (input)="reason.set($any($event.target).value)" />
       </label>
     </div>
-    @if (estimate() !== null) {
+    @if (estimate() !== null && !exchanging()) {
       <p>{{ 'pos.return.estimate' | transloco }}: <strong class="num">{{ money(estimate()) }}</strong></p>
+    }
+    @if (exchanging() && estimate() !== null) {
+      <dl class="swap">
+        <div><dt>{{ 'pos.return.newItems' | transloco }}</dt><dd class="num">{{ money(cartTotal()) }}</dd></div>
+        <div><dt>{{ 'pos.return.estimate' | transloco }}</dt><dd class="num">−{{ money(estimate()) }}</dd></div>
+        <div class="grand"><dt>{{ (due().gte(0) ? 'pos.return.toPay' : 'pos.return.toGive') | transloco }}</dt><dd class="num">{{ money(due().abs().toFixed(2)) }}</dd></div>
+      </dl>
     }
     @if (!canReturn()) {
       <p class="note note-warning">{{ 'pos.needsSupervisorSignIn' | transloco }}</p>
     }
     <erp-problem-note [problem]="problem()" />
     <div class="pos-row">
-      <button type="button" class="pos-btn primary" [disabled]="busy() || !canReturn() || !request()" (click)="submit()">{{ 'pos.return.submit' | transloco }}</button>
+      <button type="button" class="pos-btn primary" [disabled]="busy() || !canReturn() || !request()" (click)="submit()">{{ (exchanging() ? 'pos.return.submitSwap' : 'pos.return.submit') | transloco }}</button>
     </div>
   `,
   styles: `
@@ -361,6 +392,24 @@ interface ReturnRow {
     }
     .grow {
       flex: 1;
+    }
+    .swap {
+      margin: 0;
+      padding: var(--sp-3) var(--sp-4);
+      border-radius: var(--r-lg);
+      background: var(--surface-2);
+    }
+    .swap div {
+      display: flex;
+      justify-content: space-between;
+      padding-block: 4px;
+    }
+    .swap dd {
+      margin: 0;
+    }
+    .swap .grand {
+      font-size: 18px;
+      font-weight: 700;
     }
     .qty {
       max-inline-size: 120px;
@@ -380,6 +429,17 @@ export class PosReturnComponent {
   readonly problem = input<ProblemDetails | null>(null);
   readonly find = output<string>();
   readonly send = output<ReturnRequest>();
+  /** New goods already in the cart: they can leave against the goods coming back. */
+  readonly cartItems = input(0);
+  readonly cartTotal = input('0');
+  readonly exchange = output<{ back: ReturnRequest; tenders: TenderLine[]; payOut: 'cash' | 'store_credit' }>();
+  protected readonly swap = signal(true);
+  protected readonly exchanging = computed(() => this.cartItems() > 0 && this.swap());
+  protected readonly payMethods: TenderMethod[] = ['cash', 'card', 'bank', 'wallet'];
+  protected readonly payBy = signal<TenderMethod>('cash');
+  protected readonly payOut = signal<'cash' | 'store_credit'>('cash');
+  /** What the customer still pays; below zero it is paid out. */
+  protected readonly due = computed(() => dec(this.cartTotal()).minus(dec(this.estimate() ?? '0')));
   /** Looks an item up by code or barcode, for a return without a receipt. */
   readonly lookup = input<((code: string) => Promise<{ item_id: string; name: string; price: string } | null>) | null>(null);
 
@@ -476,7 +536,10 @@ export class PosReturnComponent {
 
   protected submit(): void {
     const body = this.request();
-    if (body && !this.busy() && this.canReturn()) this.send.emit(body);
+    if (!body || this.busy() || !this.canReturn()) return;
+    if (!this.exchanging()) return this.send.emit(body);
+    const due = this.due();
+    this.exchange.emit({ back: body, tenders: due.gt(0) ? [{ method: this.payBy(), amount: due.toFixed(2) }] : [], payOut: this.payOut() });
   }
 }
 

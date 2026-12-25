@@ -36,7 +36,8 @@ describe('Accounts → Journal entries', () => {
 
   it('says where a journal came from and which parties a control account takes', () => {
     expect(journalSource({ kind: 'opening', source_type: 'acct.manual_journal' })).toBe('Opening balances');
-    expect(journalSource({ kind: 'sale', source_type: 'sales.invoice' })).toBe('Invoice');
+    expect(journalSource({ kind: 'sale', source_type: 'sales.invoice' })).toBe('Sales invoice');
+    expect(journalSource({ kind: 'reversal', source_type: 'sales.invoice' })).toBe('Sales invoice (reversed)');
     expect(journalSource({ kind: 'expense', source_type: 'acct.expense' })).toBe('Expense');
     expect(partySide({ type: 'asset', roles: ['ar'] })).toBe('customer');
     expect(partySide({ type: 'liability', roles: ['ap'] })).toBe('vendor');

@@ -2,7 +2,6 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signa
 import { Router, RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
 import { ProblemDetails, toProblem } from '../../core/errors/problem';
-import { newIdempotencyKey } from '../../core/http/interceptors';
 import { ToastService } from '../../core/notify/toast.service';
 import { ShortcutService } from '../../core/shortcuts/shortcut.service';
 import { LookupApi, PartyRef, partyDetail, partyLabel } from '../../shared/data/lookup.api';
@@ -11,21 +10,32 @@ import {
   AutocompleteComponent,
   ButtonComponent,
   CardComponent,
-  DecimalInputComponent,
   ErrorStateComponent,
+  FormActionsComponent,
   FormFieldComponent,
+  FormSectionComponent,
   InputComponent,
+  LineColumn,
+  LineGridComponent,
+  LineRow,
   PageHeaderComponent,
   ProblemNoteComponent,
   SelectComponent,
   SkeletonComponent,
+  newRowId,
 } from '../../shared/ui';
 import { formatMoney } from '../../shared/util/decimal';
 import { today } from '../../shared/util/load';
-import { AccountsApi, ExpenseFormLine, MoneyAccount, expenseBody, expenseHeads, expenseProblem, expenseTotal } from './accounts.api';
+import { submitState } from '../../shared/util/submit';
+import { accountCode, accountSearch, accountText } from './account-pick';
+import { Account, AccountsApi, ExpenseFormLine, MoneyAccount, expenseBody, expenseProblem, expenseTotal, headAccounts } from './accounts.api';
 
-let lineSeq = 0;
-const blankLine = (): ExpenseFormLine => ({ key: ++lineSeq, account_id: null, amount: '', memo: '' });
+export interface ExpenseGridRow extends LineRow {
+  head: Account | null;
+  amount: string;
+  memo: string;
+}
+const blankRow = (): ExpenseGridRow => ({ _id: newRowId(), head: null, amount: '', memo: '' });
 
 /** Cash first, then bank and wallet accounts, each labelled with its kind. */
 export function paidFromOptions(accounts: MoneyAccount[]): { value: string; label: string }[] {
@@ -42,26 +52,9 @@ export function paidFromOptions(accounts: MoneyAccount[]): { value: string; labe
 @Component({
   selector: 'erp-expense-form-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    RouterLink,
-    MoneyPipe,
-    AutocompleteComponent,
-    ButtonComponent,
-    CardComponent,
-    DecimalInputComponent,
-    ErrorStateComponent,
-    FormFieldComponent,
-    InputComponent,
-    PageHeaderComponent,
-    ProblemNoteComponent,
-    SelectComponent,
-    SkeletonComponent,
-  ],
+  imports: [RouterLink, MoneyPipe, AutocompleteComponent, ButtonComponent, CardComponent, ErrorStateComponent, FormActionsComponent, FormFieldComponent, FormSectionComponent, InputComponent, LineGridComponent, PageHeaderComponent, ProblemNoteComponent, SelectComponent, SkeletonComponent],
   template: `
-    <erp-page-header title="Record expense" subtitle="Money paid for running the business: rent, power, fuel, repairs">
-      <a erp-button routerLink="/accounts/expenses">Cancel</a>
-      <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">Save <kbd>Ctrl S</kbd></button>
-    </erp-page-header>
+    <erp-page-header title="Record expense" subtitle="Money paid for running the business: rent, power, fuel, repairs" back="/accounts/expenses" backLabel="Expenses" />
 
     @if (loadError(); as err) {
       <erp-error-state [problem]="err" (retry)="load()" />
@@ -69,109 +62,56 @@ export function paidFromOptions(accounts: MoneyAccount[]): { value: string; labe
       <erp-card><erp-skeleton [lines]="5" height="36px" /></erp-card>
     } @else {
       <div class="doc-stack form">
-        <erp-problem-note [problem]="saveError()" />
-        <erp-card>
-          <div class="grid">
+        <erp-problem-note [problem]="submit.problem()" />
+        <erp-card [flush]="true">
+          <erp-form-section title="Payment" help="The money leaves this account on this date.">
             <erp-form-field label="Date" [required]="true">
               <erp-input type="date" [(value)]="date" ariaLabel="Date" />
             </erp-form-field>
-            <erp-form-field label="Paid from" [required]="true" hint="The cash box or bank account the money left.">
+            <erp-form-field label="Paid from" [required]="true" [hint]="balance()">
               <erp-select [options]="paidFrom()" [value]="from()" (valueChange)="from.set($event)" ariaLabel="Paid from" />
             </erp-form-field>
-            <erp-form-field label="Paid to" hint="Optional: the landlord, utility or shop.">
+            <erp-form-field label="Paid to" hint="Optional: the landlord, utility or shop, if it is one of your vendors.">
               <erp-autocomplete [search]="lookups.searchVendors" [display]="partyLabel" [detail]="partyDetail" [(selected)]="party" placeholder="Anyone" ariaLabel="Paid to" />
             </erp-form-field>
-          </div>
+            <erp-form-field label="Note">
+              <erp-input [(value)]="notes" placeholder="e.g. Shop rent for January" ariaLabel="Note" />
+            </erp-form-field>
+          </erp-form-section>
         </erp-card>
-
-        <erp-card title="Spent on" [flush]="true">
-          <table class="erp-table lines">
-            <thead>
-              <tr><th>Expense head</th><th class="num amt">Amount</th><th>Note</th><th><span class="sr-only">Remove</span></th></tr>
-            </thead>
-            <tbody>
-              @for (l of lines(); track l.key; let i = $index) {
-                <tr>
-                  <td>
-                    <erp-select [options]="heads()" [value]="l.account_id" (valueChange)="patch(i, { account_id: $event })" [compact]="true" placeholder="Choose" [ariaLabel]="'Expense head line ' + (i + 1)" />
-                  </td>
-                  <td class="amt">
-                    <erp-decimal-input [value]="l.amount" (valueChange)="patch(i, { amount: $event })" [precision]="2" [compact]="true" [ariaLabel]="'Amount line ' + (i + 1)" />
-                  </td>
-                  <td>
-                    <erp-input [value]="l.memo" (valueChange)="patch(i, { memo: $event })" [compact]="true" placeholder="e.g. January rent" [ariaLabel]="'Note line ' + (i + 1)" />
-                  </td>
-                  <td class="act">
-                    @if (lines().length > 1) {
-                      <button erp-button variant="ghost" size="sm" type="button" (click)="remove(i)" [attr.aria-label]="'Remove line ' + (i + 1)">Remove</button>
-                    }
-                  </td>
-                </tr>
-              }
-            </tbody>
-            <tfoot>
-              <tr>
-                <th>
-                  <button erp-button size="sm" type="button" (click)="add()">Add line</button>
-                </th>
-                <th class="num">{{ total() | money }}</th>
-                <th colspan="2"></th>
-              </tr>
-            </tfoot>
-          </table>
+        <erp-card title="Spent on" subtitle="One line for each expense head. Type its name or code, press Enter to move on." [flush]="true">
+          <erp-line-grid [columns]="columns" [rows]="rows()" (rowsChange)="setRows($event)" [newRow]="blank" />
+          <div class="sum"><span>Total paid</span><b>{{ total() | money }}</b></div>
         </erp-card>
-
-        <erp-card>
-          <erp-form-field label="Note for the whole expense">
-            <erp-input [(value)]="notes" placeholder="e.g. Shop rent for January" ariaLabel="Note" />
-          </erp-form-field>
-          @if (problem(); as msg) {
-            <p class="err" role="alert">{{ msg }}</p>
-          }
-          <div class="actions">
-            <button erp-button variant="primary" size="lg" type="button" [loading]="saving()" (click)="save()">Save expense · {{ total() | money }}</button>
-          </div>
-        </erp-card>
+        @if (problem(); as msg) {
+          <div class="note note-danger" role="alert">{{ msg }}</div>
+        }
+        <erp-form-actions>
+          <span form-info>{{ filled() }} {{ filled() === 1 ? 'line' : 'lines' }} · <strong>{{ total() | money }}</strong></span>
+          <a erp-button routerLink="/accounts/expenses">Cancel</a>
+          <button erp-button type="button" [loading]="submit.saving()" (click)="save(true)">Save and record another</button>
+          <button erp-button variant="primary" type="button" [loading]="submit.saving()" (click)="save()">Save expense <kbd>Ctrl S</kbd></button>
+        </erp-form-actions>
       </div>
     }
   `,
   styles: `
     .form {
-      max-width: 960px;
+      max-width: 1040px;
     }
-    .grid {
-      display: grid;
-      grid-template-columns: 180px minmax(0, 1fr) minmax(0, 1fr);
-      gap: var(--sp-4);
-    }
-    @media (max-width: 900px) {
-      .grid {
-        grid-template-columns: minmax(0, 1fr);
-      }
-    }
-    .lines td {
-      vertical-align: top;
-    }
-    .lines td:first-child {
-      width: 38%;
-    }
-    .amt {
-      width: 160px;
-    }
-    .act {
-      width: 1%;
-      white-space: nowrap;
-      text-align: right;
-    }
-    .err {
-      color: var(--danger);
-      font-size: 13px;
-      margin: var(--sp-3) 0 0;
-    }
-    .actions {
+    .sum {
       display: flex;
       justify-content: flex-end;
-      margin-top: var(--sp-4);
+      align-items: baseline;
+      gap: var(--sp-4);
+      padding: 12px 18px;
+      border-block-start: 1px solid var(--border);
+      color: var(--text-muted);
+    }
+    .sum b {
+      font-size: 20px;
+      color: var(--text);
+      font-variant-numeric: tabular-nums;
     }
   `,
 })
@@ -182,23 +122,34 @@ export class ExpenseFormPage {
   protected readonly lookups = inject(LookupApi);
   protected readonly partyLabel = partyLabel;
   protected readonly partyDetail = partyDetail;
+  protected readonly blank = blankRow;
 
   protected readonly ready = signal(false);
   protected readonly loadError = signal<ProblemDetails | null>(null);
-  protected readonly saveError = signal<ProblemDetails | null>(null);
   protected readonly problem = signal<string | null>(null);
-  protected readonly saving = signal(false);
+  protected readonly submit = submitState();
 
-  protected readonly heads = signal<{ value: string; label: string }[]>([]);
-  protected readonly paidFrom = signal<{ value: string; label: string }[]>([]);
+  protected readonly heads = signal<Account[]>([]);
+  private readonly money = signal<MoneyAccount[]>([]);
+  protected readonly paidFrom = computed(() => paidFromOptions(this.money()));
   protected readonly date = signal(today());
   protected readonly from = signal<string | null>(null);
+  protected readonly balance = computed(() => {
+    const m = this.money().find((a) => a.account_id === this.from());
+    return m?.balance != null ? `Balance in the books ${formatMoney(m.balance)}` : 'The cash box or bank account the money left.';
+  });
   protected readonly party = signal<PartyRef | null>(null);
   protected readonly notes = signal('');
-  protected readonly lines = signal<ExpenseFormLine[]>([blankLine()]);
+  protected readonly rows = signal<ExpenseGridRow[]>([blankRow()]);
+  protected readonly lines = computed<ExpenseFormLine[]>(() => this.rows().map((r) => ({ key: r._id, account_id: r.head?.id ?? null, amount: r.amount, memo: r.memo })));
+  protected readonly filled = computed(() => this.lines().filter((l) => l.account_id || l.amount).length);
   protected readonly total = computed(() => expenseTotal(this.lines()));
-  /** One key per expense being entered, so a double click or a retry cannot post it twice. */
-  private key = newIdempotencyKey();
+
+  protected readonly columns: LineColumn<ExpenseGridRow>[] = [
+    { key: 'head', header: 'Expense head', type: 'lookup', search: accountSearch(() => this.heads()), display: accountText, detail: accountCode, placeholder: 'Rent, fuel, repairs…' },
+    { key: 'memo', header: 'Note', type: 'text', placeholder: 'e.g. January rent' },
+    { key: 'amount', header: 'Amount', type: 'decimal', width: '170px' },
+  ];
 
   constructor() {
     inject(ShortcutService).registerFor(inject(DestroyRef), [{ combo: 'ctrl+s', description: 'Save the expense', handler: () => this.save() }]);
@@ -209,8 +160,8 @@ export class ExpenseFormPage {
     this.loadError.set(null);
     forkJoin([this.api.accounts('expense'), this.api.moneyAccounts()]).subscribe({
       next: ([accounts, money]) => {
-        this.heads.set(expenseHeads(accounts));
-        this.paidFrom.set(paidFromOptions(money));
+        this.heads.set(headAccounts(accounts));
+        this.money.set(money);
         if (!this.from()) this.from.set(this.paidFrom()[0]?.value ?? null);
         this.ready.set(true);
       },
@@ -218,39 +169,33 @@ export class ExpenseFormPage {
     });
   }
 
-  protected patch(i: number, change: Partial<ExpenseFormLine>): void {
-    this.lines.update((ls) => ls.map((l, j) => (j === i ? { ...l, ...change } : l)));
+  protected setRows(rows: ExpenseGridRow[]): void {
+    this.rows.set(rows);
     this.problem.set(null);
   }
 
-  protected add(): void {
-    this.lines.update((ls) => [...ls, blankLine()]);
-  }
-
-  protected remove(i: number): void {
-    this.lines.update((ls) => ls.filter((_, j) => j !== i));
-  }
-
-  protected save(): void {
-    if (this.saving() || !this.ready()) return;
+  /** `again` keeps the date and account for the next voucher of a pile. */
+  protected save(again = false): void {
+    if (this.submit.saving() || !this.ready()) return;
     const v = { date: this.date(), paidFrom: this.from(), lines: this.lines() };
     const msg = expenseProblem(v);
     this.problem.set(msg);
-    this.saveError.set(null);
     if (msg) return;
-    this.saving.set(true);
     const body = expenseBody({ date: v.date, paidFrom: v.paidFrom!, partyId: this.party()?.id ?? null, notes: this.notes(), lines: v.lines });
-    this.api.recordExpense(body, this.key).subscribe({
-      next: (r) => {
-        this.saving.set(false);
-        this.key = newIdempotencyKey();
+    this.submit.run(
+      (key) => this.api.recordExpense(body, key),
+      (r) => {
         this.toast.success(`Expense ${r.doc_no} saved`, `Paid ${formatMoney(this.total())}`);
-        void this.router.navigate(['/accounts/expenses', r.id]);
+        if (!again) {
+          void this.router.navigate(['/accounts/expenses', r.id]);
+          return;
+        }
+        this.rows.set([blankRow()]);
+        this.notes.set('');
+        this.party.set(null);
+        this.submit.reset();
+        this.load();
       },
-      error: (e: unknown) => {
-        this.saving.set(false);
-        this.saveError.set(toProblem(e));
-      },
-    });
+    );
   }
 }

@@ -115,6 +115,35 @@ async function retail(browser, tenant) {
   same('one bottle is back on the shelf', before - (await stock()), 1);
   await p.keyboard.press('Escape'); await ready(p);
 
+  // Exchange: one tea comes back, two chips leave; the difference is worked out.
+  await tile(p, 'Black Tea'); await ready(p); await p.keyboard.press('F12'); await p.locator('.done').waitFor();
+  const tea = (await p.locator('.done').innerText()).match(/[A-Z]+[-/][\w/-]*\d+/)[0];
+  await tile(p, 'Potato Chips'); await ready(p);
+  await p.keyboard.press('Alt+r'); await ready(p); await modal(p).locator('.grow input').first().fill(tea); await p.keyboard.press('Enter'); await ready(p);
+  await modal(p).locator('input.qty').first().fill('1');
+  await modal(p).locator('label.grow input').last().fill('Changed mind');
+  same('the exchange gives back the difference', await modal(p).locator('.swap .grand dd').innerText(), '800.00');
+  await modal(p).locator('.primary').click(); await p.waitForTimeout(900);
+  same('the exchange is posted and the cart is empty', [await lines(p), await modal(p).count()], [0, 0]);
+
+  // Offline: the till keeps selling, and what broke a rule waits for review.
+  await p.context().setOffline(true); await p.waitForTimeout(300);
+  await tile(p, 'Mango Juice'); await ready(p); await p.keyboard.press('F9'); await modal(p).locator('input').first().fill('900'); await p.keyboard.press('Enter'); await ready(p);
+  await p.keyboard.press('F12'); await p.locator('.done').waitFor();
+  check('the offline sale is kept on the till', /saved on this register/.test(await p.locator('.done').innerText()), await p.locator('.done').innerText());
+  await p.context().setOffline(false); await p.waitForTimeout(1500);
+  let queue = [];
+  for (let i = 0; i < 8 && !queue.length; i++) { await p.waitForTimeout(1500); queue = (await get('/pos/sync/conflicts')).items; }
+  same('selling more than the stock waits for review', queue[0]?.code, 'NEGATIVE_STOCK');
+  const r = await p.context().newPage();
+  await signIn(r, tenant, EMAIL, PASSWORD); await r.waitForURL('**/home'); await r.goto(WEB + '/settings/offline-receipts');
+  await r.locator('tbody tr').first().click(); await r.waitForTimeout(500); await r.screenshot({ path: SHOTS + '/pos-review.png' });
+  await r.getByRole('button', { name: 'Post it now' }).click(); await r.waitForTimeout(600);
+  same('posting is refused while the stock is not there', (await get('/pos/sync/conflicts')).items.length, 1);
+  await r.locator('.p-dialog input').fill('Counted wrong, sold 9'); await r.getByRole('button', { name: 'Do not post' }).click(); await r.waitForTimeout(700);
+  same('the review is closed', (await get('/pos/sync/conflicts')).items.length, queue.length - 1);
+  await r.close();
+
   // Shift: X report, then close with exactly the expected cash.
   await p.keyboard.press('Alt+x'); await p.waitForTimeout(800);
   const cash = num(await modal(p).locator('dd.grand').last().innerText());
@@ -131,7 +160,7 @@ async function retail(browser, tenant) {
   await modal(p).locator('.danger').click(); await p.waitForTimeout(900);
   const z = await modal(p).innerText();
   check('the drawer agrees with the till', left === 0 && /Variance|difference|Over/i.test(z) && z.trimEnd().endsWith('0.00'), `cash ${cash}, uncounted ${left}\n${z}`);
-  same('no console errors or failed requests (retail)', p.problems, []);
+  same('no console errors or failed requests (retail)', p.problems.filter((x) => !/ERR_INTERNET_DISCONNECTED/.test(x)), []);
   await p.context().close();
 }
 

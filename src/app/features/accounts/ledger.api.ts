@@ -181,12 +181,66 @@ export const JOURNAL_KIND: Record<string, string> = {
   reversal: 'Reversal',
 };
 
+/** The documents that post journals, by the source type the ledger keeps. */
+export const JOURNAL_SOURCES: { value: string; label: string }[] = [
+  { value: 'sales.invoice', label: 'Sales invoice' },
+  { value: 'sales.sales_return', label: 'Sales return' },
+  { value: 'pos.shift', label: 'Till shift' },
+  { value: 'purchase.grn', label: 'Goods receipt' },
+  { value: 'purchase.vendor_bill', label: 'Vendor bill' },
+  { value: 'purchase.purchase_return', label: 'Purchase return' },
+  { value: 'acct.payment', label: 'Receipt or payment' },
+  { value: 'acct.expense', label: 'Expense' },
+  { value: 'acct.cheque', label: 'Cheque' },
+  { value: 'inventory.adjustment', label: 'Stock adjustment' },
+  { value: 'mfg.transformation', label: 'Production' },
+  { value: 'projects.material', label: 'Project material' },
+  { value: 'projects.labor', label: 'Project labour' },
+  { value: 'projects.expense', label: 'Project expense' },
+  { value: 'projects.bill', label: 'Project bill' },
+  { value: 'inventory.landed_cost', label: 'Landed cost' },
+  { value: 'payroll.run', label: 'Payroll' },
+  { value: 'payroll.payment', label: 'Salary payment' },
+  { value: 'acct.manual_journal', label: 'Typed by hand' },
+];
+
 /** What a journal came from, in words: "Journal entry", "Sales invoice", "Expense". */
 export function journalSource(j: Pick<JournalSummary, 'kind' | 'source_type'>): string {
   if (j.source_type === 'acct.manual_journal') return JOURNAL_KIND[j.kind] ?? 'Journal entry';
+  const known = JOURNAL_SOURCES.find((x) => x.value === j.source_type)?.label;
+  if (known) return j.kind === 'reversal' ? `${known} (reversed)` : known;
   const last = j.source_type.split('.').pop() ?? j.source_type;
   const words = last.replace(/_/g, ' ');
   return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** acct.AccountRole: the account one kind of automatic posting uses. */
+export interface AccountRole {
+  role: string;
+  account_id: string;
+  account_code: string;
+  account_name: string;
+}
+
+export interface AgingRow {
+  party_id: string;
+  code: string;
+  name: string;
+  phone: string | null;
+  not_due: string;
+  d1_30: string;
+  d31_60: string;
+  d61_90: string;
+  d90_plus: string;
+  credits: string;
+  total: string;
+  oldest_due: string | null;
+}
+/** GET /acct/reports/ar-aging and ap-aging: open balances by how late they are, and whether they agree with the ledger. */
+export interface Aging {
+  as_of: string;
+  items: AgingRow[];
+  totals: Omit<AgingRow, 'party_id' | 'code' | 'name' | 'phone' | 'oldest_due'> & { gl_balance: string; difference: string };
 }
 
 // Financial statements.
@@ -292,6 +346,8 @@ export interface BankAccount {
   version: number;
 }
 export interface BankAccountInput {
+  reconcile_from?: string;
+  statement_opening_balance?: string;
   code: string;
   name: string;
   kind: string;
@@ -321,8 +377,12 @@ export interface StatementLineRow {
   description: string;
   reference: string;
   amount: string;
+  balance?: string | null;
   matched_line_id: string | null;
+  matched_line_date?: string | null;
+  matched_journal_id?: string | null;
   match_kind: string;
+  matched_at?: string | null;
 }
 export interface RecBookLine {
   line_id: string;
@@ -333,6 +393,9 @@ export interface RecBookLine {
   amount: string;
 }
 export interface Reconciliation {
+  /** What the last imported statement says itself; missing without one. */
+  statement_reported_balance?: string | null;
+  statement_opening?: string;
   as_of: string | null;
   statement_balance: string;
   deposits_in_transit: string;
@@ -392,6 +455,15 @@ export interface Cheque {
   post_dated: boolean;
   return_reason: string;
   version: number;
+  payment_id?: string | null;
+  journal_id?: string | null;
+  deposit_date?: string | null;
+  cleared_date?: string | null;
+  returned_date?: string | null;
+  return_journal_id?: string | null;
+  allocations?: { doc_type?: string; doc_id?: string; amount: string }[];
+  reference?: string;
+  notes?: string;
 }
 export interface ChequeInput {
   direction: 'in' | 'out';
@@ -402,6 +474,7 @@ export interface ChequeInput {
   doc_date: string;
   cheque_date: string;
   bank_account_id?: string;
+  reference?: string;
   notes?: string;
 }
 
@@ -428,6 +501,25 @@ export function chequeActions(c: Pick<Cheque, 'status'>): ('deposit' | 'clear' |
     default:
       return [];
   }
+}
+
+/** The steps a cheque goes through, for the stepper of its page. */
+export function chequeSteps(c: Pick<Cheque, 'direction' | 'status'>): string[] {
+  const last = c.status === 'bounced' || c.status === 'cancelled' ? c.status : 'cleared';
+  const first = c.direction === 'in' ? 'received' : 'issued';
+  if (c.status === 'cancelled') return [first, 'cancelled'];
+  return c.direction === 'in' ? [first, 'deposited', last] : [first, last];
+}
+
+/** Totals of the cheques still on their way: with us, at the bank, and ours not presented yet. */
+export function chequeTotals(rows: Pick<Cheque, 'status' | 'amount' | 'cheque_date'>[], on: string): { inHand: string; ready: number; atBank: string; ours: string } {
+  const total = (s: string): string => toFixed(rows.filter((c) => c.status === s).reduce((t, c) => t.plus(dec(c.amount)), dec('0')), 2);
+  return {
+    inHand: total('received'),
+    ready: rows.filter((c) => c.status === 'received' && (c.cheque_date ?? '').slice(0, 10) <= on).length,
+    atBank: total('deposited'),
+    ours: total('issued'),
+  };
 }
 
 /** Why the cheque cannot be recorded; null when it can. */
@@ -462,6 +554,8 @@ export interface YearClosing {
   closed_at: string;
   reopened_at: string | null;
   reopen_reason: string;
+  closing_journal_id?: string | null;
+  reopen_journal_id?: string | null;
 }
 
 /** Fiscal years from their periods: name, first and last day, how many periods are still open. */
@@ -492,8 +586,20 @@ export class LedgerApi {
     return id ? this.api.put<AccountRow>(`/acct/accounts/${id}`, body, { silent: true }) : this.api.post<AccountRow>('/acct/accounts', body, { silent: true });
   }
 
-  journals(f: { from?: string; to?: string; kind?: string | null }, cursor: string | null): Observable<Page<JournalSummary>> {
-    return this.api.list<JournalSummary>('/acct/journals', { from: f.from || null, to: f.to || null, kind: f.kind || null, cursor, limit: 100 }, { silent: true });
+  roles(): Observable<AccountRole[]> {
+    return this.api.list<AccountRole>('/acct/account-roles', undefined, { silent: true }).pipe(map((p) => p.data));
+  }
+
+  saveRole(role: string, accountId: string, reason: string): Observable<AccountRole> {
+    return this.api.put<AccountRole>(`/acct/account-roles/${role}`, { account_id: accountId, reason }, { silent: true });
+  }
+
+  aging(side: 'ar' | 'ap', asOf: string): Observable<Aging> {
+    return this.api.get<Aging>(`/acct/reports/${side}-aging`, { as_of: asOf || null }, { silent: true });
+  }
+
+  journals(f: { from?: string; to?: string; kind?: string | null; source?: string | null }, cursor: string | null): Observable<Page<JournalSummary>> {
+    return this.api.list<JournalSummary>('/acct/journals', { from: f.from || null, to: f.to || null, kind: f.kind || null, source: f.source || null, cursor, limit: 100 }, { silent: true });
   }
 
   journal(id: string): Observable<JournalDetail> {
@@ -508,8 +614,9 @@ export class LedgerApi {
     return this.api.post<JournalDetail>(`/acct/journals/${id}/reverse`, { doc_date: date, memo }, { silent: true });
   }
 
-  trialBalance(asOf: string): Observable<TrialBalance> {
-    return this.api.get<TrialBalance>('/acct/reports/trial-balance', { as_of: asOf || null }, { silent: true });
+  /** Balances on a date; with a first day also what moved between the two. */
+  trialBalance(asOf: string, from = ''): Observable<TrialBalance> {
+    return this.api.get<TrialBalance>('/acct/reports/trial-balance', { from: from || null, as_of: asOf || null }, { silent: true });
   }
 
   profitLoss(from: string, to: string): Observable<ProfitLoss> {
@@ -544,8 +651,8 @@ export class LedgerApi {
     return this.api.get<Reconciliation>(`/acct/bank-accounts/${id}/reconciliation`, { as_of: asOf || null }, { silent: true });
   }
 
-  importStatement(id: string, fileName: string, csv: string, dateFormat: string): Observable<StatementImport> {
-    return this.api.post<StatementImport>(`/acct/bank-accounts/${id}/statements`, { file_name: fileName, csv, date_format: dateFormat, auto_match: true }, { silent: true });
+  importStatement(id: string, fileName: string, csv: string, dateFormat: string, closing = ''): Observable<StatementImport> {
+    return this.api.post<StatementImport>(`/acct/bank-accounts/${id}/statements`, { file_name: fileName, csv, date_format: dateFormat, auto_match: true, ...(closing ? { closing_balance: closing } : {}) }, { silent: true });
   }
 
   autoMatch(id: string): Observable<{ matched: number }> {
@@ -556,12 +663,32 @@ export class LedgerApi {
     return this.api.post<StatementLineRow>(`/acct/bank-statement-lines/${lineId}/match`, { journal_line_id: journalLineId }, { silent: true });
   }
 
+  unmatch(lineId: string): Observable<StatementLineRow> {
+    return this.api.post<StatementLineRow>(`/acct/bank-statement-lines/${lineId}/unmatch`, {}, { silent: true });
+  }
+
+  statementLines(id: string, f: { status?: string | null; from?: string; to?: string }, cursor: string | null): Observable<Page<StatementLineRow>> {
+    return this.api.list<StatementLineRow>(`/acct/bank-accounts/${id}/statement-lines`, { status: f.status || null, from: f.from || null, to: f.to || null, cursor, limit: 100 }, { silent: true });
+  }
+
   postStatementLine(lineId: string, accountId: string, memo: string): Observable<StatementLineRow> {
     return this.api.post<StatementLineRow>(`/acct/bank-statement-lines/${lineId}/journal`, { account_id: accountId, memo }, { silent: true });
   }
 
-  cheques(f: { direction?: string | null; status?: string | null }, cursor: string | null): Observable<Page<Cheque>> {
-    return this.api.list<Cheque>('/acct/cheques', { direction: f.direction || null, status: f.status || null, cursor, limit: 100 }, { silent: true });
+  cheques(f: { direction?: string | null; status?: string | null; from?: string; to?: string; due_by?: string }, cursor: string | null): Observable<Page<Cheque>> {
+    return this.api.list<Cheque>('/acct/cheques', { direction: f.direction || null, status: f.status || null, from: f.from || null, to: f.to || null, due_by: f.due_by || null, cursor, limit: 100 }, { silent: true });
+  }
+
+  cheque(id: string): Observable<Cheque> {
+    return this.api.get<Cheque>(`/acct/cheques/${id}`, undefined, { silent: true });
+  }
+
+  bank(id: string): Observable<BankAccount> {
+    return this.api.get<BankAccount>(`/acct/bank-accounts/${id}`, undefined, { silent: true });
+  }
+
+  yearClosing(id: string): Observable<YearClosing> {
+    return this.api.get<YearClosing>(`/acct/year-closings/${id}`, undefined, { silent: true });
   }
 
   recordCheque(body: ChequeInput, idempotencyKey: string): Observable<Cheque> {

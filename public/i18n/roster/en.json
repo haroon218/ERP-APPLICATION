@@ -38,5 +38,25 @@
   "onLeave": "Leave",
   "defaultOff": "— weekly off",
   "defaultShift": "— default {{ code }}",
-  "notPlanned": "— not planned"
+  "notPlanned": "— not planned",
+  "rotation": {
+    "open": "Rotation",
+    "title": "Plan a rotation",
+    "help": "Repeats the same pattern of shifts and days off. Days already planned in this range are replaced.",
+    "from": "First day",
+    "to": "Last day",
+    "who": "Employees",
+    "all": "Everyone in the list ({{ n }})",
+    "pattern": "Pattern",
+    "days": "days",
+    "addStep": "Add step",
+    "removeStep": "Remove step",
+    "cycle": "The pattern repeats every {{ n }} days.",
+    "run": "Plan rotation",
+    "done": "{{ n }} days planned",
+    "cancel": "Cancel",
+    "needSteps": "Choose a shift or day off for each step, and at least one day.",
+    "needWho": "Choose at least one employee.",
+    "badRange": "The last day must be after the first, at most 400 days later."
+  }
 }

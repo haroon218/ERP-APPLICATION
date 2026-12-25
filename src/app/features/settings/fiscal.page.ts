@@ -1,10 +1,10 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { AuthStore } from '../../core/auth/auth.store';
-import { toProblem } from '../../core/errors/problem';
+import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { ApiClient } from '../../core/http/api-client';
 import { ToastService } from '../../core/notify/toast.service';
-import { BadgeComponent, ButtonComponent, CardComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent } from '../../shared/ui';
+import { BadgeComponent, ButtonComponent, CardComponent, FormActionsComponent, FormFieldComponent, FormSectionComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent, SelectComponent } from '../../shared/ui';
 import { clean } from '../../shared/util/body';
 
 /** pos.FiscalSettings */
@@ -53,29 +53,32 @@ export function fiscalProblem(s: { provider: string; endpoint: string; pos_id: s
 @Component({
   selector: 'erp-fiscal-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, BadgeComponent, ButtonComponent, CardComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent],
+  imports: [DatePipe, BadgeComponent, ButtonComponent, CardComponent, FormActionsComponent, FormFieldComponent, FormSectionComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent, SelectComponent],
   template: `
-    <erp-page-header title="Fiscal Devices" subtitle="Report every receipt to the tax authority and print its fiscal number" />
-    <erp-card title="Tax authority connection">
-      <div class="doc-head">
+    <erp-page-header title="Fiscal devices" subtitle="Report every receipt to the tax authority and print its fiscal number" />
+    <div class="doc-stack">
+    <erp-problem-note [problem]="problem()" />
+    <erp-card [flush]="true">
+      <erp-form-section title="Tax authority" help="Who receives your receipts, and who you are to them.">
         <erp-form-field label="Tax authority"><erp-select [options]="providers" [(value)]="provider" [disabled]="!canEdit" ariaLabel="Tax authority" /></erp-form-field>
         <erp-form-field label="POS ID" [hint]="provider() === 'fbr' ? 'The number FBR gave this point of sale.' : ''"><erp-input [(value)]="posId" [disabled]="!canEdit" ariaLabel="POS ID" /></erp-form-field>
         <erp-form-field label="Business name"><erp-input [(value)]="sellerName" [disabled]="!canEdit" ariaLabel="Business name" /></erp-form-field>
         <erp-form-field label="Tax number" hint="NTN or VAT number."><erp-input [(value)]="sellerTaxId" [disabled]="!canEdit" ariaLabel="Tax number" /></erp-form-field>
-        <erp-form-field label="API address" hint="Blank = the authority's normal address."><erp-input [(value)]="endpoint" [disabled]="!canEdit" ariaLabel="API address" /></erp-form-field>
+      </erp-form-section>
+      <erp-form-section title="Connection" help="The authority's address and the token it gave you.">
+        <erp-form-field label="API address" hint="Empty uses the authority's normal address."><erp-input [(value)]="endpoint" [disabled]="!canEdit" ariaLabel="API address" /></erp-form-field>
         <erp-form-field label="Access token" [hint]="hasCredentials() ? 'A token is saved. Type a new one to replace it.' : 'From the tax authority. It is stored sealed and never shown again.'">
           <erp-input type="password" [(value)]="credentials" [disabled]="!canEdit" ariaLabel="Access token" />
         </erp-form-field>
-      </div>
-      <label class="chk"><input type="checkbox" data-fiscal-active [checked]="active()" [disabled]="!canEdit" (change)="active.set($any($event.target).checked)" /> Send receipts to the tax authority</label>
-      @if (error()) {<p class="err" role="alert">{{ error() }}</p>}
-      @if (canEdit) {
-        <div class="foot"><button erp-button variant="primary" type="button" data-save-fiscal [loading]="busy()" (click)="save()">Save</button></div>
-      }
+        <div class="full line"><button class="sw" type="button" role="switch" data-fiscal-active aria-labelledby="fis-on" [attr.aria-checked]="active()" [disabled]="!canEdit" (click)="active.set(!active())"><i></i></button><span id="fis-on">Send receipts to the tax authority</span></div>
+      </erp-form-section>
     </erp-card>
+    @if (canEdit) {
+      <erp-form-actions><button erp-button variant="primary" type="button" data-save-fiscal [loading]="busy()" (click)="save()">Save</button></erp-form-actions>
+    }
 
     <erp-card title="Receipts sent" [flush]="true">
-      <table class="erp-table" aria-label="Fiscal submissions">
+      <div class="scroll"><table class="erp-table" aria-label="Fiscal submissions">
         <thead><tr><th>Receipt</th><th>Date</th><th>Status</th><th>Fiscal number</th><th class="num">Tries</th><th>Problem</th><th></th></tr></thead>
         <tbody>
           @for (s of submissions(); track s.id) {
@@ -92,14 +95,20 @@ export function fiscalProblem(s: { provider: string; endpoint: string; pos_id: s
             <tr><td colspan="7" class="muted">No receipt has been sent yet.</td></tr>
           }
         </tbody>
-      </table>
+      </table></div>
     </erp-card>
+    </div>
   `,
   styles: `
-    .chk { display: block; font-size: 13px; margin: var(--sp-3) 0; }
-    .foot { display: flex; justify-content: flex-end; }
-    .err { color: var(--danger); }
-    erp-card { display: block; margin-bottom: var(--sp-3); }
+    .line {
+      display: flex;
+      align-items: center;
+      gap: var(--sp-3);
+      font-weight: 550;
+    }
+    .scroll {
+      overflow-x: auto;
+    }
   `,
 })
 export class FiscalPage {
@@ -119,7 +128,7 @@ export class FiscalPage {
   private version = 0;
   protected readonly submissions = signal<FiscalSubmission[]>([]);
   protected readonly busy = signal(false);
-  protected readonly error = signal('');
+  protected readonly problem = signal<ProblemDetails | null>(null);
 
   constructor() {
     // 404 = not set up yet: the form stays empty and saving creates the settings.
@@ -150,9 +159,9 @@ export class FiscalPage {
   protected save(): void {
     const body = { provider: this.provider() ?? 'fbr', endpoint: this.endpoint().trim(), pos_id: this.posId().trim(), seller_name: this.sellerName().trim(), seller_tax_id: this.sellerTaxId().trim(), is_active: this.active() };
     const p = fiscalProblem(body, this.credentials(), this.hasCredentials());
-    if (p) return this.error.set(p);
+    if (p) return this.problem.set({ title: p, status: 0, code: 'form' });
     this.busy.set(true);
-    this.error.set('');
+    this.problem.set(null);
     // `clean` drops empty text; an empty token is left out, which keeps the stored one.
     this.api.put<FiscalSettings>('/pos/fiscal/settings', { ...clean({ ...body, credentials: this.credentials().trim() }), is_active: body.is_active, version: this.version }, { silent: true }).subscribe({
       next: (s) => {
@@ -162,8 +171,7 @@ export class FiscalPage {
       },
       error: (e: unknown) => {
         this.busy.set(false);
-        const pr = toProblem(e);
-        this.error.set(pr.detail || pr.title);
+        this.problem.set(toProblem(e));
       },
     });
   }

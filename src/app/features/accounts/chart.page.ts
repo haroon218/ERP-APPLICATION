@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { AuthStore } from '../../core/auth/auth.store';
 import { toProblem } from '../../core/errors/problem';
 import { ToastService } from '../../core/notify/toast.service';
@@ -6,7 +7,9 @@ import { ButtonComponent, CardComponent, DialogComponent, FormFieldComponent, In
 import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
 import { loadState } from '../../shared/util/load';
 import { statusLabel } from '../../shared/util/status';
+import { roleLabel } from './roles';
 import { ACCOUNT_TYPES, AccountRow, LedgerApi, SUBTYPES, accountProblem } from './ledger.api';
+import { LINKS } from '../reports/link-style';
 
 /** Text of an account's kind: "Running cost", "Bank". */
 export function subtypeLabel(type: string, subtype: string): string {
@@ -28,18 +31,26 @@ export function chartFilter(rows: AccountRow[], type: string | null, q: string, 
 @Component({
   selector: 'erp-chart-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonComponent, CardComponent, DialogComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent, DataGridComponent],
+  imports: [RouterLink, ButtonComponent, CardComponent, DialogComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent, DataGridComponent],
   template: `
     <erp-page-header title="Chart of accounts" subtitle="Every account the books keep, by code">
+      @if (canRoles) {
+        <a erp-button routerLink="/accounts/posting-accounts">Posting accounts</a>
+      }
       @if (canCreate) {
         <button erp-button variant="primary" type="button" (click)="edit(null)">Add account</button>
       }
     </erp-page-header>
     <erp-card [flush]="true">
-      <div class="bar">
-        <erp-select [options]="types" [value]="type()" (valueChange)="type.set($event)" [clearable]="true" placeholder="All kinds" ariaLabel="Kind of account" />
-        <erp-input type="search" [(value)]="q" placeholder="Code or name" ariaLabel="Search accounts" />
-        <label class="chk"><input type="checkbox" [checked]="inactive()" (change)="inactive.set($any($event.target).checked)" /> Show accounts no longer used</label>
+      <div class="toolbar">
+        <div class="seg" role="group" aria-label="Kind of account">
+          <button type="button" [attr.aria-pressed]="!type()" (click)="type.set(null)">All</button>
+          @for (t of types; track t.value) {
+            <button type="button" [attr.aria-pressed]="type() === t.value" (click)="type.set(t.value)">{{ t.label }}</button>
+          }
+        </div>
+        <erp-input class="search end" type="search" [(value)]="q" placeholder="Code or name" ariaLabel="Search accounts" />
+        <label class="chk"><button type="button" class="sw" role="switch" [attr.aria-checked]="inactive()" aria-label="Show accounts no longer used" (click)="inactive.set(!inactive())"><i></i></button> No longer used</label>
       </div>
       <erp-data-grid
         [columns]="columns"
@@ -53,9 +64,17 @@ export function chartFilter(rows: AccountRow[], type: string | null, q: string, 
       />
     </erp-card>
 
-    <erp-dialog [title]="editing() ? 'Account ' + editing()!.code : 'New account'" [(visible)]="open" width="560px">
+    <erp-dialog [title]="editing() ? 'Account ' + editing()!.code : 'New account'" [(visible)]="open" [side]="true" width="440px">
       <div class="form">
-        <erp-form-field label="Code" [required]="true" hint="Numbers group the chart: 1 assets, 2 liabilities, 3 equity, 4 income, 5–6 expenses.">
+        @if (editing(); as a) {
+          @if (a.is_control) {
+            <div class="note note-info">A control account: its balance is kept per customer or vendor, and documents post to it.</div>
+          }
+          @if (a.roles.length) {
+            <div class="note note-info">The system posts here by itself: {{ roleText(a) }}.</div>
+          }
+        }
+        <erp-form-field label="Code" [required]="true" hint="Numbers group the chart: 1 assets, 2 liabilities, 3 equity, 4 income, 5 and 6 expenses.">
           <erp-input [(value)]="code" [disabled]="!!editing()" ariaLabel="Account code" />
         </erp-form-field>
         <erp-form-field label="Name" [required]="true">
@@ -68,15 +87,15 @@ export function chartFilter(rows: AccountRow[], type: string | null, q: string, 
           <erp-select [options]="subtypes()" [value]="subtype()" (valueChange)="subtype.set($event)" ariaLabel="Account subtype" />
         </erp-form-field>
         @if (!editing()) {
-          <label class="chk"><input type="checkbox" [checked]="group()" (change)="group.set($any($event.target).checked)" /> Heading only (groups other accounts, takes no entries)</label>
+          <label class="chk"><button type="button" class="sw" role="switch" [attr.aria-checked]="group()" aria-label="Heading only" (click)="group.set(!group())"><i></i></button> Heading only: groups other accounts, takes no entries</label>
         } @else {
-          <label class="chk"><input type="checkbox" [checked]="active()" (change)="active.set($any($event.target).checked)" /> In use</label>
-          @if (editing()!.is_control) {
-            <p class="muted note">A control account: its balance is kept per customer or vendor, and documents post to it.</p>
+          <label class="chk"><button type="button" class="sw" role="switch" [attr.aria-checked]="active()" aria-label="In use" (click)="active.set(!active())"><i></i></button> In use</label>
+          @if (canLedger && !editing()!.is_group) {
+            <a [routerLink]="['/accounts/statements']" [queryParams]="{ tab: 'gl', account: editing()!.id }">See its ledger</a>
           }
         }
         @if (problem(); as msg) {
-          <p class="err" role="alert">{{ msg }}</p>
+          <div class="note note-danger" role="alert">{{ msg }}</div>
         }
       </div>
       <div dialog-footer>
@@ -87,14 +106,9 @@ export function chartFilter(rows: AccountRow[], type: string | null, q: string, 
       </div>
     </erp-dialog>
   `,
-  styles: `
-    .bar {
-      display: grid;
-      grid-template-columns: 200px minmax(0, 1fr) auto;
-      gap: var(--sp-3);
-      padding: var(--sp-3);
-      align-items: center;
-    }
+  styles: [
+    LINKS,
+    `
     .chk {
       display: flex;
       gap: var(--sp-2);
@@ -106,16 +120,8 @@ export function chartFilter(rows: AccountRow[], type: string | null, q: string, 
       display: grid;
       gap: var(--sp-3);
     }
-    .note {
-      font-size: 13px;
-      margin: 0;
-    }
-    .err {
-      color: var(--danger);
-      font-size: 13px;
-      margin: 0;
-    }
   `,
+  ],
 })
 export class ChartPage {
   private readonly api = inject(LedgerApi);
@@ -123,6 +129,8 @@ export class ChartPage {
   private readonly auth = inject(AuthStore);
   protected readonly canCreate = this.auth.can('acct.account.create');
   protected readonly canEdit = this.auth.can('acct.account.edit');
+  protected readonly canRoles = this.auth.can('acct.account.view');
+  protected readonly canLedger = this.auth.can('reports.acct.view');
   protected readonly types = ACCOUNT_TYPES;
 
   protected readonly chart = loadState<AccountRow[]>([]);
@@ -148,12 +156,16 @@ export class ChartPage {
     { field: 'name', header: 'Account', format: (a) => (a.is_group ? `${a.name} (heading)` : a.name) },
     { field: 'type', header: 'Kind', width: '120px', format: (a) => ACCOUNT_TYPES.find((t) => t.value === a.type)?.label ?? a.type },
     { field: 'subtype', header: 'In statements as', width: '170px', format: (a) => subtypeLabel(a.type, a.subtype) },
-    { field: 'roles', header: 'Posted to by', format: (a) => (a.roles ?? []).map(statusLabel).join(', ') },
+    { field: 'roles', header: 'Posted to by', format: (a) => (a.roles ?? []).map(roleLabel).join(', ') },
     { field: 'is_active', header: 'Status', type: 'badge', width: '110px', format: (a) => (a.is_active ? 'In use' : 'Not used'), tone: (a) => (a.is_active ? 'success' : 'neutral') },
   ];
 
   constructor() {
     this.load();
+  }
+
+  protected roleText(a: AccountRow): string {
+    return a.roles.map(roleLabel).join(', ').toLowerCase();
   }
 
   protected load(): void {

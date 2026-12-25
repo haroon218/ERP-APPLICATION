@@ -104,7 +104,7 @@ import {
   paperOf,
   savePaper,
 } from './pos-printer';
-import { HeldEntry, PosRegister } from './pos-register.service';
+import { HeldEntry, PosRegister, SellRequest } from './pos-register.service';
 import { PosCloseShiftComponent, PosShiftReportComponent } from './pos-shift';
 import { PosOpenShiftComponent, PosTerminalPickComponent } from './pos-setup';
 import { LocalReceipt, OutboxEntry, PosSync } from './pos-sync.service';
@@ -1581,6 +1581,23 @@ export class PosPage {
     await this.finish([{ method: 'cash', amount: this.totals().total }]);
   }
 
+  /** The cart as a sale paid with `tenders`. */
+  private sellRequest(tenders: TenderLine[], overrides?: Record<string, string>): SellRequest {
+    return {
+      lines: this.lines(),
+      tenders,
+      customer: this.customer(),
+      clientUuid: this.clientUuid(),
+      totals: this.totals(),
+      pay: payState(this.totals().total, tenders),
+      overrides,
+      order: this.orderInfo(),
+      couponCode: this.billDisc()?.coupon,
+      prescription: rxNeed(this.lines()) === 'none' ? null : this.rx(),
+      notes: this.hasService() ? this.jobRef() : '',
+    };
+  }
+
   /**
    * Posts the sale (or keeps it offline). When the server asks for a supervisor's approval
    * (a discount over the limit, an entered price), the PIN dialog opens and the sale is sent
@@ -1594,19 +1611,7 @@ export class PosPage {
     try {
       for (let attempt = 0; attempt < 4; attempt++) {
         try {
-          const out = await this.reg.sell({
-            lines: this.lines(),
-            tenders,
-            customer: this.customer(),
-            clientUuid: this.clientUuid(),
-            totals: this.totals(),
-            pay: payState(this.totals().total, tenders),
-            overrides,
-            order: this.orderInfo(),
-            couponCode: this.billDisc()?.coupon,
-            prescription: rxNeed(this.lines()) === 'none' ? null : this.rx(),
-            notes: this.hasService() ? this.jobRef() : '',
-          });
+          const out = await this.reg.sell(this.sellRequest(tenders, overrides));
           this.last.set({ receipt: out.receipt, queued: out.queued });
           const warnings = out.result?.warnings ?? [];
           const wasTable = !!this.table();
@@ -1981,6 +1986,23 @@ export class PosPage {
           credit: this.money(res.credit_kept),
         },
       });
+    }, true);
+  }
+
+  /** Goods back and the cart out in one go; the till shows it like any finished sale. */
+  protected async exchange(v: { back: ReturnRequest; tenders: TenderLine[]; payOut: 'cash' | 'store_credit' }): Promise<void> {
+    if (!this.serialsReady() || !this.rxReady()) return;
+    await this.guard(async () => {
+      const { receipt, result } = await this.reg.exchange(v.back, this.sellRequest(v.tenders), v.payOut);
+      this.last.set({ receipt, queued: false });
+      this.resetCart();
+      this.modal.set(null);
+      this.message.set({
+        tone: 'success',
+        key: result.voucher ? 'pos.return.doneSwapVoucher' : 'pos.return.doneSwap',
+        params: { no: result.return.doc_no, credit: this.money(result.credit), refunded: this.money(result.refunded), code: result.voucher?.code ?? '' },
+      });
+      if (this.autoPrint()) void this.print(receipt);
     }, true);
   }
 

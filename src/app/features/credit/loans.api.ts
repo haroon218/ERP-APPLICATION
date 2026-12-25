@@ -129,6 +129,10 @@ export class LoansApi {
     return this.api.post<LoanResult>('/sales/loans', body, { silent: true, idempotencyKey });
   }
 
+  get(id: string): Observable<LoanResult> {
+    return this.api.get<LoanResult>(`/sales/loans/${id}`, undefined, { silent: true });
+  }
+
   summary(): Observable<LoanSummary> {
     return this.api.get<LoanSummary>('/sales/loans/summary', undefined, { silent: true });
   }

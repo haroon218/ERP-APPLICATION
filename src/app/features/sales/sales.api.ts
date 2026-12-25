@@ -240,6 +240,17 @@ export interface ReturnRequest {
   reason?: string;
 }
 
+/** sales.NoInvoiceReturnInput: goods taken back without the sale they came from. Line qty is in base units. */
+export interface LooseReturnRequest {
+  customer_id?: string;
+  warehouse_id: string;
+  date: string;
+  lines: { item_id: string; lot_id?: string; qty: string; unit_price?: string }[];
+  refund_method: 'cash' | 'bank' | 'credit_note';
+  to_state: 'available' | 'damaged' | 'qc';
+  reason: string;
+}
+
 export interface ReturnResult {
   id: string;
   doc_no: string;
@@ -329,6 +340,10 @@ export class SalesApi {
 
   returnGoods(body: ReturnRequest, idempotencyKey: string): Observable<ReturnResult> {
     return this.api.post<ReturnResult>('/sales/returns', clean(body), { silent: true, idempotencyKey });
+  }
+
+  returnWithoutInvoice(body: LooseReturnRequest, idempotencyKey: string): Observable<ReturnResult> {
+    return this.api.post<ReturnResult>('/sales/returns/without-invoice', clean(body), { silent: true, idempotencyKey });
   }
 
   returns(f: InvoiceFilter): Observable<Page<ReturnRow>> {
