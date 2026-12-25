@@ -4,6 +4,9 @@
 @import '@fontsource/ibm-plex-sans-arabic/600.css';
 @import './styles/tokens.css';
 
+/* The browser tests hold selectors that look like classes. */
+@source not "../e2e";
+
 /* Map design tokens into Tailwind theme so utilities like bg-surface work. */
 @theme inline {
   --color-bg: var(--bg);
