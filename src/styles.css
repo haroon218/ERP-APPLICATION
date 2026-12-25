@@ -478,6 +478,14 @@ kbd {
 .toolbar > .end {
   margin-inline-start: auto;
 }
+@media (max-width: 600px) {
+  .toolbar > .search {
+    flex: 1 1 100%;
+  }
+  .toolbar > .filter {
+    flex: 1 1 calc(50% - 5px);
+  }
+}
 /* Label and value pairs of a record. */
 .facts {
   display: grid;
