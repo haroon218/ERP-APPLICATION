@@ -2,7 +2,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
 import { ApiClient, Page } from '../../core/http/api-client';
 import { PartyRef } from '../../shared/data/lookup.api';
-import { dec, toFixed } from '../../shared/util/decimal';
+import { dec, formatMoney, toFixed } from '../../shared/util/decimal';
 import { Account } from './accounts.api';
 
 /*
@@ -155,7 +155,7 @@ export function journalProblem(v: { date: string; lines: JournalFormLine[]; open
     if (d.gt(0) === c.gt(0)) return `Line ${i + 1}: enter a debit or a credit, not both.`;
     if (controlIds.has(l.account_id) && !l.party) return `Line ${i + 1}: this account keeps a balance per customer or vendor; choose who.`;
   }
-  if (!v.opening && !dec(journalTotals(filled).diff).eq(0)) return `Debits and credits differ by ${journalTotals(filled).diff}.`;
+  if (!v.opening && !dec(journalTotals(filled).diff).eq(0)) return `Debits and credits differ by ${formatMoney(dec(journalTotals(filled).diff).abs())}.`;
   return null;
 }
 

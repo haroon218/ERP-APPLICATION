@@ -66,7 +66,7 @@ async function session(browser, tenant) {
 
 /** Runs one flow; a problem in it is reported and the next flow still runs. `known` answers are part of the flow. */
 async function step(s, name, fn, known) {
-  if (only && !name.toLowerCase().includes(only) && !name.startsWith('setup')) return;
+  if (only && !name.toLowerCase().match(only) && !name.startsWith('setup')) return;
   s.page.problems.length = 0;
   try {
     await fn();
@@ -388,6 +388,146 @@ async function projects(s) {
   });
 }
 
+async function books(s) {
+  const { page } = s;
+  const bankName = `Test Bank ${RUN}`;
+  let bank, cheque;
+  const inBooks = async () => num((await s.get(`/acct/bank-accounts/${bank.id}/reconciliation?as_of=${iso()}`)).book_balance);
+
+  await step(s, 'expense: two heads, then cancelled', async () => {
+    await s.go('/accounts/expenses/new');
+    await s.pick('Expense head row 1', 'Utilities');
+    await s.fill('Amount row 1', '1200');
+    await s.click('+ Add line');
+    await s.pick('Expense head row 2', 'Freight');
+    await s.fill('Amount row 2', '300');
+    await s.fill('Paid to', `Agency ${RUN}`);
+    const e = await s.save(/^Save expense/, '/acct/expenses');
+    const d = await s.get(`/acct/expenses/${e.id}`);
+    expect('total', num(d.amount ?? d.total), 1500);
+    await s.go(`/accounts/expenses/${e.id}`);
+    await s.see('1,500.00');
+    await s.click('Cancel');
+    await s.fill('Reason', 'Entered twice');
+    await s.save(page.getByRole('dialog').getByRole('button').last(), '/cancel');
+    expect('status', (await s.get(`/acct/expenses/${e.id}`)).status, 'cancelled');
+  });
+  await step(s, 'bank account opened from the drawer', async () => {
+    await s.go('/accounts/bank');
+    await s.click('Add account');
+    await s.fill('Code', `B${RUN}`);
+    await s.fill('Name', bankName);
+    await s.fill('Bank name', 'Test Bank');
+    bank = await s.save(s.inDialog('Save account'), '/acct/bank-accounts');
+    await s.see(bankName);
+  });
+  if (!bank) return;
+  await step(s, 'journal: must balance, then posts and shows in the register', async () => {
+    await s.go('/accounts/journals/new');
+    await s.pick('Account line 1', bankName);
+    await s.fill('Debit line 1', '10000');
+    await s.pick('Account line 2', "Owner's Capital");
+    await s.fill('Credit line 2', '9000');
+    await s.see(/1,000.00/);
+    // By keyboard: going back into an amount selects it, so typing replaces it.
+    await s.at('Debit line 2').focus();
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('10000');
+    await page.keyboard.press('Tab');
+    const j = await s.save(/^Post journal/, '/acct/journals');
+    expect('lines', (await s.get(`/acct/journals/${j.id}`)).lines.length, 2);
+    expect('bank', await inBooks(), 10000);
+    await s.go(`/accounts/bank/${bank.id}`);
+    await s.see('10,000.00');
+  });
+  await step(s, 'cheque: received, deposited, cleared', async () => {
+    await s.post('/core/parties', { name: `Payer ${RUN}`, is_customer: true });
+    await s.go('/accounts/cheques');
+    await s.click('Receive a cheque');
+    await s.pick('Party', `Payer ${RUN}`);
+    await s.fill('Amount', '2500');
+    await s.fill('Cheque number', `C${RUN}`);
+    await s.fill('Cheque date', iso());
+    cheque = await s.save(s.inDialog('Save cheque'), '/acct/cheques');
+    await s.go(`/accounts/cheques/${cheque.id}`);
+    await s.click('Deposit');
+    await s.choose('Deposit into', bankName);
+    await s.save(page.getByRole('dialog').getByRole('button').last(), '/deposit');
+    await s.click(/clear/i);
+    await s.save(page.getByRole('dialog').getByRole('button').last(), '/clear');
+    expect('status', (await s.get(`/acct/cheques/${cheque.id}`)).status, 'cleared');
+    expect('bank', await inBooks(), 12500);
+  });
+  await step(s, 'bank statement: imported, matched, charge posted, match undone', async () => {
+    await s.go(`/accounts/bank/${bank.id}?tab=reconcile`);
+    await s.click('Import statement');
+    const csv = `Date,Description,Debit,Credit,Balance\n${iso()},Opening deposit,,10000,10000\n${iso()},Cheque ${RUN},,2500,12500\n${iso()},Service charge,50,,12450\n`;
+    await page.getByLabel('Statement file').setInputFiles({ name: 'statement.csv', mimeType: 'text/csv', buffer: Buffer.from(csv) });
+    const r = await s.save(s.inDialog('Import and match'), '/statements');
+    expect('lines', r.imported ?? r.lines, 3);
+    await page.locator('button.row', { hasText: 'Service charge' }).click();
+    await s.pick('Post Service charge', 'Bank Charges');
+    await s.save('Post and match', '/journal');
+    const rec = await s.get(`/acct/bank-accounts/${bank.id}/reconciliation?as_of=${iso()}`);
+    expect('left on the statement', (rec.unmatched_statement_lines ?? []).length, 0);
+    expect('book', num(rec.adjusted_book_balance), num(rec.adjusted_bank_balance));
+    await s.go(`/accounts/bank/${bank.id}?tab=lines`);
+    await s.save(page.getByRole('row', { name: /Service charge/ }).getByRole('button', { name: 'Undo match' }), '/unmatch');
+    expect('open again', ((await s.get(`/acct/bank-accounts/${bank.id}/reconciliation?as_of=${iso()}`)).unmatched_statement_lines ?? []).length, 1);
+  });
+  await step(s, 'tax: code with a rate, then a group', async () => {
+    await s.go('/accounts/tax?tab=codes');
+    await s.click('Add tax');
+    await s.fill('Tax code', `T${RUN}`);
+    await s.fill('Tax name', `Test tax ${RUN}`);
+    await s.fill('Rate', '7');
+    const t = await s.save(s.inDialog('Save tax'), '/tax/codes');
+    await s.see(`Test tax ${RUN}`);
+    await s.go('/accounts/tax?tab=groups');
+    await s.click('Add group');
+    await s.fill('Group code', `G${RUN}`);
+    await s.fill('Group name', `Test group ${RUN}`);
+    await s.choose('Add a tax to the group', `Test tax ${RUN}`);
+    const g = await s.save(s.inDialog('Save group'), '/tax/groups');
+    expect('tax in the group', JSON.stringify(g).includes(t.id), true);
+  });
+  await step(s, 'statements balance and open the ledger', async () => {
+    const tb = await s.get(`/acct/reports/trial-balance?from=${iso(-30)}&to=${iso()}`);
+    await s.go('/accounts/statements?tab=trial');
+    await s.see('Trial balance');
+    expect('trial balance', num(tb.total_debit ?? tb.totals?.debit), num(tb.total_credit ?? tb.totals?.credit));
+    await s.go('/accounts/statements?tab=balance');
+    await s.see('Balance sheet');
+  });
+  await step(s, 'report: opened, saved as a view, view removed', async () => {
+    await s.go('/reports?report=sales.by_item');
+    await s.click('Save view');
+    await s.fill('View name', `View ${RUN}`);
+    const v = await s.save(s.inDialog('Save view'), '/views');
+    await s.see(`View ${RUN}`);
+    expect('saved', (await s.rows('/reports/sales.by_item/views')).some((x) => x.id === v.id), true);
+    page.once('dialog', (d) => d.accept());
+    await s.save('Remove', `/reports/views/${v.id}`, 'DELETE');
+  });
+  await step(s, 'report schedule: added and removed', async () => {
+    await s.go('/reports/schedules');
+    await s.click('Schedule a report');
+    await page.getByRole('dialog').getByRole('combobox').first().click();
+    await page.getByRole('option').first().click();
+    await s.fill('Schedule name', `Daily ${RUN}`);
+    await s.save(s.inDialog('Save schedule'), '/reports/schedules');
+    const row = page.getByRole('row', { name: new RegExp(`Daily ${RUN}`) });
+    await row.getByRole('button', { name: 'Runs' }).click();
+    await s.see('It has not run yet');
+    await page.keyboard.press('Escape');
+    await page.waitForTimeout(500);
+    await row.getByRole('button', { name: 'Remove' }).click();
+    await page.waitForTimeout(400);
+    await s.save(s.inDialog('Remove'), '/reports/schedules/', 'DELETE');
+    expect('gone', (await s.rows('/reports/schedules')).some((x) => x.name === `Daily ${RUN}`), false);
+  });
+}
+
 module.exports = { session, step, expect, iso, num, RUN };
 
 if (require.main === module)
@@ -397,6 +537,7 @@ if (require.main === module)
       const s = await session(browser, 'main');
       await making(s);
       await projects(s);
+      await books(s);
     } finally {
       await browser.close();
     }
