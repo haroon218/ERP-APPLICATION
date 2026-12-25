@@ -1,8 +1,10 @@
+import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { DecimalInputComponent } from './inputs';
 
 describe('DecimalInputComponent', () => {
   it('selects the whole amount on focus, so typing replaces it', async () => {
+    TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
     const f = TestBed.createComponent(DecimalInputComponent);
     f.componentRef.setInput('value', '9000');
     document.body.appendChild(f.nativeElement);
