@@ -1,6 +1,4 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
-import { DatePipe } from '@angular/common';
-import { Observable } from 'rxjs';
 import { AuthStore } from '../../core/auth/auth.store';
 import { toProblem } from '../../core/errors/problem';
 import { ToastService } from '../../core/notify/toast.service';
@@ -11,22 +9,36 @@ import {
   CardComponent,
   DecimalInputComponent,
   DialogComponent,
-  ErrorStateComponent,
   FormFieldComponent,
   InputComponent,
   PageHeaderComponent,
+  ProblemNoteComponent,
   SelectComponent,
 } from '../../shared/ui';
-import { dateOnly } from '../../shared/util/dates';
-import { formatMoney } from '../../shared/util/decimal';
+import { dateOnly, monthRange } from '../../shared/util/dates';
+import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
+import { MoneyPipe } from '../../shared/pipes/format.pipes';
+import { submitState } from '../../shared/util/submit';
+import { dec, formatMoney } from '../../shared/util/decimal';
 import { listState, today } from '../../shared/util/load';
-import { statusLabel } from '../../shared/util/status';
-import { Employee, HrApi } from '../hr/hr.api';
+import { statusLabel, statusTone } from '../../shared/util/status';
+import { Employee, HrApi, employeeName, employeeNumber } from '../hr/hr.api';
 import { PaySetupApi, PayComponent, SalaryRecord, SalaryRevision, Structure, salaryFields } from './setup.api';
 
 /** Amounts of a salary as "BASIC 80,000 · EOBI 400". */
 export function valuesText(v: Record<string, string> | null | undefined, money: (x: string) => string): string {
   return Object.entries(v ?? {}).map(([k, x]) => `${k} ${money(x)}`).join(' · ');
+}
+
+/** Old and new amounts side by side; `diff` is "+5,000.00", "-500.00" or empty. */
+export function compareValues(before: Record<string, string> | null | undefined, after: Record<string, string> | null | undefined): { code: string; before: string; after: string; diff: string }[] {
+  const codes = [...new Set([...Object.keys(after ?? {}), ...Object.keys(before ?? {})])];
+  return codes.map((code) => {
+    const b = before?.[code] ?? '0';
+    const a = after?.[code] ?? '0';
+    const d = dec(a).minus(dec(b));
+    return { code, before: b, after: a, diff: d.eq(0) ? '' : `${d.gt(0) ? '+' : ''}${formatMoney(d.toString())}` };
+  });
 }
 
 /**
@@ -38,111 +50,136 @@ export function valuesText(v: Record<string, string> | null | undefined, money: 
   selector: 'erp-salaries-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    DatePipe,
+    MoneyPipe,
+    DataGridComponent,
+    ProblemNoteComponent,
     AutocompleteComponent,
     BadgeComponent,
     ButtonComponent,
     CardComponent,
     DecimalInputComponent,
     DialogComponent,
-    ErrorStateComponent,
     FormFieldComponent,
     InputComponent,
     PageHeaderComponent,
     SelectComponent,
   ],
   template: `
-    <erp-page-header title="Salaries" subtitle="Give an employee a salary, and approve salary changes">
-      @if (canCreate) {<button erp-button variant="primary" type="button" (click)="open()">Set a salary</button>}
+    <erp-page-header title="Salaries" subtitle="A first salary applies at once; a later change waits for someone else to approve it">
+      @if (canCreate) {
+        <button erp-button variant="primary" type="button" (click)="open()">Set a salary</button>
+      }
     </erp-page-header>
 
     <erp-card [flush]="true">
-      <div class="head">
-        <span class="muted">Salary changes</span>
-        <erp-select [options]="statuses" [value]="status()" (valueChange)="status.set($event ?? '')" ariaLabel="Status" />
+      <div class="toolbar">
+        <erp-autocomplete class="search" [search]="hr.searchEmployees" [display]="employeeName" [detail]="employeeNumber" [(selected)]="who" placeholder="All employees" ariaLabel="Changes of" />
+        <erp-select class="filter" [options]="statuses" [value]="status()" (valueChange)="status.set($event ?? '')" ariaLabel="Status" />
       </div>
-      @if (list.error(); as err) {
-        <erp-error-state [problem]="err" (retry)="list.reload()" />
-      } @else {
-        <table class="erp-table" aria-label="Salary changes">
-          <thead><tr><th>Employee</th><th>From</th><th>New amounts</th><th>Reason</th><th>Status</th><th></th></tr></thead>
-          <tbody>
-            @for (r of list.rows(); track r.id) {
-              <tr>
-                <td><strong>{{ r.employee_name }}</strong> <span class="muted">{{ r.employee_no }}</span></td>
-                <td>{{ r.effective_from | date: 'd MMM y' }}</td>
-                <td>{{ amounts(r.values) }}{{ r.rate && r.rate !== '0' ? ' · rate ' + r.rate : '' }}</td>
-                <td>{{ r.reason }}@if (r.decision_comment) {<br /><span class="muted">{{ r.decision_comment }}</span>}</td>
-                <td><erp-badge [tone]="r.status === 'approved' ? 'success' : r.status === 'rejected' ? 'danger' : 'warning'">{{ r.status === 'pending' ? 'Waiting for approval' : label(r.status) }}</erp-badge></td>
-                <td class="act">
-                  @if (r.status === 'pending' && canApprove) {
-                    <button erp-button size="sm" variant="primary" type="button" [loading]="busy() === r.id" (click)="decide(r, true)">Approve</button>
-                    <button erp-button size="sm" variant="ghost" type="button" [disabled]="busy() === r.id" (click)="decide(r, false)">Reject</button>
-                  }
-                </td>
-              </tr>
-            } @empty {
-              <tr><td colspan="6" class="muted">{{ list.loading() ? 'Loading...' : 'No salary changes.' }}</td></tr>
-            }
-          </tbody>
-        </table>
-        @if (list.hasMore()) {<div class="more"><button erp-button size="sm" type="button" (click)="list.more()">Show more</button></div>}
-      }
+      <erp-data-grid
+        [columns]="columns"
+        [rows]="list.rows()"
+        [loading]="list.loading()"
+        [error]="list.error()"
+        [hasMore]="list.hasMore()"
+        [emptyTitle]="status() === 'pending' ? 'Nothing waiting for approval' : 'No salary changes'"
+        emptyMessage="Changes to a salary appear here. A first salary is set with Set a salary."
+        (loadMore)="list.more()"
+        (retry)="list.reload()"
+        (rowClick)="show($event)"
+      />
     </erp-card>
 
-    <erp-dialog title="Set a salary" [(visible)]="openDlg" width="640px">
-      <erp-form-field label="Employee" [required]="true"><erp-autocomplete [search]="hr.searchEmployees" [display]="empLabel" [(selected)]="emp" ariaLabel="Employee" /></erp-form-field>
-      @if (emp()) {
-        @if (history().length) {
-          <p class="muted small">Current: {{ amounts(history()[0].values) }} ({{ history()[0].structure_code }}, from {{ day(history()[0].effective_from) }}). A change waits for someone else to approve it.</p>
-        } @else {
-          <p class="muted small">No salary yet: this one applies at once.</p>
-        }
-        <div class="grid">
-          <erp-form-field label="Structure" [required]="true"><erp-select [options]="structureOptions()" [value]="structureId()" (valueChange)="pickStructure($event)" ariaLabel="Structure" /></erp-form-field>
-          <erp-form-field label="From" [required]="true"><erp-input type="date" [(value)]="from" ariaLabel="Effective from" /></erp-form-field>
-          @for (f of fields(); track f.code) {
-            <erp-form-field [label]="f.name + ' (' + f.code + ')'"><erp-decimal-input [value]="f.value" (valueChange)="setField(f.code, $event)" [ariaLabel]="f.code" /></erp-form-field>
+    <erp-dialog title="Salary change" [side]="true" [visible]="!!selected()" (visibleChange)="$event || selected.set(null)" width="520px">
+      @if (selected(); as r) {
+        <div class="doc-stack">
+          <erp-problem-note [problem]="decision.problem()" />
+          <div class="who"><strong>{{ r.employee_name }}</strong><erp-badge [tone]="tone(r.status)">{{ statusText(r.status) }}</erp-badge></div>
+          <dl class="facts">
+            <div><dt>Starts on</dt><dd>{{ day(r.effective_from) }}</dd></div>
+            <div><dt>Structure</dt><dd>{{ structureName(r.structure_id) }}</dd></div>
+            <div><dt>Asked on</dt><dd>{{ day(r.proposed_at) }}</dd></div>
+            @if (r.arrears_pay_date) {<div><dt>Arrears paid with run of</dt><dd>{{ day(r.arrears_pay_date) }}</dd></div>}
+            @if (r.arrears && +r.arrears) {<div><dt>Arrears</dt><dd>{{ r.arrears | money }}</dd></div>}
+            @if (r.decided_at) {<div><dt>Decided on</dt><dd>{{ day(r.decided_at) }}</dd></div>}
+          </dl>
+          <table class="erp-table" aria-label="Amounts">
+            <thead><tr><th>Amount</th><th class="num">{{ r.status === 'pending' ? 'Now' : 'Before' }}</th><th class="num">New</th><th class="num">Change</th></tr></thead>
+            <tbody>
+              @for (x of compare(); track x.code) {
+                <tr><td>{{ x.code }}</td><td class="num">{{ x.before | money }}</td><td class="num"><strong>{{ x.after | money }}</strong></td><td class="num">{{ x.diff }}</td></tr>
+              }
+            </tbody>
+          </table>
+          @if (r.reason) {<div><span class="muted">Reason</span><br />{{ r.reason }}</div>}
+          @if (r.decision_comment) {<div><span class="muted">Comment</span><br />{{ r.decision_comment }}</div>}
+          @if (r.status === 'pending' && canApprove) {
+            <erp-form-field label="Comment" [error]="decision.errors()['comment']" hint="Needed when you reject."><erp-input [(value)]="comment" ariaLabel="Decision comment" /></erp-form-field>
           }
-          <erp-form-field label="Daily or hourly rate" hint="For daily, hourly and piece-rate staff."><erp-decimal-input [(value)]="rate" ariaLabel="Rate" /></erp-form-field>
-          @if (history().length) {<erp-form-field label="Reason"><erp-input [(value)]="reason" ariaLabel="Reason" /></erp-form-field>}
         </div>
       }
-      @if (problem(); as msg) {<p class="err" role="alert">{{ msg }}</p>}
-      <div dialog-footer>
-        <button erp-button type="button" (click)="openDlg.set(false)">Close</button>
-        <button erp-button variant="primary" type="button" [disabled]="!emp() || !structureId()" [loading]="saving()" (click)="save()">{{ history().length ? 'Send for approval' : 'Save salary' }}</button>
+      <ng-container dialog-footer>
+        @if (selected()?.status === 'pending' && canApprove) {
+          <button erp-button type="button" [disabled]="decision.saving()" (click)="decide(false)">Reject</button>
+          <button erp-button variant="primary" type="button" [loading]="decision.saving()" (click)="decide(true)">Approve</button>
+        } @else {
+          <button erp-button type="button" (click)="selected.set(null)">Close</button>
+        }
+      </ng-container>
+    </erp-dialog>
+
+    <erp-dialog title="Set a salary" [side]="true" [(visible)]="openDlg" width="560px">
+      <div class="doc-stack">
+        <erp-problem-note [problem]="submit.problem()" />
+        <erp-form-field label="Employee" [required]="true"><erp-autocomplete [search]="hr.searchEmployees" [display]="employeeName" [detail]="employeeNumber" [(selected)]="emp" placeholder="Type a name" ariaLabel="Employee" /></erp-form-field>
+        @if (emp()) {
+          <div class="note" [class.note-info]="!history().length" [class.note-warning]="history().length">
+            {{ history().length ? 'This changes an existing salary, so someone else has to approve it.' : 'No salary yet: this one applies at once.' }}
+          </div>
+          <div class="doc-head">
+            <erp-form-field label="Structure" [required]="true" [error]="submit.errors()['structure_id']" [hint]="structures().length ? '' : 'Add a structure in Payroll setup first.'"><erp-select [options]="structureOptions()" [value]="structureId()" (valueChange)="pickStructure($event)" ariaLabel="Structure" /></erp-form-field>
+            <erp-form-field label="Starts on" [required]="true" [error]="submit.errors()['effective_from']"><erp-input type="date" [(value)]="from" ariaLabel="Effective from" /></erp-form-field>
+            @for (f of fields(); track f.code) {
+              <erp-form-field [label]="f.name"><erp-decimal-input [value]="f.value" (valueChange)="setField(f.code, $event)" [ariaLabel]="f.code" /></erp-form-field>
+            }
+            <erp-form-field label="Daily or hourly rate" hint="Only for daily, hourly and piece-rate staff."><erp-decimal-input [(value)]="rate" ariaLabel="Rate" /></erp-form-field>
+            @if (past()) {
+              <erp-form-field label="Pay arrears with the run of" hint="For periods already paid at the old salary." [error]="submit.errors()['arrears_pay_date']"><erp-input type="date" [(value)]="arrearsOn" ariaLabel="Arrears pay date" /></erp-form-field>
+            }
+          </div>
+          @if (history().length) {
+            <erp-form-field label="Reason"><erp-input [(value)]="reason" placeholder="Yearly increase" ariaLabel="Reason" /></erp-form-field>
+            <div>
+              <strong>Earlier salaries</strong>
+              <ul class="rows hist">
+                @for (h of history(); track h.id) {
+                  <li><span>{{ day(h.effective_from) }}</span><span class="muted">{{ h.structure_code }}</span><span class="amt">{{ amounts(h.values) }}{{ +h.rate ? ' · rate ' + h.rate : '' }}</span></li>
+                }
+              </ul>
+            </div>
+          }
+        }
       </div>
+      <ng-container dialog-footer>
+        <button erp-button type="button" (click)="openDlg.set(false)">Cancel</button>
+        <button erp-button variant="primary" type="button" [disabled]="!emp()" [loading]="submit.saving()" (click)="save()">{{ history().length ? 'Send for approval' : 'Save salary' }}</button>
+      </ng-container>
     </erp-dialog>
   `,
   styles: `
-    .head {
+    .who {
       display: flex;
-      justify-content: space-between;
-      gap: var(--sp-3);
       align-items: center;
-      padding: var(--sp-3);
+      justify-content: space-between;
+      font-size: 16px;
     }
-    .grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: var(--sp-3) var(--sp-4);
-      align-items: end;
-    }
-    .act {
-      white-space: nowrap;
-      text-align: right;
-      width: 1%;
-    }
-    .more {
-      padding: var(--sp-3);
-    }
-    .small {
-      font-size: 12px;
-    }
-    .err {
-      color: var(--danger);
+    .hist > li {
+      padding-inline: 0;
       font-size: 13px;
+    }
+    .amt {
+      margin-inline-start: auto;
+      text-align: end;
     }
   `,
 })
@@ -153,37 +190,57 @@ export class SalariesPage {
   private readonly auth = inject(AuthStore);
   protected readonly canCreate = this.auth.can('payroll.salary.create');
   protected readonly canApprove = this.auth.can('payroll.salary.approve');
-  protected readonly label = statusLabel;
+  protected readonly tone = statusTone;
+  protected readonly employeeName = employeeName;
+  protected readonly employeeNumber = employeeNumber;
   protected readonly day = dateOnly;
-  protected readonly empLabel = (e: Employee) => `${e.name} (${e.employee_no})`;
 
   protected readonly statuses = [
     { value: '', label: 'Any status' },
-    { value: 'pending', label: 'Waiting for approval' },
+    { value: 'pending', label: 'Waiting' },
     { value: 'approved', label: 'Approved' },
     { value: 'rejected', label: 'Rejected' },
   ];
   protected readonly status = signal('pending');
-  protected readonly list = listState<SalaryRevision>((c) => this.api.revisions(this.status(), c));
-  protected readonly busy = signal<string | null>(null);
+  protected readonly who = signal<Employee | null>(null);
+  protected readonly list = listState<SalaryRevision>((c) => this.api.revisions(this.status(), c, this.who()?.id ?? null));
+  protected readonly columns: GridColumn<SalaryRevision>[] = [
+    { field: 'employee_name', header: 'Employee' },
+    { field: 'employee_no', header: 'Number', width: '130px' },
+    { field: 'effective_from', header: 'Starts on', type: 'date', width: '110px' },
+    { field: 'values', header: 'New amounts', format: (r) => this.amounts(r.values) + (Number(r.rate) ? ` · rate ${r.rate}` : '') },
+    { field: 'reason', header: 'Reason' },
+    { field: 'status', header: 'Status', type: 'badge', width: '110px', format: (r) => this.statusText(r.status), tone: (r) => statusTone(r.status) },
+  ];
+
+  protected readonly selected = signal<SalaryRevision | null>(null);
+  private readonly before = signal<SalaryRecord | null>(null);
+  protected readonly compare = computed(() => compareValues(this.before()?.values, this.selected()?.values));
+  protected readonly comment = signal('');
+  protected readonly decision = submitState();
 
   protected readonly openDlg = signal(false);
   protected readonly emp = signal<Employee | null>(null);
   protected readonly history = signal<SalaryRecord[]>([]);
   private readonly components = signal<PayComponent[]>([]);
-  private readonly structures = signal<Structure[]>([]);
+  protected readonly structures = signal<Structure[]>([]);
   protected readonly structureOptions = computed(() => this.structures().map((s) => ({ value: s.id, label: `${s.name} (${s.code})` })));
   protected readonly structureId = signal<string | null>(null);
   protected readonly fields = signal<{ code: string; name: string; value: string }[]>([]);
   protected readonly from = signal(today());
   protected readonly rate = signal('');
   protected readonly reason = signal('');
-  protected readonly saving = signal(false);
-  protected readonly problem = signal<string | null>(null);
+  /** The change starts in an earlier month: periods already paid need a date for the arrears. */
+  protected readonly past = computed(() => this.history().length > 0 && this.from() < monthRange(today()).from);
+  protected readonly arrearsOn = signal(today());
+  protected readonly submit = submitState();
 
   constructor() {
+    this.api.structures().subscribe({ next: (s) => this.structures.set(s), error: () => undefined });
+    this.api.components().subscribe({ next: (c) => this.components.set(c), error: () => undefined });
     effect(() => {
       this.status();
+      this.who();
       untracked(() => this.list.reload());
     });
     effect(() => {
@@ -199,17 +256,34 @@ export class SalariesPage {
     return valuesText(v, (x) => formatMoney(x, 0));
   }
 
+  protected statusText(s: string): string {
+    return s === 'pending' ? 'Waiting' : statusLabel(s);
+  }
+
+  protected structureName(id: string): string {
+    return this.structures().find((s) => s.id === id)?.name ?? '';
+  }
+
+  protected show(r: SalaryRevision): void {
+    this.decision.reset();
+    this.comment.set('');
+    this.before.set(null);
+    this.selected.set(r);
+    this.api.salaries(r.employee_id).subscribe({
+      // The salary this change replaces: the latest one that starts before it.
+      next: (list) => this.selected()?.id === r.id && this.before.set(list.find((h) => dateOnly(h.effective_from) < dateOnly(r.effective_from)) ?? null),
+      error: () => undefined,
+    });
+  }
+
   protected open(): void {
-    this.problem.set(null);
+    this.submit.reset();
     this.emp.set(null);
     this.from.set(today());
+    this.arrearsOn.set(today());
     this.rate.set('');
     this.reason.set('');
     this.openDlg.set(true);
-    if (!this.structures().length) {
-      this.api.structures().subscribe({ next: (s) => this.structures.set(s), error: (e: unknown) => this.toast.problem(toProblem(e)) });
-      this.api.components().subscribe({ next: (c) => this.components.set(c), error: () => undefined });
-    }
   }
 
   private prefill(h: SalaryRecord[]): void {
@@ -231,42 +305,43 @@ export class SalariesPage {
 
   protected save(): void {
     const e = this.emp();
-    const sid = this.structureId();
-    if (!e || !sid) return;
-    if (!this.from()) return this.problem.set('Enter the date the salary starts.');
+    if (!e) return;
+    const errors: Record<string, string> = {};
+    if (!this.structureId()) errors['structure_id'] = 'Choose the structure.';
+    if (!this.from()) errors['effective_from'] = 'Enter the day the salary starts.';
+    if (!this.submit.check(errors)) return;
     const values: Record<string, string> = {};
     for (const f of this.fields()) if (f.value !== '') values[f.code] = f.value;
-    const body = { employee_id: e.id, structure_id: sid, effective_from: this.from(), values, rate: this.rate() || undefined, reason: this.reason().trim() || undefined };
+    const body = {
+      employee_id: e.id,
+      structure_id: this.structureId()!,
+      effective_from: this.from(),
+      values,
+      rate: this.rate() || undefined,
+      reason: this.reason().trim() || undefined,
+      arrears_pay_date: this.past() ? this.arrearsOn() || undefined : undefined,
+    };
     const revise = this.history().length > 0;
-    this.saving.set(true);
-    const src: Observable<unknown> = revise ? this.api.proposeRevision(body) : this.api.setSalary(body);
-    src.subscribe({
-      next: () => {
-        this.saving.set(false);
+    this.submit.run<unknown>(
+      () => (revise ? this.api.proposeRevision(body) : this.api.setSalary(body)),
+      () => {
         this.openDlg.set(false);
         this.toast.success(revise ? 'Salary change sent for approval' : `Salary set for ${e.name}`);
         this.list.reload();
       },
-      error: (err: unknown) => {
-        this.saving.set(false);
-        const p = toProblem(err);
-        this.problem.set(p.detail ?? p.title);
-      },
-    });
+    );
   }
 
-  protected decide(r: SalaryRevision, approve: boolean): void {
-    this.busy.set(r.id);
-    this.api.decideRevision(r.id, approve, '').subscribe({
-      next: () => {
-        this.busy.set(null);
+  protected decide(approve: boolean): void {
+    const r = this.selected();
+    if (!r || !this.decision.check(approve || this.comment().trim() ? {} : { comment: 'Say why it is rejected.' })) return;
+    this.decision.run(
+      () => this.api.decideRevision(r.id, approve, this.comment().trim()),
+      () => {
+        this.selected.set(null);
         this.toast.success(approve ? `Salary change for ${r.employee_name} approved` : 'Salary change rejected');
         this.list.reload();
       },
-      error: (e: unknown) => {
-        this.busy.set(null);
-        this.toast.problem(toProblem(e));
-      },
-    });
+    );
   }
 }

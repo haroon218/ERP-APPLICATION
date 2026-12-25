@@ -282,7 +282,7 @@ export interface LeaveType {
 
 export const LEAVE_STATUSES = [
   { value: '', label: 'Any status' },
-  { value: 'submitted', label: 'Waiting for approval' },
+  { value: 'submitted', label: 'Waiting' },
   { value: 'approved', label: 'Approved' },
   { value: 'rejected', label: 'Rejected' },
   { value: 'cancelled', label: 'Cancelled' },
