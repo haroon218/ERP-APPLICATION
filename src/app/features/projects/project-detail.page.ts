@@ -1,33 +1,19 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
-import { toProblem } from '../../core/errors/problem';
+import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { newIdempotencyKey } from '../../core/http/interceptors';
 import { ToastService } from '../../core/notify/toast.service';
 import { ItemRef, LookupApi, PartyRef, Warehouse, itemDetail, itemLabel, partyDetail, partyLabel, warehouseOptionsFor } from '../../shared/data/lookup.api';
-import {
-  AutocompleteComponent,
-  BadgeComponent,
-  ButtonComponent,
-  CardComponent,
-  DecimalInputComponent,
-  DialogComponent,
-  FormFieldComponent,
-  InputComponent,
-  LineColumn,
-  LineGridComponent,
-  LineRow,
-  PageHeaderComponent,
-  SelectComponent,
-  newRowId,
-} from '../../shared/ui';
+import { AutocompleteComponent, BadgeComponent, ButtonComponent, CardComponent, DecimalInputComponent, DialogComponent, EmptyStateComponent, ErrorStateComponent, FormFieldComponent, InputComponent, LineColumn, LineGridComponent, LineRow, PageHeaderComponent, SelectComponent, SkeletonComponent, newRowId } from '../../shared/ui';
 import { rfc3339 } from '../../shared/util/dates';
 import { dec, formatMoney } from '../../shared/util/decimal';
 import { trimZeros } from '../../shared/util/doc-lines';
-import { today } from '../../shared/util/load';
-import { Entry, EntryInput, EntryKind, KIND_LABEL, Project, ProjectsApi, budgetRows, entryProblem, retentionOf } from './projects.api';
+import { DayPipe } from '../../shared/pipes/format.pipes';
+import { LINKS } from '../reports/link-style';
+import { loadState, today } from '../../shared/util/load';
+import { Entry, EntryInput, EntryKind, KIND_LABEL, BoqLine, Project, ProjectsApi, billedPct, budgetRows, budgetUsed, entryProblem, retentionOf } from './projects.api';
 
 interface MatRow extends LineRow {
   item: ItemRef | null;
@@ -61,112 +47,138 @@ const ACTIONS: { kind: EntryKind; label: string }[] = [
 @Component({
   selector: 'erp-project-detail-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    DatePipe,
-    RouterLink,
-    AutocompleteComponent,
-    BadgeComponent,
-    ButtonComponent,
-    CardComponent,
-    DecimalInputComponent,
-    DialogComponent,
-    FormFieldComponent,
-    InputComponent,
-    LineGridComponent,
-    PageHeaderComponent,
-    SelectComponent,
-  ],
+  imports: [RouterLink, AutocompleteComponent, BadgeComponent, ButtonComponent, CardComponent, DecimalInputComponent, DialogComponent, FormFieldComponent, InputComponent, LineGridComponent, PageHeaderComponent, SelectComponent, EmptyStateComponent, ErrorStateComponent, SkeletonComponent, DayPipe],
   template: `
     @if (project(); as p) {
-      <erp-page-header [title]="p.code + ' · ' + p.name" [subtitle]="p.customer_name ? 'For ' + p.customer_name : 'No customer'">
-        <erp-badge [tone]="p.status === 'open' ? 'success' : 'neutral'">{{ p.status === 'open' ? 'Open' : 'Closed' }}</erp-badge>
-        <a erp-button [routerLink]="['/projects']">All projects</a>
+      <erp-page-header [title]="p.name" [subtitle]="p.code + (p.customer_name ? ' · for ' + p.customer_name : '')" back="/projects" backLabel="Projects">
+        <erp-badge header-badge [tone]="p.status === 'open' ? 'success' : 'neutral'">{{ p.status === 'open' ? 'Open' : 'Closed' }}</erp-badge>
         @if (canEdit) {
+          <button erp-button type="button" data-toggle-project [loading]="busy() && !open()" (click)="closing.set(true)">{{ p.status === 'open' ? 'Close project' : 'Reopen' }}</button>
           <a erp-button [routerLink]="['/projects', p.id, 'edit']">Edit</a>
-          <button erp-button type="button" data-toggle-project [loading]="busy()" (click)="toggle(p)">{{ p.status === 'open' ? 'Close project' : 'Reopen' }}</button>
         }
+        @if (canPost && p.status === 'open' && (p.boq ?? []).length && p.customer_id) {<button erp-button variant="primary" type="button" data-entry="bill" (click)="start('bill')">Progress bill</button>}
       </erp-page-header>
 
-      <div class="tiles">
-        <div class="tile"><span>Contract</span><b>{{ money(p.contract_value) }}</b></div>
-        <div class="tile"><span>Billed</span><b data-billed>{{ money(p.totals.billed) }}</b></div>
-        <div class="tile"><span>Cost</span><b data-cost>{{ money(p.totals.cost) }}</b></div>
-        <div class="tile"><span>Profit</span><b data-profit>{{ money(p.totals.profit) }}</b></div>
-        @if (!isZero(p.totals.unbilled)) {<div class="tile"><span>Not billed yet</span><b data-unbilled>{{ money(p.totals.unbilled) }}</b></div>}
-        @if (!isZero(p.customer_advance)) {<div class="tile"><span>Customer paid ahead</span><b data-advance>{{ money(p.customer_advance) }}</b></div>}
-        <div class="tile"><span>Customer holds</span><b data-held-in>{{ money(p.totals.retention_receivable) }}</b></div>
-        <div class="tile"><span>Held from subcontractors</span><b data-held-out>{{ money(p.totals.retention_payable) }}</b></div>
+      <div class="kpis">
+        <div><b>{{ money(p.contract_value) }}</b><span>Contract</span></div>
+        <div><b data-billed>{{ money(p.totals.billed) }}</b><span>Billed{{ billedPart(p) }}</span></div>
+        <div><b data-cost>{{ money(p.totals.cost) }}</b><span>Cost{{ usedPart(p) }}</span></div>
+        <div [class.bad]="p.totals.profit.startsWith('-')" [class.good]="!p.totals.profit.startsWith('-') && !isZero(p.totals.profit)"><b data-profit>{{ money(p.totals.profit) }}</b><span>Profit so far</span></div>
       </div>
-
-      @if (canPost && p.status === 'open') {
-        <div class="actions">
-          @for (a of actions; track a.kind) {
-            @if (a.kind !== 'time_bill' || !isZero(p.totals.unbilled)) {<button erp-button type="button" [attr.data-entry]="a.kind" (click)="start(a.kind)">{{ a.label }}</button>}
-          }
-        </div>
+      @if (!isZero(p.totals.unbilled)) {
+        <div class="note note-warning act"><span><b data-unbilled>{{ money(p.totals.unbilled) }}</b> of time and costs is not billed to the customer yet.</span>@if (canPost && p.status === 'open') {<button erp-button size="sm" type="button" data-entry="time_bill" (click)="start('time_bill')">Bill time and costs</button>}</div>
       }
 
-      <div class="cols">
-        <erp-card title="Budget against actual" [flush]="true">
-          <table class="erp-table" aria-label="Budget against actual">
-            <thead><tr><th>Cost</th><th class="num">Budget</th><th class="num">Actual</th><th class="num">Left</th><th class="num">Used</th></tr></thead>
-            <tbody>
-              @for (b of budget(); track b.label) {
-                <tr>
-                  <td>{{ b.label }}</td>
-                  <td class="num">{{ money(b.budget) }}</td>
-                  <td class="num">{{ money(b.actual) }}</td>
-                  <td class="num" [class.over]="b.left.startsWith('-')">{{ money(b.left) }}</td>
-                  <td class="num">{{ b.used ? b.used + '%' : '' }}</td>
-                </tr>
-              }
-            </tbody>
-          </table>
+      @if (canPost && p.status === 'open') {
+        <erp-card class="gap" title="Record on this project">
+          <div class="actions">
+            @for (a of costs; track a.kind) {<button erp-button type="button" [attr.data-entry]="a.kind" (click)="start(a.kind)">{{ a.label }}</button>}
+            <span class="sep"></span>
+            <button erp-button type="button" data-entry="retention_bill" [disabled]="isZero(p.totals.retention_receivable)" (click)="start('retention_bill')">Bill retention</button>
+            <button erp-button type="button" data-entry="retention_release" [disabled]="isZero(p.totals.retention_payable)" (click)="start('retention_release')">Release retention</button>
+          </div>
         </erp-card>
-        <erp-card title="Bill of quantities" [flush]="true">
-          <table class="erp-table" aria-label="Bill of quantities">
-            <thead><tr><th>Work</th><th>Unit</th><th class="num">Quantity</th><th class="num">Rate</th><th class="num">Billed</th><th class="num">Left</th></tr></thead>
-            <tbody>
-              @for (l of p.boq ?? []; track l.id) {
-                <tr>
-                  <td>{{ l.description }}</td>
-                  <td>{{ l.uom }}</td>
-                  <td class="num">{{ qty(l.qty) }}</td>
-                  <td class="num">{{ money(l.rate) }}</td>
-                  <td class="num">{{ qty(l.billed_qty ?? '0') }}</td>
-                  <td class="num">{{ left(l.qty, l.billed_qty ?? '0') }}</td>
-                </tr>
-              } @empty {
-                <tr><td colspan="6" class="muted">No lines. Edit the project to add the work the customer pays for.</td></tr>
-              }
-            </tbody>
-          </table>
-        </erp-card>
+      }
+
+      <div class="doc-split gap">
+        <div class="doc-stack">
+          <erp-card title="Budget against actual" [flush]="true">
+            <div class="wide">
+              <table class="erp-table" aria-label="Budget against actual">
+                <thead><tr><th>Cost</th><th class="num">Budget</th><th class="num">Actual</th><th class="num">Left</th><th>Used</th></tr></thead>
+                <tbody>
+                  @for (b of budget(); track b.label) {
+                    <tr>
+                      <td>{{ b.label }}</td>
+                      <td class="num">{{ money(b.budget) }}</td>
+                      <td class="num">{{ money(b.actual) }}</td>
+                      <td class="num" [class.over]="b.left.startsWith('-')">{{ money(b.left) }}</td>
+                      <td class="used">@if (b.used) {<span class="bar" [class.red]="+b.used > 100"><i [style.width.%]="+b.used > 100 ? 100 : +b.used"></i></span>{{ b.used }}%} @else {<span class="muted">No budget</span>}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </erp-card>
+          <erp-card title="Bill of quantities" [flush]="true">
+            @if ((p.boq ?? []).length) {
+              <div class="wide">
+                <table class="erp-table" aria-label="Bill of quantities">
+                  <thead><tr><th>Work</th><th>Unit</th><th class="num">Quantity</th><th class="num">Rate</th><th class="num">Value</th><th class="num">Billed</th><th class="num">Left</th></tr></thead>
+                  <tbody>
+                    @for (l of p.boq ?? []; track l.id) {
+                      <tr>
+                        <td>{{ l.description }}</td>
+                        <td>{{ l.uom }}</td>
+                        <td class="num">{{ qty(l.qty) }}</td>
+                        <td class="num">{{ money(l.rate) }}</td>
+                        <td class="num">{{ money(value(l)) }}</td>
+                        <td class="num">{{ qty(l.billed_qty ?? '0') }}</td>
+                        <td class="num">{{ left(l.qty, l.billed_qty ?? '0') }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            } @else {
+              <erp-empty-state title="No bill of quantities" message="Add the work the customer pays for by quantity, and progress bills are made from it.">
+                @if (canEdit) {<a erp-button [routerLink]="['/projects', p.id, 'edit']">Add the work</a>}
+              </erp-empty-state>
+            }
+          </erp-card>
+        </div>
+        <div class="doc-stack">
+          <erp-card title="Money held back" [subtitle]="isZero(p.retention_pct) ? '' : trim(p.retention_pct) + '% of every bill'" [flush]="true">
+            <ul class="rows">
+              <li><span class="muted">By the customer</span><b data-held-in>{{ money(p.totals.retention_receivable) }}</b></li>
+              <li><span class="muted">From subcontractors</span><b data-held-out>{{ money(p.totals.retention_payable) }}</b></li>
+              @if (!isZero(p.customer_advance)) {<li><span class="muted">Customer paid ahead</span><b data-advance>{{ money(p.customer_advance) }}</b></li>}
+            </ul>
+          </erp-card>
+          <erp-card title="Details" [flush]="true">
+            <ul class="rows">
+              @if (p.customer_id) {<li><span class="muted">Customer</span><a [routerLink]="['/parties/customers', p.customer_id]">{{ p.customer_name }}</a></li>}
+              @if (p.start_date) {<li><span class="muted">Starts</span><b>{{ p.start_date | day }}</b></li>}
+              @if (p.end_date) {<li><span class="muted">Ends</span><b>{{ p.end_date | day }}</b></li>}
+              <li><span class="muted">Hours worked</span><b>{{ qty(p.totals.hours) }}</b></li>
+              @if (p.notes) {<li>{{ p.notes }}</li>}
+            </ul>
+          </erp-card>
+        </div>
       </div>
 
-      <erp-card title="What happened on this project" [flush]="true">
-        <table class="erp-table" aria-label="Project entries">
-          <thead><tr><th>No.</th><th>Date</th><th>What</th><th>Who</th><th>Note</th><th class="num">Amount</th><th class="num">Held back</th></tr></thead>
-          <tbody>
-            @for (e of entries(); track e.id) {
-              <tr>
-                <td>{{ e.doc_no }}</td>
-                <td>{{ e.date | date: 'mediumDate' }}</td>
-                <td>{{ kindLabel(e) }}</td>
-                <td>{{ e.party_name }}</td>
-                <td>{{ e.description }}{{ e.kind === 'labor' ? qty(e.hours) + ' hours' : '' }}{{ billNote(e) }}</td>
-                <td class="num">{{ money(e.amount) }}</td>
-                <td class="num">{{ isZero(e.retention) ? '' : money(e.retention) }}</td>
-              </tr>
-            } @empty {
-              <tr><td colspan="7" class="muted">Nothing recorded yet.</td></tr>
-            }
-          </tbody>
-        </table>
-      </erp-card>
+      @if (canEntries) {
+        <erp-card title="What happened on this project" [flush]="true">
+          <erp-select card-actions class="kind" [options]="kinds" [value]="only()" (valueChange)="only.set($event)" [clearable]="true" placeholder="Everything" ariaLabel="Show" />
+          @if (entries.error(); as err) {
+            <erp-error-state [problem]="err" (retry)="loadEntries()" />
+          } @else {
+            <div class="wide">
+              <table class="erp-table" aria-label="Project entries">
+                <thead><tr><th>No.</th><th>Date</th><th>What</th><th>Who</th><th>Note</th><th class="num">Amount</th><th class="num">Held back</th></tr></thead>
+                <tbody>
+                  @for (e of shown(); track e.id) {
+                    <tr>
+                      <td class="used"><a [routerLink]="['/projects/entries', e.id]">{{ e.doc_no }}</a></td>
+                      <td class="used">{{ e.date | day }}</td>
+                      <td>{{ kindLabel(e) }}</td>
+                      <td>{{ e.party_name || (e.kind === 'labor' ? qty(e.hours) + ' hours' : '') }}</td>
+                      <td>{{ e.description }} @if (!isZero(e.billable_amount)) {<erp-badge [tone]="e.billed ? 'success' : 'warning'">{{ e.billed ? 'Billed' : 'To bill ' + money(e.billable_amount) }}</erp-badge>}</td>
+                      <td class="num">{{ money(e.amount) }}</td>
+                      <td class="num">{{ isZero(e.retention) ? '' : money(e.retention) }}</td>
+                    </tr>
+                  } @empty {
+                    <tr><td colspan="7" class="muted">{{ entries.loading() ? 'Loading…' : only() ? 'Nothing of this kind.' : 'Nothing recorded yet. Use the buttons above as things happen on site.' }}</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+        </erp-card>
+      }
 
-      <erp-dialog [title]="title()" [(visible)]="open" width="880px">
-        <div class="doc-head">
+      <erp-dialog [title]="title()" [(visible)]="open" [side]="true" [width]="wide()">
+        <div class="stack">
           <erp-form-field label="Date"><erp-input type="date" [(value)]="date" ariaLabel="Date" /></erp-form-field>
           @switch (kind()) {
             @case ('material') {
@@ -177,7 +189,7 @@ const ACTIONS: { kind: EntryKind; label: string }[] = [
               <erp-form-field label="Amount" [required]="true"><erp-decimal-input [(value)]="amount" [precision]="2" ariaLabel="Amount" /></erp-form-field>
               <erp-form-field label="Paid from"><erp-select [options]="paidFromOptions" [(value)]="paidFrom" ariaLabel="Paid from" /></erp-form-field>
               @if (p.customer_id) {
-                <label class="chk"><input type="checkbox" data-billable [checked]="billable()" (change)="billable.set($any($event.target).checked)" /> Bill this to the customer</label>
+                <label class="line"><button type="button" class="sw" role="switch" data-billable [attr.aria-checked]="billable()" aria-label="Bill this to the customer" (click)="billable.set(!billable())"><i></i></button><span>Bill this to the customer<small>It goes on the next bill of time and costs.</small></span></label>
               }
             }
             @case ('retention_bill') {
@@ -203,7 +215,6 @@ const ACTIONS: { kind: EntryKind; label: string }[] = [
               </erp-form-field>
             }
           }
-        </div>
         @switch (kind()) {
           @case ('material') {
             <erp-line-grid [columns]="matColumns" [rows]="mats()" (rowsChange)="mats.set($event)" [newRow]="newMat" />
@@ -235,29 +246,52 @@ const ACTIONS: { kind: EntryKind; label: string }[] = [
             <p class="sum" data-bill-sum>Bill {{ money(billTotal()) }} · held back {{ money(billHeld()) }} · the customer owes {{ money(billDue()) }}</p>
           }
         }
-        @if (error()) {<p class="err" role="alert">{{ error() }}</p>}
+          @if (asksNote()) {
+            <erp-form-field label="Note"><erp-input [(value)]="note" ariaLabel="Note" /></erp-form-field>
+          }
+          @if (error()) {<div class="note note-danger" role="alert">{{ error() }}</div>}
+        </div>
         <div dialog-footer>
           <button erp-button type="button" (click)="open.set(false)">Go back</button>
           <button erp-button variant="primary" type="button" data-post-entry [loading]="busy()" (click)="post()">Save</button>
         </div>
       </erp-dialog>
-    } @else if (error()) {
-      <p class="err" role="alert">{{ error() }}</p>
+      <erp-dialog [title]="p.status === 'open' ? 'Close this project?' : 'Open this project again?'" [(visible)]="closing" width="460px">
+        <p class="muted">{{ p.status === 'open' ? 'Nothing more can be recorded on it. Its figures stay, and you can open it again.' : 'Costs and bills can be recorded on it again.' }}</p>
+        <div dialog-footer>
+          <button erp-button type="button" (click)="closing.set(false)">Go back</button>
+          <button erp-button variant="primary" type="button" data-confirm-toggle [loading]="busy()" (click)="toggle(p)">{{ p.status === 'open' ? 'Close the project' : 'Open again' }}</button>
+        </div>
+      </erp-dialog>
+    } @else if (failedLoad(); as err) {
+      <erp-page-header title="Project" back="/projects" backLabel="Projects" />
+      <erp-error-state [problem]="err" (retry)="load()" />
+    } @else {
+      <erp-page-header title="Project" back="/projects" backLabel="Projects" />
+      <erp-card><erp-skeleton [lines]="6" height="28px" /></erp-card>
     }
   `,
-  styles: `
-    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--sp-3); margin-bottom: var(--sp-3); }
-    .tile { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: var(--sp-3); display: grid; gap: 2px; }
-    .tile span { font-size: 12px; color: var(--text-muted); }
-    .tile b { font-size: 18px; font-variant-numeric: tabular-nums; }
-    .actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-3); }
-    .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: var(--sp-3); margin-bottom: var(--sp-3); }
+  styles: [LINKS, `
+    .gap { display: block; margin-block-end: var(--sp-4); }
+    .doc-split.gap { display: grid; }
+    .act { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; margin-block-end: var(--sp-4); }
+    .actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); }
+    .sep { width: 1px; background: var(--border); margin-inline: 4px; }
+    .wide { overflow-x: auto; }
+    .rows b { font-weight: 500; }
+    .kind { width: 200px; }
+    .used { white-space: nowrap; }
+    .bar { display: inline-block; width: 80px; height: 6px; margin-inline-end: 8px; border-radius: 3px; background: var(--border); vertical-align: middle; overflow: hidden; }
+    .bar i { display: block; height: 100%; background: var(--brand-500); }
+    .bar.red i { background: var(--danger); }
     .over { color: var(--danger); }
     .done { width: 150px; }
-    .chk { font-size: 13px; align-self: end; padding-bottom: var(--sp-2); }
-    .sum { font-weight: 600; margin: var(--sp-3) 0 0; }
-    .err { color: var(--danger); margin: var(--sp-2) 0; }
-  `,
+    .stack { display: grid; gap: var(--sp-3); }
+    .stack p { margin: 0; }
+    .line { display: flex; gap: 12px; align-items: flex-start; }
+    .line small { display: block; color: var(--text-muted); }
+    .sum { font-weight: 600; }
+  `],
 })
 export class ProjectDetailPage {
   private readonly api = inject(ProjectsApi);
@@ -267,7 +301,10 @@ export class ProjectDetailPage {
   private readonly auth = inject(AuthStore);
   protected readonly canEdit = this.auth.can('projects.project.edit');
   protected readonly canPost = this.auth.can('projects.entry.create');
-  protected readonly actions = ACTIONS;
+  protected readonly canEntries = this.auth.can('projects.entry.view');
+  protected readonly costs = ACTIONS.slice(0, 4);
+  protected readonly kinds = (Object.keys(KIND_LABEL) as EntryKind[]).map((value) => ({ value, label: KIND_LABEL[value] }));
+  protected readonly trim = trimZeros;
   protected readonly partyLabel = partyLabel;
   protected readonly partyDetail = partyDetail;
   protected readonly newMat = blankMat;
@@ -293,7 +330,11 @@ export class ProjectDetailPage {
   readonly id = input.required<string>();
 
   protected readonly project = signal<Project | null>(null);
-  protected readonly entries = signal<Entry[]>([]);
+  protected readonly failedLoad = signal<ProblemDetails | null>(null);
+  protected readonly entries = loadState<Entry[]>([]);
+  protected readonly only = signal<EntryKind | null>(null);
+  protected readonly shown = computed(() => (this.entries.data() ?? []).filter((e) => !this.only() || e.kind === this.only()));
+  protected readonly closing = signal(false);
   protected readonly budget = computed(() => {
     const p = this.project();
     return p ? budgetRows(p) : [];
@@ -306,6 +347,9 @@ export class ProjectDetailPage {
   protected readonly open = signal(false);
   protected readonly kind = signal<EntryKind>('material');
   protected readonly title = computed(() => ACTIONS.find((a) => a.kind === this.kind())?.label ?? '');
+  /** Kinds whose fields do not already ask what it was for. */
+  protected readonly asksNote = computed(() => this.kind() !== 'expense' && this.kind() !== 'subcontract');
+  protected readonly wide = computed(() => (['material', 'labor', 'bill'].includes(this.kind()) ? '780px' : '460px'));
   protected readonly date = signal(today());
   protected readonly warehouseId = signal<string | null>(null);
   protected readonly vendor = signal<PartyRef | null>(null);
@@ -334,10 +378,28 @@ export class ProjectDetailPage {
     });
   }
 
-  private load(): void {
-    const id = this.id();
-    this.api.get(id).subscribe({ next: (p) => this.project.set(p), error: (e: unknown) => this.error.set(toProblem(e).detail || 'Could not load the project.') });
-    this.api.entries(id).subscribe({ next: (r) => this.entries.set(r), error: () => this.entries.set([]) });
+  protected load(): void {
+    this.failedLoad.set(null);
+    this.api.get(this.id()).subscribe({ next: (p) => this.project.set(p), error: (e: unknown) => this.failedLoad.set(toProblem(e)) });
+    this.loadEntries();
+  }
+
+  protected loadEntries(): void {
+    if (this.canEntries) this.entries.run(this.api.entries(this.id()));
+  }
+
+  protected value(l: BoqLine): string {
+    return dec(l.qty || '0').times(dec(l.rate || '0')).toString();
+  }
+
+  protected billedPart(p: Project): string {
+    const n = billedPct(p);
+    return n === null ? '' : ` · ${n}% of the contract`;
+  }
+
+  protected usedPart(p: Project): string {
+    const n = budgetUsed(p);
+    return n === null ? '' : ` · ${n}% of the budget`;
   }
 
   protected money(v: string): string {
@@ -358,12 +420,6 @@ export class ProjectDetailPage {
 
   protected kindLabel(e: Entry): string {
     return KIND_LABEL[e.kind] ?? e.kind;
-  }
-
-  /** Says whether a timesheet or cost is still to be billed on. */
-  protected billNote(e: Entry): string {
-    if (this.isZero(e.billable_amount)) return '';
-    return e.billed ? ' · billed' : ` · to bill ${formatMoney(e.billable_amount)}`;
   }
 
   protected heldHint(p: Project): string {
@@ -435,6 +491,7 @@ export class ProjectDetailPage {
         e.amount = this.amount();
         break;
     }
+    if (this.asksNote() && this.note().trim()) e.description = this.note().trim();
     return e;
   }
 
@@ -464,6 +521,7 @@ export class ProjectDetailPage {
       .subscribe({
         next: () => {
           this.busy.set(false);
+          this.closing.set(false);
           this.load();
         },
         error: (err: unknown) => this.failed(err),
@@ -474,6 +532,7 @@ export class ProjectDetailPage {
     this.busy.set(false);
     const p = toProblem(e);
     if (p.status >= 400 && p.status < 500) this.key = newIdempotencyKey();
+    this.closing.set(false);
     if (this.open()) this.error.set(p.detail || p.title);
     else this.toast.error('Could not save', p.detail || p.title);
   }

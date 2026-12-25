@@ -1,4 +1,4 @@
-import { budgetRows, entryProblem, projectProblem, retentionOf } from './projects.api';
+import { Project, billedPct, budgetRows, budgetUsed, entryProblem, isBill, projectProblem, projectSums, retentionOf } from './projects.api';
 
 describe('projects (X11)', () => {
   it('works out what is held back', () => {
@@ -37,5 +37,29 @@ describe('projects (X11)', () => {
     expect(entryProblem({ kind: 'retention_bill', date, amount: '10000' })).toBeNull();
     expect(entryProblem({ kind: 'time_bill', date })).toBeNull();
     expect(entryProblem({ kind: 'labor', date, lines: [{ worker: 'Developer', qty: '30', rate: '2000', bill_rate: '5000' }] })).toBeNull();
+  });
+});
+
+describe('project figures', () => {
+  const project = (over: { contract?: string; budget?: string; billed?: string; cost?: string; profit?: string }): Project =>
+    ({
+      contract_value: over.contract ?? '0',
+      budget: { material: over.budget ?? '0', labor: '0', subcontract: '0', other: '0' },
+      totals: { billed: over.billed ?? '0', cost: over.cost ?? '0', profit: over.profit ?? '0', unbilled: '0', retention_receivable: '0' },
+    }) as Project;
+
+  it('gives no percentage without a budget or a contract', () => {
+    expect(budgetUsed(project({ cost: '50' }))).toBeNull();
+    expect(billedPct(project({ billed: '50' }))).toBeNull();
+    expect(budgetUsed(project({ budget: '200', cost: '250' }))).toBe(125);
+    expect(billedPct(project({ contract: '400', billed: '100' }))).toBe(25);
+  });
+  it('adds up a list and counts what is over budget', () => {
+    const s = projectSums([project({ budget: '100', cost: '120', profit: '-20' }), project({ budget: '100', cost: '100', profit: '50' }), project({ cost: '5' })]);
+    expect([s.cost, s.profit, s.over]).toEqual(['225', '30', 1]);
+  });
+  it('knows which entries go to the customer', () => {
+    expect(isBill('time_bill')).toBeTrue();
+    expect(isBill('subcontract')).toBeFalse();
   });
 });

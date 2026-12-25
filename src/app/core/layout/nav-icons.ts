@@ -101,6 +101,7 @@ const SCREEN_ICON: Record<string, IconName> = {
   '/make/work-centers': 'factory',
   '/make/routings': 'route',
   '/projects': 'columns',
+  '/projects/entries': 'list',
   '/accounts/expenses': 'cash',
   '/accounts/bank': 'building',
   '/accounts/cheques': 'ticket',

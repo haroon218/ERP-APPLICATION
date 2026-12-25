@@ -38,7 +38,7 @@ export function rankBook(book: RecBookLine[], line: StatementLineRow | null): { 
         @if (noStatement()) {
           <div><b>Not started</b><span>Import the first statement</span></div>
         } @else {
-          <div [class.good]="r.reconciled" [class.bad]="!r.reconciled"><b>{{ r.reconciled ? 'Reconciled' : (r.difference | money) }}</b><span>{{ r.reconciled ? 'Both sides agree' : 'Still unexplained' }}</span></div>
+          <div [class.good]="r.reconciled && !r.unmatched_statement_lines.length" [class.bad]="!r.reconciled"><b>{{ r.reconciled ? (r.unmatched_statement_lines.length ? 'Explained' : 'Reconciled') : (r.difference | money) }}</b><span>{{ !r.reconciled ? 'Still unexplained' : r.unmatched_statement_lines.length ? 'Both sides agree once the open lines are entered' : 'Both sides agree' }}</span></div>
         }
       </div>
     }

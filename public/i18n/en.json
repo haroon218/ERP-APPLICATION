@@ -107,6 +107,7 @@
       "mix": "Mix",
       "repack": "Repack",
       "workOrders": "Work Orders",
+      "projectEntries": "Project Entries",
       "productionHistory": "Production History",
       "costingCard": "Costing Card",
       "lotTrace": "Lot Trace",

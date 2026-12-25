@@ -202,7 +202,10 @@ export class DecimalInputComponent {
   protected onFocus(): void {
     this.draft.set(this.value());
     this.editing.set(true);
-    queueMicrotask(() => this.el().nativeElement.select());
+    // The plain number goes in now: written later by the template it would drop the selection, and typing would add to the old amount.
+    const el = this.el().nativeElement;
+    el.value = this.draft();
+    queueMicrotask(() => el.select());
   }
 
   protected onInput(raw: string): void {

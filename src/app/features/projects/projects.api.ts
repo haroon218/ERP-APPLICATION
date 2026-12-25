@@ -1,8 +1,8 @@
 import { Injectable, inject } from '@angular/core';
 import { Observable, map } from 'rxjs';
-import { ApiClient } from '../../core/http/api-client';
+import { ApiClient, Page } from '../../core/http/api-client';
 import { clean } from '../../shared/util/body';
-import { dec, toFixed } from '../../shared/util/decimal';
+import { dec, sum, toFixed } from '../../shared/util/decimal';
 
 /** projects.Budget: planned cost per cost type. */
 export interface Budget {
@@ -127,6 +127,54 @@ export interface Entry {
   billed: boolean;
 }
 
+export interface EntryLine {
+  item_id?: string;
+  boq_line_id?: string;
+  text: string;
+  qty: string;
+  rate: string;
+  bill_rate: string;
+  amount: string;
+}
+
+/** GET /projects/entries/{id}: the entry with its lines and the journal it posted. */
+export interface EntryDetail extends Entry {
+  party_id: string | null;
+  journal_id: string | null;
+  lines: EntryLine[] | null;
+}
+
+/** Bills go to the customer; the rest is cost or money held back. */
+export function isBill(kind: EntryKind): boolean {
+  return kind === 'bill' || kind === 'time_bill' || kind === 'retention_bill';
+}
+
+/** Cost against budget, in whole percent; null without a budget. */
+export function budgetUsed(p: Pick<Project, 'budget' | 'totals'>): number | null {
+  const b = sum([p.budget.material, p.budget.labor, p.budget.subcontract, p.budget.other]);
+  return b.gt(0) ? Number(dec(p.totals.cost || '0').div(b).times(100).toFixed(0)) : null;
+}
+
+/** Part of the contract that is billed, in whole percent; null without a contract value. */
+export function billedPct(p: Pick<Project, 'contract_value' | 'totals'>): number | null {
+  const c = dec(p.contract_value || '0');
+  return c.gt(0) ? Number(dec(p.totals.billed || '0').div(c).times(100).toFixed(0)) : null;
+}
+
+/** Sums over the projects in a list. */
+export function projectSums(rows: Project[]): { contract: string; billed: string; cost: string; profit: string; unbilled: string; held: string; over: number } {
+  const add = (pick: (p: Project) => string): string => sum(rows.map((p) => pick(p) || '0')).toString();
+  return {
+    contract: add((p) => p.contract_value),
+    billed: add((p) => p.totals.billed),
+    cost: add((p) => p.totals.cost),
+    profit: add((p) => p.totals.profit),
+    unbilled: add((p) => p.totals.unbilled),
+    held: add((p) => p.totals.retention_receivable),
+    over: rows.filter((p) => (budgetUsed(p) ?? 0) > 100).length,
+  };
+}
+
 /** The four cost types of a project against their budget. */
 export function budgetRows(p: Pick<Project, 'budget' | 'totals'>): { label: string; budget: string; actual: string; left: string; used: string }[] {
   const row = (label: string, budget: string, actual: string) => {
@@ -201,6 +249,14 @@ export class ProjectsApi {
 
   update(id: string, body: ProjectInput): Observable<Project> {
     return this.api.put<Project>(`/projects/${id}`, clean(body), { silent: true });
+  }
+
+  entryPage(f: { project_id?: string; kind?: string | null }, cursor: string | null): Observable<Page<Entry>> {
+    return this.api.list<Entry>('/projects/entries', { project_id: f.project_id, kind: f.kind, cursor, limit: 50 }, { silent: true });
+  }
+
+  entry(id: string): Observable<EntryDetail> {
+    return this.api.get<EntryDetail>(`/projects/entries/${id}`, undefined, { silent: true });
   }
 
   entries(projectId: string): Observable<Entry[]> {

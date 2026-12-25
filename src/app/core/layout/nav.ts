@@ -147,6 +147,7 @@ export const NAV: NavGroup[] = [
     label: 'Projects',
     items: [
       { label: 'Projects', route: '/projects', permission: 'projects.project.view', keywords: 'job site construction contract boq budget retention subcontractor timesheet progress bill' },
+      { label: 'Project Entries', route: '/projects/entries', permission: 'projects.entry.view', keywords: 'site costs timesheets subcontractor bills progress bills' },
     ],
   },
   {
