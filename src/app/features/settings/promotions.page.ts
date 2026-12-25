@@ -130,7 +130,7 @@ import { CustomerGroup, PartiesApi } from '../parties/parties.api';
       </div>
       <h3>{{ 'settings.promotions.on' | transloco }}</h3>
       <erp-form-field [label]="'settings.promotions.items' | transloco" [hint]="'settings.promotions.itemsHint' | transloco">
-        <erp-autocomplete [search]="lookups.searchItems" [display]="itemLabel" [detail]="itemDetail" [selected]="null" (selectedChange)="addItem($any($event))" [ariaLabel]="'settings.promotions.items' | transloco" />
+        <erp-autocomplete [search]="lookups.searchItems" [display]="itemLabel" [detail]="itemDetail" [selected]="box()" (picked)="addItem($event)" [ariaLabel]="'settings.promotions.items' | transloco" />
       </erp-form-field>
       <div class="chips">
         @for (it of v().items; track it.id) {
@@ -213,6 +213,7 @@ export class PromotionsPage {
   protected readonly canEdit = this.auth.can('inventory.promotion.edit');
   protected readonly open = signal(false);
   protected readonly tried = signal(false);
+  protected readonly box = signal<ItemRef | null>(null);
   protected readonly find = signal('');
   protected readonly showAll = signal(false);
   protected readonly shown = computed(() => {
@@ -295,8 +296,11 @@ export class PromotionsPage {
     this.set({ kind, value: '' });
   }
 
-  protected addItem(it: ItemRef | null): void {
-    if (it && !this.v().items.some((x) => x.id === it.id)) this.set({ items: [...this.v().items, it] });
+  /** Adds the picked item and empties the search box for the next one. */
+  protected addItem(it: ItemRef): void {
+    this.box.set(it);
+    setTimeout(() => this.box.set(null));
+    if (!this.v().items.some((x) => x.id === it.id)) this.set({ items: [...this.v().items, it] });
   }
 
   protected dropItem(id: string): void {

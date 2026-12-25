@@ -160,7 +160,7 @@ export function runSummary(runs: RecurringRun[]): string {
         <erp-form-field label="Until" hint="Blank = until you pause it."><erp-input type="date" [(value)]="endDate" ariaLabel="Until" /></erp-form-field>
         <erp-form-field label="Warehouse"><erp-select [options]="warehouseOptions()" [(value)]="warehouseId" ariaLabel="Warehouse" /></erp-form-field>
       </div>
-      <erp-line-grid [columns]="columns" [rows]="lines()" (rowsChange)="lines.set($event)" [newRow]="newRow" />
+      <erp-line-grid class="lines" [columns]="columns" [rows]="lines()" (rowsChange)="lines.set($event)" [newRow]="newRow" />
       <p class="muted">Leave the price blank to take the item's price on the day of each invoice.</p>
       @if (formError()) {<p class="err" role="alert">{{ formError() }}</p>}
       <div dialog-footer class="foot">
@@ -170,6 +170,7 @@ export function runSummary(runs: RecurringRun[]): string {
     </erp-dialog>
   `,
   styles: `
+    .lines { display: block; margin-block: var(--sp-4); }
     .foot { display: flex; justify-content: flex-end; gap: var(--sp-2); }
     .scroll { overflow-x: auto; }
     .err { color: var(--danger); font-size: 12px; }

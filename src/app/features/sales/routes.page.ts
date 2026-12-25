@@ -199,7 +199,7 @@ export function moved<T>(list: T[], i: number, d: number): T[] {
       </ol>
       @if (canEdit) {
         <erp-form-field label="Add a customer">
-          <erp-autocomplete [search]="lookups.searchCustomers" [display]="partyLabel" [detail]="partyDetail" [selected]="null" (selectedChange)="addCustomer($event)" placeholder="Search customers" ariaLabel="Add a customer" />
+          <erp-autocomplete [search]="lookups.searchCustomers" [display]="partyLabel" [detail]="partyDetail" [selected]="custBox()" (picked)="addCustomer($event)" placeholder="Search customers" ariaLabel="Add a customer" />
         </erp-form-field>
       }
       @if (cError()) {<p class="err" role="alert">{{ cError() }}</p>}
@@ -259,6 +259,7 @@ export class SalesRoutesPage {
   protected readonly canSetTarget = this.auth.can('sales.target.edit');
   protected readonly canSell = this.auth.can('sales.quick_sale.post');
   protected readonly tabs = computed(() => [{ id: 'routes', label: 'Routes' }, ...(this.auth.can('sales.target.view') ? [{ id: 'targets', label: 'Targets' }] : [])]);
+  protected readonly custBox = signal<PartyRef | null>(null);
   protected readonly tab = signal<'routes' | 'targets'>('routes');
   protected readonly month = signal(today().slice(0, 7));
 
@@ -383,8 +384,11 @@ export class SalesRoutesPage {
     this.api.routeCustomers(r.id).subscribe({ next: (c) => this.custList.set(c), error: (e: unknown) => this.cError.set(toProblem(e).title) });
   }
 
-  protected addCustomer(p: PartyRef | null): void {
-    if (!p || this.custList().some((c) => c.party_id === p.id)) return;
+  /** Adds the picked customer and empties the search box for the next one. */
+  protected addCustomer(p: PartyRef): void {
+    this.custBox.set(p);
+    setTimeout(() => this.custBox.set(null));
+    if (this.custList().some((c) => c.party_id === p.id)) return;
     this.custList.set([...this.custList(), { party_id: p.id, name: p.name, seq: this.custList().length + 1 }]);
   }
 
