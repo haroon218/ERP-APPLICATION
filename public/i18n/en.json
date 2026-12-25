@@ -217,7 +217,8 @@
       "cashLent": "Cash Lent",
       "assetRegister": "Asset Register",
       "depreciation": "Depreciation",
-      "assetCategories": "Asset Categories"
+      "assetCategories": "Asset Categories",
+      "orderFlow": "Order Flow"
     },
     "sub": {
       "everyday": "Everyday",

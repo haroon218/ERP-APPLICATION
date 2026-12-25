@@ -465,6 +465,18 @@
 .acts button:hover {
   background: var(--sunk);
 }
+.acts .alert {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+.acts .count {
+  min-inline-size: 20px;
+  padding-inline: 5px;
+  border-radius: 4px;
+  background: var(--warning);
+  color: var(--surface);
+  text-align: center;
+}
 .acts .end-shift {
   margin-inline-start: auto;
   color: var(--danger);
@@ -506,6 +518,17 @@
   justify-content: center;
   gap: 2px;
   min-block-size: 88px;
+}
+.table-cell {
+  display: grid;
+  gap: 4px;
+  align-content: start;
+}
+.note:has(+ .table-grid) {
+  margin-block: 12px;
+}
+.table-cell .move {
+  font-size: 13px;
 }
 .table-tile strong {
   font-size: 18px;

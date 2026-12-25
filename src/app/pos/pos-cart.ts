@@ -637,6 +637,31 @@ export function afterKotVoid(l: CartLine, voided: { id: string; qty: string }[])
   return { ...l, kot, sent: trimZeros(toFixed(dec(l.sent || '0').minus(total), 6)) };
 }
 
+/**
+ * Takes off the cart what the kitchen refused: `lines` are the kitchen's own lines, so whatever is left there is what
+ * the bill may charge. Returns the cart and the dishes that went.
+ */
+export function withoutRefused(
+  cart: CartLine[],
+  lines: { id: string; qty: string; voided_qty: string }[],
+): { lines: CartLine[]; gone: string[] } {
+  const left = new Map(lines.map((l) => [l.id, dec(l.qty).minus(dec(l.voided_qty || '0'))]));
+  const gone: string[] = [];
+  const out = cart.flatMap((l) => {
+    const taken = (l.kot ?? [])
+      .map((k) => ({ id: k.id, qty: dec(k.qty).minus(left.get(k.id) ?? dec(k.qty)) }))
+      .filter((k) => k.qty.gt(0));
+    if (!taken.length) return [l];
+    const total = taken.reduce((a, k) => a.plus(k.qty), dec(0));
+    gone.push(l.name);
+    const qty = dec(l.qty).minus(total);
+    if (!qty.gt(0)) return [];
+    const less = afterKotVoid(l, taken.map((k) => ({ id: k.id, qty: trimZeros(toFixed(k.qty, 6)) })));
+    return [{ ...less, qty: trimZeros(toFixed(qty, 6)) }];
+  });
+  return { lines: out, gone };
+}
+
 /** Marks every line as sent to the kitchen. */
 export function markSent(lines: CartLine[]): CartLine[] {
   return lines.map((l) => (l.service ? l : { ...l, sent: l.qty }));

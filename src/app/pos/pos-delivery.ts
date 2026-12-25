@@ -355,17 +355,24 @@ export class PosDeliveryBoardComponent {
           {{ c.id === 'deals' ? ('pos.menuGrid.deals' | transloco) : c.id === '' ? ('pos.menuGrid.all' | transloco) : c.name }}
         </button>
       }
+      @if (canSoldOut()) {
+        <button type="button" class="end" [attr.aria-pressed]="marking()" (click)="marking.set(!marking())">{{ (marking() ? 'pos.soldOut.done' : 'pos.soldOut.mark') | transloco }}</button>
+      }
     </div>
+    @if (marking()) {
+      <p class="muted small hint">{{ 'pos.soldOut.hint' | transloco }}</p>
+    }
     @if (problem()) {
       <p class="muted">{{ 'pos.searchOffline' | transloco }}</p>
     } @else {
       <div class="tiles">
         @for (t of shown(); track t.id) {
           @let n = counts()[t.id];
-          <button type="button" class="tile" [class.on]="n" (click)="sell.emit(t.code)">
+          @let gone = soldOut().includes(t.id);
+          <button type="button" class="tile" [class.on]="n" [class.gone]="gone" [disabled]="gone && !marking()" (click)="marking() ? toggleSoldOut.emit({ id: t.id, name: t.name, soldOut: !gone }) : sell.emit(t.code)">
             <strong>{{ t.name }}</strong>
             <span class="code">{{ t.code }}</span>
-            <span class="price">{{ money(t.sale_price) }}</span>
+            <span class="price">{{ gone ? ('pos.soldOut.label' | transloco) : money(t.sale_price) }}</span>
             @if (n) {
               <b class="n">{{ n }}</b>
             }
@@ -391,6 +398,12 @@ export class PosDeliveryBoardComponent {
     .tile:hover { border-color: var(--brand-500); }
     .tile:active { background: var(--brand-50); }
     .tile.on { border-color: var(--brand-500); box-shadow: inset 0 0 0 1px var(--brand-500); }
+    .tile.gone { opacity: 0.6; background: var(--sunk); }
+    .tile.gone .price { color: var(--danger); }
+    .tile:disabled { cursor: not-allowed; }
+    .cats .end { margin-inline-start: auto; }
+    .cats .end[aria-pressed='true'] { background: var(--warning-bg); border-color: var(--warning); color: var(--warning); }
+    .hint { margin: 0 0 8px; }
     .tile strong { font-weight: 600; line-height: 1.3; padding-inline-end: 22px; overflow-wrap: anywhere; }
     .code { font-size: 12px; color: var(--text-muted); }
     .price { margin-block-start: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -409,6 +422,11 @@ export class PosMenuGridComponent {
   readonly query = input('');
   /** Quantity already in the cart, by item id. */
   readonly counts = input<Record<string, string>>({});
+  /** Item ids not to sell now. */
+  readonly soldOut = input<string[]>([]);
+  readonly canSoldOut = input(false);
+  readonly toggleSoldOut = output<{ id: string; name: string; soldOut: boolean }>();
+  protected readonly marking = signal(false);
   readonly sell = output<string>();
   /** Search the whole item list. */
   readonly more = output<void>();

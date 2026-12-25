@@ -217,7 +217,8 @@
       "cashLent": "النقد المقرض",
       "assetRegister": "سجل الأصول",
       "depreciation": "الإهلاك",
-      "assetCategories": "فئات الأصول"
+      "assetCategories": "فئات الأصول",
+      "orderFlow": "سير الطلبات"
     },
     "sub": {
       "everyday": "يوميًا",

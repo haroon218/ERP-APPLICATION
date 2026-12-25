@@ -73,6 +73,7 @@ import {
   OrderInfo,
   withKot,
   kotToVoid,
+  withoutRefused,
   afterKotVoid,
   billBase,
   billDiscountAmount,
@@ -123,11 +124,13 @@ import {
   POS_PERMS,
   PosApi,
   PosTable,
+  OrderBoard,
   ReturnRequest,
   Rider,
   ShiftReport,
   Terminal,
 } from './pos.api';
+import { PosOrderBoardComponent, PosReasonComponent, groupOrders } from './pos-orders';
 
 type Modal =
   | 'rx'
@@ -135,6 +138,7 @@ type Modal =
   | 'giftcard'
   | 'choices'
   | 'tables'
+  | 'orders'
   | 'delivery'
   | 'deliveries'
   | 'bill'
@@ -199,6 +203,8 @@ export const SERVICE_CHARGE_CODE = 'SERVICE-CHARGE';
     PosDeliveryFormComponent,
     PosDeliveryBoardComponent,
     PosMenuGridComponent,
+    PosOrderBoardComponent,
+    PosReasonComponent,
     IconComponent,
   ],
   templateUrl: './pos.page.html',
@@ -287,6 +293,18 @@ export class PosPage {
   protected readonly canDelivery = computed(
     () => this.auth.can('pos.delivery.view') || this.auth.can('pos.delivery.dispatch'),
   );
+  /** The kitchen's side of the orders, read every few seconds while a restaurant sells. */
+  protected readonly board = signal<OrderBoard>({ tickets: [], sold_out: [], void_reasons: [], reject_reasons: [] });
+  protected readonly canKitchen = computed(() => this.auth.can('pos.kitchen.send'));
+  protected readonly canSoldOut = computed(() => this.auth.can('pos.kitchen.sold_out') && this.tables().length > 0);
+  protected readonly orderCount = computed(() => {
+    const g = groupOrders(this.board().tickets);
+    return g.waiting.length + g.refused.length + g.ready.length;
+  });
+  /** The table whose order is being moved, in the tables dialog. */
+  protected readonly movingTable = signal<PosTable | null>(null);
+  /** Asks why a dish is taken back; the answer goes to the kitchen's log. */
+  protected readonly voidAsk = signal<{ item: string; answer: (reason: string) => void } | null>(null);
   protected readonly canDispatch = computed(() => this.auth.can('pos.delivery.dispatch'));
   /** A restaurant till asks how each order is served. */
   protected readonly usesOrderTypes = computed(
@@ -390,6 +408,8 @@ export class PosPage {
 
   constructor() {
     void this.reg.start();
+    const poll = setInterval(() => void this.loadBoard(), 8000);
+    inject(DestroyRef).onDestroy(() => clearInterval(poll));
     effect(() => this.paper.set(paperOf(this.reg.terminal()?.printer)));
     // The cursor goes back to the scan box whenever no dialog is open.
     effect(() => {
@@ -430,7 +450,7 @@ export class PosPage {
     });
     effect(() => {
       if (this.reg.shift()?.id) {
-        void this.loadTables();
+        void this.loadTables().then(() => this.loadBoard());
         void this.loadDelivery();
         void this.reg.menu().then((m) => this.menu.set(m));
       }
@@ -857,7 +877,8 @@ export class PosPage {
       });
       return false;
     }
-    const reason = this.i18n.translate('pos.kitchen.voidReason');
+    const reason = await this.askVoidReason(l.name);
+    if (!reason) return false;
     for (const v of plan) {
       let token: string | undefined;
       for (;;) {
@@ -1119,8 +1140,92 @@ export class PosPage {
     }
   }
 
+  /** Reads the board; offline or without a kitchen it keeps what it had. */
+  protected async loadBoard(): Promise<void> {
+    if (!this.reg.shift() || !this.tables().length || !this.canKitchen() || !this.sync.online()) return;
+    try {
+      this.board.set(await firstValueFrom(this.api.orderBoard()));
+    } catch {
+      return;
+    }
+    if (!this.modal() && !this.busy() && this.board().tickets.some((t) => t.lines.some((l) => l.reject_unread)))
+      await this.dropRefused();
+  }
+
+  /** Takes what the kitchen refused off the open bill. False when something went, so the cashier sees the new total. */
+  private async dropRefused(): Promise<boolean> {
+    const ids = this.lines().flatMap((l) => (l.kot ?? []).map((k) => k.id));
+    if (!ids.length || !this.sync.online()) return true;
+    let kitchen;
+    try {
+      kitchen = await firstValueFrom(this.api.kitchenLinesById(ids));
+    } catch {
+      return true; // the bill is taken as it stands when the kitchen cannot be asked
+    }
+    const { lines, gone } = withoutRefused(this.lines(), kitchen);
+    if (!gone.length) return true;
+    this.lines.set(lines);
+    this.message.set({ tone: 'warning', key: 'pos.orders.offBill', params: { items: gone.join(', ') } });
+    return false;
+  }
+
+  private askVoidReason(item: string): Promise<string> {
+    return new Promise((resolve) =>
+      this.voidAsk.set({
+        item,
+        answer: (reason) => {
+          this.voidAsk.set(null);
+          resolve(reason);
+        },
+      }),
+    );
+  }
+
+  protected voidReasons(): string[] {
+    const r = this.board().void_reasons;
+    return r.length ? r : [this.i18n.translate('pos.kitchen.voidReason')];
+  }
+
+  protected openOrders(): void {
+    this.openIfShift('orders');
+    void this.loadBoard();
+  }
+
+  protected async markSoldOut(v: { id: string; name: string; soldOut: boolean }): Promise<void> {
+    await this.guard(async () => {
+      await firstValueFrom(this.api.setSoldOut(v.id, v.soldOut));
+      this.board.set(await firstValueFrom(this.api.orderBoard()));
+      const still = !v.soldOut && this.board().sold_out.includes(v.id);
+      this.message.set({
+        tone: still ? 'warning' : 'success',
+        key: still ? 'pos.soldOut.part' : v.soldOut ? 'pos.soldOut.marked' : 'pos.soldOut.back',
+        params: { item: v.name },
+      });
+    });
+  }
+
+  /** Moves the chosen table's order here; a table with an order of its own gets the dishes on its bill. */
+  protected async moveTo(t: PosTable): Promise<void> {
+    const from = this.movingTable();
+    if (!from?.held_cart_id || from.id === t.id) return;
+    await this.guard(async () => {
+      await firstValueFrom(
+        this.api.moveTable(from.held_cart_id!, t.id, this.i18n.translate('pos.tables.table', { code: t.code })),
+      );
+      this.movingTable.set(null);
+      this.modal.set(null);
+      this.message.set({
+        tone: 'success',
+        key: t.held_cart_id ? 'pos.tables.joined' : 'pos.tables.moved',
+        params: { from: from.code, to: t.code },
+      });
+      await this.loadTables();
+    }, true);
+  }
+
   protected async openTables(): Promise<void> {
     if (this.modal() || !this.reg.shift() || !this.tables().length) return;
+    this.movingTable.set(null);
     this.modal.set('tables');
     await this.loadTables();
   }
@@ -1147,6 +1252,7 @@ export class PosPage {
       this.orderType.set('dine_in');
       this.dropDelivery();
       this.modal.set(null);
+      await this.dropRefused();
     }, true);
   }
 
@@ -1508,6 +1614,7 @@ export class PosPage {
     if (
       this.modal() ||
       this.lines().length === 0 ||
+      !(await this.dropRefused()) ||
       !(await this.serviceCharge()) ||
       !(await this.deliveryReady()) ||
       !(await this.billReady())
@@ -1561,6 +1668,7 @@ export class PosPage {
       this.lines().length === 0 ||
       !this.serialsReady() ||
       !this.rxReady() ||
+      !(await this.dropRefused()) ||
       !(await this.serviceCharge())
     )
       return;
@@ -1576,6 +1684,7 @@ export class PosPage {
       this.lines().length === 0 ||
       !this.serialsReady() ||
       !this.rxReady() ||
+      !(await this.dropRefused()) ||
       !(await this.serviceCharge())
     )
       return;
@@ -2130,6 +2239,8 @@ export class PosPage {
   }
 
   private escape(): void {
+    const ask = this.voidAsk();
+    if (ask) return ask.answer('');
     if (this.modal()) this.closeModal();
     else if (this.scanText()) this.scanText.set('');
     else if (this.confirmClear()) {

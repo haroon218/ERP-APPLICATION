@@ -295,7 +295,12 @@
     "seats": "{{ n }} seats",
     "table": "Table {{ code }}",
     "guests": "Guests",
-    "allFloors": "All"
+    "allFloors": "All",
+    "move": "Move or join",
+    "moveOne": "Move or join table {{ code }}",
+    "moveHint": "Where does table {{ code }} go? A busy table gets both orders on one bill.",
+    "moved": "Table {{ from }} moved to {{ to }}.",
+    "joined": "Table {{ from }} joined table {{ to }}: one bill now."
   },
   "kitchen": {
     "button": "Send to kitchen",
@@ -310,7 +315,9 @@
     "sentQty": "{{ qty }} sent to kitchen",
     "voidOffline": "{{ item }} was sent to the kitchen without a ticket number (offline). Reconnect, or ask the kitchen and leave it.",
     "voidReason": "Taken back at the till",
-    "takenBack": "{{ item }}: the kitchen was told to stop."
+    "takenBack": "{{ item }}: the kitchen was told to stop.",
+    "whyTakeBack": "Why take back {{ item }}?",
+    "takeBack": "Take back"
   },
   "serviceMissing": "The service charge needs a service item with code {{ code }}: save the register again in Settings → Registers.",
   "serialNeeded": "needs IMEI / serial (F9)",
@@ -405,7 +412,13 @@
       "ready": "All ready",
       "served": "All served"
     },
-    "open": "open"
+    "open": "open",
+    "undo": "Undo",
+    "refused": "Refused",
+    "bringBack": "Bring back {{ item }}",
+    "cannotMake": "Cannot make {{ item }}",
+    "refuseOrder": "Refuse order #{{ no }}",
+    "othersDecide": "Someone else accepts this kind of order."
   },
   "bill": {
     "button": "Bill discount",
@@ -490,5 +503,35 @@
     "label": "Layout",
     "items": "Items and cart",
     "cart": "Wide cart, for scanning"
+  },
+  "orders": {
+    "button": "Orders",
+    "title": "Orders in the kitchen",
+    "waiting": "Waiting to be accepted",
+    "waitingOne": "Waiting",
+    "refused": "The kitchen cannot make",
+    "refusedHint": "Tell the customer. An open bill drops the dish by itself; if it was already paid, refund it from Receipts.",
+    "ready": "Ready to hand out",
+    "cooking": "Cooking",
+    "none": "No open orders.",
+    "accept": "Accept",
+    "reject": "Refuse",
+    "served": "Handed out",
+    "ok": "Customer told",
+    "due": "{{ n }} min left",
+    "late": "{{ n }} min late",
+    "otherReason": "Another reason",
+    "markSoldOut": "Also mark as sold out for today",
+    "back": "Back",
+    "offBill": "The kitchen cannot make {{ items }}. It is off the bill; check the new total."
+  },
+  "soldOut": {
+    "mark": "Sold out…",
+    "done": "Done",
+    "hint": "Tap a dish to mark it sold out for today, or to put it back.",
+    "label": "Sold out",
+    "marked": "{{ item }} is sold out until tomorrow morning.",
+    "back": "{{ item }} is on sale again.",
+    "part": "{{ item }} stays sold out: a dish or ingredient in it is sold out."
   }
 }

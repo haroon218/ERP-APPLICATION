@@ -35,6 +35,7 @@ const coupons = () => import('./coupons.page').then((m) => m.CouponsPage);
 const auditLog = () => import('./audit-log.page').then((m) => m.AuditLogPage);
 const jobRuns = () => import('./job-runs.page').then((m) => m.JobRunsPage);
 const securityPolicy = () => import('./security-policy.page').then((m) => m.SecurityPolicyPage);
+const orderFlow = () => import('./order-flow.page').then((m) => m.OrderFlowPage);
 const kitchens = () => import('./kitchens.page').then((m) => m.KitchensPage);
 
 /** Company, branch and warehouse setup, users and POS registers. Text comes from the `settings` scope. */
@@ -84,6 +85,7 @@ export const SETTINGS_ROUTES: Routes = [
       { path: 'loyalty', title: 'Loyalty and gift cards', canActivate: [permissionGuard('pos.stored_value.manage')], loadComponent: loyalty },
       { path: 'fiscal', title: 'Fiscal Devices', canActivate: [permissionGuard('pos.fiscal.manage')], loadComponent: fiscal },
       { path: 'coupons', title: 'Coupons', canActivate: [permissionGuard('pos.coupon.manage')], loadComponent: coupons },
+      { path: 'order-flow', title: 'Order Flow', canActivate: [permissionGuard('pos.kitchen.setup')], loadComponent: orderFlow },
       { path: 'kitchens', title: 'Kitchens', canActivate: [permissionGuard('pos.kitchen.setup')], loadComponent: kitchens },
       { path: 'delivery', title: 'Delivery', canActivate: [permissionGuard('pos.delivery.setup')], loadComponent: delivery },
     ],

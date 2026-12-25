@@ -43,6 +43,7 @@ const SCREEN_ICON: Record<string, IconName> = {
   '/settings/menu-choices': 'list',
   '/settings/deals': 'star',
   '/settings/kitchens': 'flow',
+  '/settings/order-flow': 'check',
   '/inventory/price-lists': 'tag',
   '/settings/customer-groups': 'users',
   '/inventory/markdowns': 'percent',

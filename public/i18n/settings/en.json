@@ -547,5 +547,29 @@
     "personHelp": "Who signs in, and with which email.",
     "role": "Role",
     "roleHelp": "Give it a name people know, like Shop manager or Stock clerk."
+  },
+  "orderFlow": {
+    "title": "Order Flow",
+    "subtitle": "What happens when an order reaches the kitchen, for each kind of order.",
+    "accept": "When an order comes in",
+    "auto": "Cook at once",
+    "manual": "Wait until someone accepts it",
+    "acceptRoles": "Who may accept",
+    "rejectRoles": "Who may refuse",
+    "rolesHint": "Leave empty for everyone whose role has the permission. The owner always can.",
+    "noPermission": "no permission",
+    "prep": "Usual cooking time (minutes)",
+    "prepHint": "Shown as time left. 0 shows none.",
+    "alert": "Show as late after waiting (minutes)",
+    "free": "The till may take back a dish without approval until cooking starts",
+    "rejectReasons": "Reasons for refusing",
+    "voidReasons": "Reasons for taking back a dish",
+    "reasonsHint": "One on each line, up to 12",
+    "saved": "Order flow saved."
+  },
+  "orderType": {
+    "dine_in": "Dine-in",
+    "takeaway": "Takeaway",
+    "delivery": "Delivery"
   }
 }

@@ -7,6 +7,8 @@ import { ProblemDetails, toProblem } from '../core/errors/problem';
 import { IconComponent } from '../shared/ui/icon';
 import { ProblemNoteComponent } from '../shared/ui/problem-note';
 import { dec, formatQty } from '../shared/util/decimal';
+import { PosModalComponent } from './pos-modal';
+import { PosReasonComponent, minutesTo } from './pos-orders';
 import { KitchenStation, KitchenStatus, KitchenTicketLine, KitchenTicketRow, PosApi } from './pos.api';
 
 const NEXT: Partial<Record<KitchenStatus, 'preparing' | 'ready' | 'served'>> = { new: 'preparing', preparing: 'ready', ready: 'served' };
@@ -28,12 +30,13 @@ export function ageTone(createdAt: string, now: number): { min: number; tone: ''
 
 /**
  * Kitchen Display (R4, ADR-0041): tickets as cards, oldest first, filtered by station. A tap on a dish moves it
- * one step (new → preparing → ready → served); Bump moves the whole ticket. Refreshes every 5 seconds.
+ * one step (new → preparing → ready → served); Bump moves the whole ticket; Undo takes the last tap back. An order
+ * that waits is accepted or refused first, by whoever its order type allows. Refreshes every 5 seconds.
  */
 @Component({
   selector: 'erp-kds-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoPipe, ProblemNoteComponent, IconComponent],
+  imports: [TranslocoPipe, ProblemNoteComponent, IconComponent, PosModalComponent, PosReasonComponent],
   template: `
     <div class="kds">
       <header class="bar">
@@ -45,6 +48,9 @@ export function ageTone(createdAt: string, now: number): { min: number; tone: ''
             <button type="button" role="tab" class="st-tab" [attr.aria-selected]="station() === s.id" (click)="pick(s.id)">{{ s.name }}</button>
           }
         </div>
+        @if (canPrepare() && last().length) {
+          <button type="button" class="st-tab" data-undo [disabled]="busy()" (click)="undo(last())"><erp-icon name="undo" /> {{ 'pos.kds.undo' | transloco }}</button>
+        }
         <label class="small"><input type="checkbox" [checked]="showServed()" (change)="toggleServed()" /> {{ 'pos.kds.showServed' | transloco }}</label>
         <span class="open"><b>{{ openCount() }}</b> {{ 'pos.kds.open' | transloco }}</span>
       </header>
@@ -52,19 +58,28 @@ export function ageTone(createdAt: string, now: number): { min: number; tone: ''
       <main class="cards">
         @for (t of tickets(); track t.id) {
           @let age = ageOf(t);
-          <article class="card" [class]="age.tone">
+          <article class="card" [class]="t.state === 'pending' ? (age.min >= t.alert_minutes ? 'late' : 'waiting') : age.tone">
             <header>
               <strong>#{{ t.ticket_no }}</strong>
               <span>{{ t.table_code ? ('pos.tables.table' | transloco: { code: t.table_code }) : t.label || ('pos.orderType.' + (t.order_type || 'takeaway') | transloco) }}</span>
+              @if (t.state === 'pending') {
+                <b>{{ 'pos.orders.waitingOne' | transloco }}</b>
+              } @else if (t.due_at && open(t)) {
+                @let m = due(t.due_at);
+                <span class="small">{{ (m < 0 ? 'pos.orders.late' : 'pos.orders.due') | transloco: { n: abs(m) } }}</span>
+              }
               <span class="age">{{ 'pos.kds.minutes' | transloco: { n: age.min } }}</span>
             </header>
             <ul>
               @for (l of t.lines; track l.id) {
                 <li>
-                  <button type="button" class="dish" [class]="l.status" [disabled]="!canPrepare() || busy() || l.status === 'served' || l.status === 'voided'" (click)="advance(l)">
+                  <button type="button" class="dish" [class]="l.status" [disabled]="!canPrepare() || busy() || t.state === 'pending' || l.status === 'served' || l.status === 'voided'" (click)="advance(l)">
                     <span class="q">{{ left(l) }}</span>
                     <span class="n">
                       {{ l.name }}
+                      @if (l.reject_reason) {
+                        <small>{{ l.reject_reason }}</small>
+                      }
                       @if (l.detail) {
                         <small>{{ l.detail }}</small>
                       }
@@ -72,12 +87,29 @@ export function ageTone(createdAt: string, now: number): { min: number; tone: ''
                         <small class="muted">{{ l.station_name }}</small>
                       }
                     </span>
-                    <span class="st">{{ 'pos.kds.status.' + l.status | transloco }}</span>
+                    <span class="st">{{ (l.reject_reason ? 'pos.kds.refused' : 'pos.kds.status.' + l.status) | transloco }}</span>
                   </button>
+                  @if (canPrepare() && l.status === 'served') {
+                    <button type="button" class="side" [disabled]="busy()" (click)="undo([l.id])" [attr.aria-label]="'pos.kds.bringBack' | transloco: { item: l.name }"><erp-icon name="undo" /></button>
+                  } @else if (t.can_reject && l.status !== 'voided') {
+                    <button type="button" class="side" [disabled]="busy()" (click)="refusing.set({ ticket: t, line: l })" [attr.aria-label]="'pos.kds.cannotMake' | transloco: { item: l.name }"><erp-icon name="x" /></button>
+                  }
                 </li>
               }
             </ul>
-            @if (canPrepare() && bump(t); as next) {
+            @if (t.state === 'pending') {
+              <div class="decide">
+                @if (t.can_reject) {
+                  <button type="button" class="pos-btn" [disabled]="busy()" (click)="refusing.set({ ticket: t, line: null })">{{ 'pos.orders.reject' | transloco }}</button>
+                }
+                @if (t.can_accept) {
+                  <button type="button" class="pos-btn primary" [disabled]="busy()" (click)="accept(t)">{{ 'pos.orders.accept' | transloco }}</button>
+                }
+                @if (!t.can_accept && !t.can_reject) {
+                  <p class="small muted">{{ 'pos.kds.othersDecide' | transloco }}</p>
+                }
+              </div>
+            } @else if (canPrepare() && bump(t); as next) {
               <button type="button" class="pos-btn primary bump" [disabled]="busy()" (click)="bumpTicket(t, next)">{{ 'pos.kds.bump.' + next | transloco }}</button>
             }
           </article>
@@ -86,6 +118,12 @@ export function ageTone(createdAt: string, now: number): { min: number; tone: ''
         }
       </main>
     </div>
+    @if (refusing(); as r) {
+      <pos-modal [heading]="(r.line ? 'pos.kds.cannotMake' : 'pos.kds.refuseOrder') | transloco: { item: r.line?.name, no: r.ticket.ticket_no }" (closed)="refusing.set(null)">
+        <erp-problem-note [problem]="problem()" />
+        <pos-reason [reasons]="reasons()" [askSoldOut]="canSoldOut()" [busy]="busy()" [confirm]="'pos.orders.reject' | transloco" (chosen)="refuse($event)" />
+      </pos-modal>
+    }
   `,
   styles: `
     .kds { min-block-size: 100dvh; background: var(--bg); color: var(--text); }
@@ -103,6 +141,13 @@ export function ageTone(createdAt: string, now: number): { min: number; tone: ''
     .card header { display: flex; gap: 10px; align-items: baseline; padding: 10px 14px; background: var(--sunk); border-block-end: 1px solid var(--border); }
     .card header strong { font-size: 20px; }
     .age { margin-inline-start: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .card.waiting { border-color: var(--brand-500); }
+    .card.waiting header { background: var(--brand-50); color: var(--brand-600); }
+    li { display: flex; align-items: stretch; }
+    .side { flex: none; inline-size: 48px; border: 0; border-inline-start: 1px solid var(--border); background: transparent; color: var(--text-muted); display: grid; place-items: center; cursor: pointer; }
+    .side:hover { background: var(--sunk); color: var(--text); }
+    .decide { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; padding: 8px; border-block-start: 1px solid var(--border); }
+    .decide .pos-btn { min-block-size: 52px; }
     .card.warn { border-color: var(--warning); }
     .card.warn header { background: var(--warning-bg); color: var(--warning); }
     .card.late { border-color: var(--danger); }
@@ -134,11 +179,18 @@ export class KdsPage {
   protected readonly busy = signal(false);
   protected readonly problem = signal<ProblemDetails | null>(null);
   protected readonly now = signal(Date.now());
+  /** Dishes of the last tap, for Undo. */
+  protected readonly last = signal<string[]>([]);
+  protected readonly refusing = signal<{ ticket: KitchenTicketRow; line: KitchenTicketLine | null } | null>(null);
+  protected readonly reasons = signal<string[]>([]);
+  protected readonly canSoldOut = computed(() => this.auth.can('pos.kitchen.sold_out'));
+  protected readonly abs = Math.abs;
   protected readonly canPrepare = computed(() => this.auth.can('pos.kitchen.prepare'));
   protected readonly openCount = computed(() => this.tickets().filter((t) => bumpTarget(t.lines)).length);
   protected readonly bump = (t: KitchenTicketRow) => bumpTarget(t.lines);
 
   constructor() {
+    void firstValueFrom(this.api.orderSettings()).then((s) => this.reasons.set(s.reject_reasons), () => undefined);
     void this.loadStations();
     void this.load();
     const timer = setInterval(() => {
@@ -150,6 +202,29 @@ export class KdsPage {
 
   protected ageOf(t: KitchenTicketRow) {
     return ageTone(t.created_at, this.now());
+  }
+
+  protected due(at: string): number {
+    return minutesTo(at, this.now());
+  }
+
+  protected open(t: KitchenTicketRow): boolean {
+    return !!bumpTarget(t.lines);
+  }
+
+  protected accept(t: KitchenTicketRow): Promise<boolean> {
+    return this.run(() => firstValueFrom(this.api.decideTicket(t.id, { action: 'accept' })));
+  }
+
+  protected async refuse(v: { reason: string; soldOut: boolean }): Promise<void> {
+    const r = this.refusing();
+    if (!r) return;
+    const body = { action: 'reject' as const, reason: v.reason, sold_out: v.soldOut, line_ids: r.line ? [r.line.id] : undefined };
+    if (await this.run(() => firstValueFrom(this.api.decideTicket(r.ticket.id, body)))) this.refusing.set(null);
+  }
+
+  protected async undo(ids: string[]): Promise<void> {
+    if (await this.run(() => firstValueFrom(this.api.recallKitchenLines(ids)))) this.last.set([]);
   }
 
   protected left(l: KitchenTicketLine): string {
@@ -194,13 +269,19 @@ export class KdsPage {
   }
 
   private async move(ids: string[], status: 'preparing' | 'ready' | 'served'): Promise<void> {
-    if (this.busy()) return;
+    if (await this.run(() => firstValueFrom(this.api.moveKitchenLines(ids, status)))) this.last.set(ids);
+  }
+
+  private async run(fn: () => Promise<unknown>): Promise<boolean> {
+    if (this.busy()) return false;
     this.busy.set(true);
     try {
-      await firstValueFrom(this.api.moveKitchenLines(ids, status));
+      await fn();
       await this.load();
+      return true;
     } catch (e: unknown) {
       this.problem.set(toProblem(e));
+      return false;
     } finally {
       this.busy.set(false);
     }

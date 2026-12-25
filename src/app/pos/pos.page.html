@@ -106,7 +106,7 @@
 
         @if (view() === 'items') {
           <section class="items">
-            <pos-menu-grid [deals]="dealIds()" [hidden]="chargeItems()" [query]="scanText()" [counts]="counts()" (sell)="sellTile($event)" (more)="openIfSelling('search')" />
+            <pos-menu-grid [deals]="dealIds()" [hidden]="chargeItems()" [query]="scanText()" [counts]="counts()" [soldOut]="board().sold_out" [canSoldOut]="canSoldOut()" (toggleSoldOut)="markSoldOut($event)" (sell)="sellTile($event)" (more)="openIfSelling('search')" />
           </section>
         }
         @if (view() === 'cart') {
@@ -114,6 +114,9 @@
         }
         <nav class="acts" [attr.aria-label]="'pos.actions' | transloco">
           <button type="button" (click)="newSale()"><erp-icon name="plus" /> {{ 'pos.newSale' | transloco }} <kbd>F1</kbd></button>
+          @if (tables().length && canKitchen()) {
+            <button type="button" [class.alert]="orderCount()" (click)="openOrders()"><erp-icon name="pot" /> {{ 'pos.orders.button' | transloco }} @if (orderCount(); as n) { <b class="count">{{ n }}</b> }</button>
+          }
           @if (canDelivery()) {
             <button type="button" (click)="openIfShift('deliveries')"><erp-icon name="truck" /> {{ 'pos.delivery.board' | transloco }} <kbd>Alt+D</kbd></button>
           }
@@ -493,15 +496,28 @@
           }
         </div>
       }
+      @if (movingTable(); as from) {
+        <p class="note note-info">{{ 'pos.tables.moveHint' | transloco: { code: from.code } }} <button type="button" class="pos-btn" (click)="movingTable.set(null)">{{ 'pos.orders.back' | transloco }}</button></p>
+      }
       <div class="table-grid">
         @for (t of floorTables(); track t.id) {
-          <button type="button" class="pos-btn table-tile" [class.busy]="!!t.held_cart_id" [disabled]="busy()" (click)="pickTable(t)">
+          <div class="table-cell">
+          <button type="button" class="pos-btn table-tile" [class.busy]="!!t.held_cart_id" [disabled]="busy() || movingTable()?.id === t.id" (click)="movingTable() ? moveTo(t) : pickTable(t)">
             <strong>{{ t.code }}</strong>
             <span class="muted small">{{ t.area }} · {{ 'pos.tables.seats' | transloco: { n: t.seats } }}</span>
             <span class="small">{{ t.held_cart_id ? ('pos.tables.open' | transloco: { time: (t.open_since | date: 'shortTime') }) : ('pos.tables.free' | transloco) }}</span>
           </button>
+          @if (t.held_cart_id && canKitchen() && !movingTable()) {
+            <button type="button" class="pos-btn move" [disabled]="busy()" (click)="movingTable.set(t)" [attr.aria-label]="'pos.tables.moveOne' | transloco: { code: t.code }">{{ 'pos.tables.move' | transloco }}</button>
+          }
+          </div>
         }
       </div>
+    </pos-modal>
+  }
+  @case ('orders') {
+    <pos-modal [heading]="'pos.orders.title' | transloco" width="720px" (closed)="closeModal()">
+      <pos-order-board [tickets]="board().tickets" [rejectReasons]="board().reject_reasons" [canSoldOut]="canSoldOut()" (changed)="loadBoard()" />
     </pos-modal>
   }
   @case ('delivery') {
@@ -724,6 +740,12 @@
       />
     </pos-modal>
   }
+}
+
+@if (voidAsk(); as v) {
+  <pos-modal [heading]="'pos.kitchen.whyTakeBack' | transloco: { item: v.item }" (closed)="v.answer('')">
+    <pos-reason [reasons]="voidReasons()" [confirm]="'pos.kitchen.takeBack' | transloco" (chosen)="v.answer($event.reason)" />
+  </pos-modal>
 }
 
 <erp-supervisor-pin />

@@ -217,7 +217,8 @@
       "cashLent": "دیا گیا نقد قرض",
       "assetRegister": "اثاثوں کا رجسٹر",
       "depreciation": "فرسودگی",
-      "assetCategories": "اثاثوں کی اقسام"
+      "assetCategories": "اثاثوں کی اقسام",
+      "orderFlow": "آرڈر کا طریقہ"
     },
     "sub": {
       "everyday": "روزمرہ",

@@ -376,6 +376,9 @@ export interface KitchenTicketLine {
   started_at: string | null;
   ready_at: string | null;
   served_at: string | null;
+  /** Why the kitchen refused the dish; unread until the till has seen it. */
+  reject_reason: string;
+  reject_unread: boolean;
 }
 
 export interface KitchenTicketRow {
@@ -389,7 +392,48 @@ export interface KitchenTicketRow {
   covers: number;
   created_at: string;
   created_by: string;
+  /** A pending order waits to be accepted before it is cooked. */
+  state: 'pending' | 'accepted' | 'rejected';
+  due_at: string | null;
+  alert_minutes: number;
+  /** What the signed-in person may do with this order. */
+  can_accept: boolean;
+  can_reject: boolean;
   lines: KitchenTicketLine[];
+}
+
+/** pos.Board: what a till has to know about its orders. */
+export interface OrderBoard {
+  tickets: KitchenTicketRow[];
+  sold_out: string[];
+  void_reasons: string[];
+  reject_reasons: string[];
+}
+
+export interface DecideBody {
+  action: 'accept' | 'reject';
+  prep_minutes?: number;
+  line_ids?: string[];
+  reason?: string;
+  sold_out?: boolean;
+}
+
+/** How orders of one type are handled (Settings → Order Flow). */
+export interface OrderRule {
+  order_type: OrderType;
+  accept: 'auto' | 'manual';
+  prep_minutes: number;
+  alert_minutes: number;
+  free_change: boolean;
+  accept_roles: string[];
+  reject_roles: string[];
+}
+
+export interface OrderSettings {
+  rules: OrderRule[];
+  reject_reasons: string[];
+  void_reasons: string[];
+  roles: { id: string; name: string; can_accept: boolean; can_reject: boolean }[];
 }
 
 export interface SendTicketBody {
@@ -973,6 +1017,44 @@ export class PosApi {
         silent,
       )
       .pipe(map((p) => p.items ?? []));
+  }
+
+  orderBoard(): Observable<OrderBoard> {
+    return this.api.get<OrderBoard>('/pos/order-board', undefined, silent);
+  }
+
+  decideTicket(id: string, body: DecideBody): Observable<KitchenTicketRow> {
+    return this.api.post<KitchenTicketRow>(`/pos/kitchen-tickets/${id}/decide`, body, silent);
+  }
+
+  recallKitchenLines(line_ids: string[]): Observable<unknown> {
+    return this.api.post('/pos/kitchen-lines/recall', { line_ids }, silent);
+  }
+
+  seenRejects(line_ids: string[]): Observable<unknown> {
+    return this.api.post('/pos/kitchen-lines/seen', { line_ids }, silent);
+  }
+
+  kitchenLinesById(line_ids: string[]): Observable<KitchenTicketLine[]> {
+    return this.api
+      .post<{ items: KitchenTicketLine[] }>('/pos/kitchen-lines/lookup', { line_ids }, silent)
+      .pipe(map((p) => p.items ?? []));
+  }
+
+  setSoldOut(item_id: string, sold_out: boolean): Observable<unknown> {
+    return this.api.post('/pos/sold-out', { item_id, sold_out }, silent);
+  }
+
+  moveTable(cartId: string, table_id: string, label: string): Observable<unknown> {
+    return this.api.post(`/pos/held-carts/${cartId}/move`, { table_id, label }, silent);
+  }
+
+  orderSettings(): Observable<OrderSettings> {
+    return this.api.get<OrderSettings>('/pos/order-settings', undefined, silent);
+  }
+
+  saveOrderSettings(body: Omit<OrderSettings, 'roles'>): Observable<OrderSettings> {
+    return this.api.put<OrderSettings>('/pos/order-settings', body, silent);
   }
 
   voidKitchenLine(
