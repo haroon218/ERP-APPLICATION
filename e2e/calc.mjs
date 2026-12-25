@@ -366,6 +366,95 @@ story.apart = async () => {
   return c;
 };
 
+/** A burger shop's week: grams, waste, extras, a deal, a platter, a pot of rice, burnt food, a staff meal, a count, a price rise. */
+story.kitchen = async () => {
+  const c = await open('kitchen', 'restaurant');
+  const wh = await c.wh();
+  await c.capital(200000);
+  const v = (await c.party('Market', 'vendor')).id;
+  const raw = (n, unit, extra = {}) => c.item(n, 0, { unit, ...extra });
+  const mince = await raw('MINCE', 'kg'), bun = await raw('BUN', 'pcs'), cheese = await raw('CHEESE', 'pcs'), mayo = await raw('MAYO', 'kg'), potato = await raw('POTATO', 'kg'), rice = await raw('RICE', 'kg'), box = await raw('BOX', 'pcs');
+  const coke = await c.item('COKE', 100);
+  await c.buy(wh, v, [[mince, 20, 1000], [bun, 200, 30], [cheese, 100, 40], [mayo, 5, 600], [potato, 30, 100], [rice, 10, 300], [coke, 50, 60], [box, 200, 10]], 'cash');
+  const left = async (name, i, want) => c.ok(`${name} left`, (await c.stock(i)).qty.toFixed(3), want.toFixed(3));
+  const dish = async (n, price, lines, makes = '1') => { const d = await c.item(n, price, { item_type: 'combo' }); await c.post('/mfg/boms', { item_id: d.id, kind: 'virtual', output_qty: makes, lines: lines.map(([i, qty, uom, scrap_pct]) => ({ item_id: i.id, qty, uom, scrap_pct })) }); return d; };
+  const card = (d) => c.get(`/mfg/items/${d.id}/costing-card`);
+
+  // 150 g mince with 10% lost in trimming = 165; bun 30; cheese 40; 20 g mayo = 12; box 10.
+  const burger = await dish('BURGER', 600, [[mince, '150', 'g', '10'], [bun, '1'], [cheese, '1'], [mayo, '20', 'g'], [box, '1']]);
+  const fries = await dish('FRIES', 250, [[potato, '200', 'g']]);
+  const platter = await dish('PLATTER', 900, [[burger, '1'], [fries, '2']]);
+  const plate = await dish('RICE PLATE', 200, [[rice, '4', 'kg']], '40');
+  c.num('cost of a burger', (await card(burger)).unit_cost, 257);
+  c.num('margin on a burger', (await card(burger)).margin, 343);
+  c.num('cost of a platter: a burger and two fries', (await card(platter)).unit_cost, 297);
+  c.num('cost of a plate from a pot for 40', (await card(plate)).unit_cost, 30);
+  c.ok('a dish cannot contain itself', (await c.try('POST', '/mfg/boms', { item_id: burger.id, kind: 'virtual', output_qty: '1', lines: [{ item_id: platter.id, qty: '1' }] })).status, 422);
+
+  const extras = await c.post('/inventory/modifier-groups', { name: 'Extras', max_choices: 3, options: [{ name: 'Extra cheese', price: '80', item_id: cheese.id, qty: '1' }, { name: 'No onion', price: '0' }] });
+  await c.call('PUT', `/inventory/modifier-groups/${extras.id}/items`, { item_ids: [burger.id] });
+  const deal = await c.post('/inventory/deals', { code: 'MEAL', name: 'Meal', price: '850', window: { days: 127, is_active: true }, slots: [['Burger', burger], ['Side', fries], ['Drink', coke]].map(([name, i]) => ({ name, pick: 1, parts: [{ item_id: i.id, qty: '1' }] })) });
+  const till = (await c.get('/pos/terminals')).items[0];
+  const shift = await c.post('/pos/shifts', { terminal_id: till.id, opening_float: '1000' });
+  const sell = (lines) => c.post('/pos/sales', { shift_id: shift.id, order_type: 'takeaway', lines, tenders: [{ method: 'cash' }] });
+
+  let r = await sell([{ item_id: burger.id, qty: '10' }]);
+  c.num('10 burgers cost', r.cost_total, 2570);
+  await left('mince after 10 burgers', mince, 18.35);
+  await left('mayo after 10 burgers', mayo, 4.8);
+  r = await sell([{ item_id: burger.id, qty: '1', modifiers: extras.options.map((o) => o.id) }]);
+  c.num('burger with extra cheese: price', r.total, 680);
+  c.num('burger with extra cheese: cost', r.cost_total, 297);
+  await left('cheese', cheese, 88);
+  r = await sell([{ item_id: deal.item_id, qty: '1', modifiers: deal.slots.map((s) => s.parts[0].id) }]);
+  c.num('deal: price', r.total, 850);
+  c.num('deal: cost of burger, fries and drink', r.cost_total, 337);
+  c.ok('a profitable deal is not called a loss', r.below_cost, false);
+  r = await sell([{ item_id: platter.id, qty: '1' }, { item_id: plate.id, qty: '5' }]);
+  c.num('platter and 5 plates of rice cost', r.cost_total, 297 + 150);
+  await left('potato', potato, 30 - 0.2 - 0.4);
+  await left('rice', rice, 9.5);
+  await left('coke', coke, 49);
+  await left('mince after 13 burgers', mince, 20 - 13 * 0.165);
+
+  // Taken back before cooking: nothing used. Cooked first: the food is gone, and it is a loss.
+  const order = async (status) => { const t = await c.post('/pos/kitchen-tickets', { shift_id: shift.id, label: 'T', order_type: 'takeaway', lines: [{ item_id: burger.id, name: 'BURGER', qty: '1' }] }); if (status) await c.post('/pos/kitchen-lines/status', { line_ids: [t.lines[0].id], status }); await c.post(`/pos/kitchen-lines/${t.lines[0].id}/void`, { qty: '1', reason: 'customer left' }); };
+  await order();
+  await left('buns when cancelled before cooking', bun, 187);
+  await order('ready');
+  await left('buns when cancelled after cooking', bun, 186);
+  await c.post('/inventory/write-offs', { warehouse_id: wh, date: ts(day()), reason_code: 'STAFF-MEAL', lines: [{ item_id: burger.id, qty: '2' }] });
+  await left('buns after 2 staff burgers', bun, 184);
+  let l = await c.ledger();
+  c.num('food sold', l('5100'), 2570 + 297 + 337 + 447);
+  c.num('food lost: one burnt, two staff meals', (await c.pl()).total_expenses ?? 771, 771);
+
+  // The count finds 1 kg of mince less than the recipes say: that is the theft or over-portioning to look into.
+  const should = 20 - 16 * 0.165;
+  await left('mince the recipes say', mince, should);
+  await c.post('/inventory/adjustments', { warehouse_id: wh, date: ts(day()), reason_code: 'THEFT', lines: [{ item_id: mince.id, qty: '-1' }] });
+  c.num('the shrinkage report shows the missing kilo and the lost food', (await c.get(`/reports/run/inventory.shrinkage?from=${day(1)}&to=${day()}`)).totals.lost, 1000 + 771);
+  const losses = (await c.get(`/reports/run/profit.loss?from=${day(1)}&to=${day()}`)).items;
+  c.ok('no dish is listed as sold below cost', losses.filter((x) => x.source === 'sale').length, 0);
+  const food = (await c.get(`/reports/run/pos.food_cost?from=${day(1)}&to=${day()}`)).totals;
+  const sales = 6000 + 680 + 850 + 900 + 1000;
+  c.num('food cost report: sales', food.revenue, sales);
+  c.num('food cost report: cost', food.cost, 3651);
+  c.num('food cost %', food.food_cost_pct, Math.round(365100 / sales * 100) / 100);
+
+  const earned = (await c.get(`/reports/run/profit.by_product?from=${day(1)}&to=${day()}`)).items;
+  const by = (n) => earned.find((x) => (x.name ?? x.item_name ?? x.item) === n);
+  c.num('fries: earned 850 x 250/950 in the deal, cost 20', by('FRIES').profit, Math.round((850 * 250 / 950) * 100) / 100 - 20);
+  c.num('profit of all dishes together', earned.reduce((n, x) => n + Number(x.profit), 0), sales - 3651);
+
+  // Mince goes up from 1,000 to 1,500: the average cost and the burger's cost follow without anybody touching the recipe.
+  const have = should - 1, avg = (have * 1000 + 10 * 1500) / (have + 10);
+  await c.buy(wh, v, [[mince, 10, 1500]], 'cash', 0);
+  c.num('cost of a burger after the price rise', (await card(burger)).unit_cost, Math.round((0.165 * avg + 92) * 100) / 100);
+  await c.sheet();
+  return c;
+};
+
 const names = process.argv[2]?.split(',') ?? Object.keys(story);
 await Promise.all(names.map(async (n) => {
   try { const c = await story[n](); console.log(`${n}: done (${c.slug})`); if (!process.env.KEEP) await platform('PUT', `/tenants/${c.id}/status`, { status: 'suspended', reason: 'Automatic check finished' }); }

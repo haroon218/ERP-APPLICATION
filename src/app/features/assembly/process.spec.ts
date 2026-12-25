@@ -47,8 +47,8 @@ describe('process batches (X9)', () => {
     const by = [{ ...blankBy(), item: item('pulp'), qty: '0.05' }, blankBy()];
     const formula = recipeBody('syrup', 'stock', rows, '', { byproducts: by, method: 'net_realisable' });
     expect(formula.lines).toEqual([
-      { item_id: 'conc', qty: '0.2', uom: 'kg', is_packing: undefined, potency_pct: '50' },
-      { item_id: 'sugar', qty: '0.5', uom: 'kg', is_packing: undefined, potency_pct: undefined },
+      { item_id: 'conc', qty: '0.2', uom: 'kg', scrap_pct: undefined, is_packing: undefined, potency_pct: '50' },
+      { item_id: 'sugar', qty: '0.5', uom: 'kg', scrap_pct: undefined, is_packing: undefined, potency_pct: undefined },
       { item_id: 'pulp', qty: '0.05', uom: 'kg', is_byproduct: true },
     ]);
     expect(formula.byproduct_method).toBe('net_realisable');

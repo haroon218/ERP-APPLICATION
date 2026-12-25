@@ -14,6 +14,8 @@ export interface BomLine {
   qty: string;
   uom: string;
   is_packing: boolean;
+  /** Lost in preparing (peel, bone, trimming), on top of the quantity. */
+  scrap_pct?: string;
   /** Process formulas (X9): the strength the quantity is quoted at; "0" = taken as it is. */
   potency_pct?: string;
 }
@@ -52,7 +54,7 @@ export interface BomRequest {
   item_id: string;
   kind: 'assembly' | 'virtual';
   output_qty: string;
-  lines: { item_id: string; qty: string; uom?: string; is_packing?: boolean; potency_pct?: string; is_byproduct?: boolean }[];
+  lines: { item_id: string; qty: string; uom?: string; is_packing?: boolean; scrap_pct?: string; potency_pct?: string; is_byproduct?: boolean }[];
   byproduct_method?: ByproductMethod;
   charges?: { type: string; description: string; amount_per_unit: string }[];
   routing_id?: string;
@@ -63,12 +65,36 @@ export interface BomRequest {
 export interface PartRow extends LineRow {
   item: ItemRef | null;
   qty: string;
+  /** The unit the quantity is written in (150 g of a part stocked in kg); empty = the part's own unit. */
+  unit?: string;
+  /** Lost in preparing, in percent. */
+  waste?: string;
   packing: 'no' | 'yes';
   /** Process formulas (X9): the strength the quantity is quoted at, in percent. */
   strength?: string;
 }
 
 export const blankPart = (): PartRow => ({ _id: newRowId(), item: null, qty: '1', packing: 'no' });
+
+/** Small units a recipe is written in, by the unit the part is stocked in: how many of the stock unit one is. */
+const SMALL: Record<string, Record<string, string>> = { kg: { g: '0.001' }, l: { ml: '0.001' }, g: { kg: '1000' }, ml: { l: '1000' } };
+
+/** The units a part can be written in, its own unit first. */
+export function partUnits(item: ItemRef | null): { value: string; label: string; factor: string }[] {
+  if (!item) return [];
+  const own = item.base_uom_code;
+  const list = [{ value: own, label: own, factor: '1' }];
+  for (const [code, factor] of Object.entries(SMALL[own] ?? {})) list.push({ value: code, label: code, factor });
+  for (const u of item.uoms ?? []) if (!list.some((x) => x.value === u.code)) list.push({ value: u.code, label: u.code, factor: u.factor });
+  return list;
+}
+
+/** What one line costs: quantity in the part's own unit, waste included, at its last cost. */
+export function partCost(r: PartRow): string {
+  if (!r.item || r.qty === '') return '0';
+  const factor = partUnits(r.item).find((u) => u.value === r.unit)?.factor ?? '1';
+  return dec(r.qty).times(dec(factor)).times(dec(r.waste || '0').plus(100)).div(100).times(dec(r.item.last_cost || '0')).toString();
+}
 
 /** Process formulas (X9): one thing that also comes out of a batch. */
 export interface ByRow extends LineRow {
@@ -85,13 +111,13 @@ export function recipeKind(itemType: string): 'assembly' | 'virtual' | null {
   return null;
 }
 
-/** The POST /mfg/boms body for one unit of the item. Labor is a kit cost only: a combo is not made. */
+/** The POST /mfg/boms body: the parts of `makes` units of the item (one, unless said). Labor is a kit cost only: a combo is not made. */
 export function recipeBody(
   itemId: string,
   itemType: string,
   rows: PartRow[],
   laborPerUnit: string,
-  make: { routingId?: string | null; qc?: boolean; byproducts?: ByRow[]; method?: ByproductMethod } = {},
+  make: { makes?: string; routingId?: string | null; qc?: boolean; byproducts?: ByRow[]; method?: ByproductMethod } = {},
 ): BomRequest {
   const kind = recipeKind(itemType) ?? 'assembly';
   const labor = kind === 'assembly' && dec(laborPerUnit).gt(0) ? toFixed(laborPerUnit, 4) : '';
@@ -100,14 +126,15 @@ export function recipeBody(
   return {
     item_id: itemId,
     kind,
-    output_qty: '1',
+    output_qty: dec(make.makes || '0').gt(0) ? make.makes! : '1',
     lines: [
       ...rows
         .filter((r) => r.item && r.qty !== '')
         .map((r) => ({
           item_id: r.item!.id,
           qty: r.qty,
-          uom: r.item!.base_uom_code || undefined,
+          uom: r.unit || r.item!.base_uom_code || undefined,
+          scrap_pct: dec(r.waste || '0').gt(0) ? r.waste : undefined,
           is_packing: r.packing === 'yes' || undefined,
           potency_pct: kind === 'assembly' && dec(r.strength || '0').gt(0) ? r.strength : undefined,
         })),
@@ -121,8 +148,8 @@ export function recipeBody(
 }
 
 /** Estimated cost of one unit from the parts' last cost, and the margin at the sale price. */
-export function recipeCost(rows: PartRow[], laborPerUnit: string, salePrice: string): { parts: string; total: string; margin: string; marginPct: string } {
-  const parts = sum(rows.filter((r) => r.item && r.qty !== '').map((r) => dec(r.qty).times(dec(r.item!.last_cost || '0'))));
+export function recipeCost(rows: PartRow[], laborPerUnit: string, salePrice: string, makes = '1'): { parts: string; total: string; margin: string; marginPct: string } {
+  const parts = sum(rows.map(partCost)).div(dec(makes || '0').gt(0) ? dec(makes) : 1);
   const total = parts.plus(dec(laborPerUnit || '0'));
   const price = dec(salePrice || '0');
   const margin = price.minus(total);
@@ -150,6 +177,11 @@ export class RecipeApi {
       map((p) => p.data.find((b) => b.is_default && b.is_active) ?? p.data.find((b) => b.is_default) ?? null),
       switchMap((b) => (b ? this.api.get<Bom>(`/mfg/boms/${b.id}`, undefined, { silent: true }) : of(null))),
     );
+  }
+
+  /** What a dish costs at today's stock cost: a dish has no stock cost of its own. */
+  dishCost(itemId: string): Observable<string> {
+    return this.api.get<{ unit_cost: string }>(`/mfg/items/${itemId}/costing-card`, undefined, { silent: true }).pipe(map((c) => c.unit_cost));
   }
 
   save(body: BomRequest): Observable<Bom> {

@@ -67,7 +67,7 @@ import { AccessoriesCardComponent } from './accessories-card';
 import { ItemBuyingTabComponent } from './item-buying-tab';
 import { ItemStockTabComponent, stockTotals } from './item-stock-tab';
 import { PriceCheckComponent } from './price-check';
-import { recipeKind } from './recipe.api';
+import { RecipeApi, recipeKind } from './recipe.api';
 
 /** Validates values against the schema. Returns messages keyed by field. */
 export function validateItem(
@@ -155,8 +155,13 @@ export function validateItem(
             <div><b>{{ stockValue() }}</b><span>Stock value</span></div>
           }
           <div><b>{{ money(it.sale_price) }}</b><span>Sale price per {{ it.base_uom }}</span></div>
-          <div><b>{{ money(it.last_cost) }}</b><span>Last cost per {{ it.base_uom }}</span></div>
-          <div><b>{{ margin() }}</b><span>Margin</span></div>
+          @if (it.item_type !== 'combo') {
+            <div><b>{{ money(it.last_cost) }}</b><span>Last cost per {{ it.base_uom }}</span></div>
+            <div><b>{{ margin() }}</b><span>Margin</span></div>
+          } @else if (dishCost(); as cost) {
+            <div><b>{{ money(cost) }}</b><span>Cost of its recipe today</span></div>
+            <div><b>{{ dishMargin() }}</b><span>Margin</span></div>
+          }
         </div>
         <erp-tabs [tabs]="tabs()" [active]="current()" (activeChange)="go($event)" />
       }
@@ -232,7 +237,7 @@ export function validateItem(
             @if (detail(); as it) {<erp-item-buying-tab [item]="it" (changed)="reread()" />}
           }
           @case ('recipe') {
-            @if (recipeItem(); as it) {<erp-recipe-card [item]="it" />}
+            @if (recipeItem(); as it) {<erp-recipe-card [item]="it" (saved)="priceDish()" />}
           }
           @case ('variants') {
             @if (variantItem(); as it) {<erp-item-variants [item]="it" (changed)="itemChanged($event)" />}
@@ -350,6 +355,7 @@ export class ItemFormPage {
   private readonly router = inject(Router);
   private readonly toast = inject(ToastService);
   private readonly context = inject(ContextStore);
+  private readonly recipes = inject(RecipeApi);
   private readonly auth = inject(AuthStore);
 
   /** Route param; empty for a new item. */
@@ -402,6 +408,22 @@ export class ItemFormPage {
     const cat = this.options.categories.find((c) => c.value === d.category_id)?.label;
     return [d.code, ITEM_KIND[d.item_type] ?? statusLabel(d.item_type), cat].filter(Boolean).join(' · ');
   });
+  /** A combo has no cost of its own: its recipe at today's stock cost (empty without a recipe). */
+  protected readonly dishCost = signal('');
+  protected readonly dishMargin = computed(() => {
+    const d = this.detail();
+    return d && dec(d.sale_price).gt(0) ? `${percent(sub(d.sale_price, this.dishCost()), d.sale_price, 1)}%` : HIDDEN;
+  });
+  private readonly dishShown = effect(() => {
+    this.detail();
+    untracked(() => this.priceDish());
+  });
+  protected priceDish(): void {
+    const d = this.detail();
+    this.dishCost.set('');
+    if (d?.item_type !== 'combo' || !this.auth.can('mfg.costing.view')) return;
+    this.recipes.dishCost(d.id).subscribe({ next: (c) => this.dishCost.set(c), error: () => undefined });
+  }
   /** Services and combos have no stock of their own. */
   protected readonly hasStock = computed(() => !!this.detail() && !['service', 'combo'].includes(this.detail()!.item_type));
   protected readonly tabs = computed(() => [

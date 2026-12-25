@@ -6,7 +6,7 @@ import { ReportInfo } from './reports.api';
  */
 export const REPORT_PACKS: Record<string, string[]> = {
   retail: ['pos.daily_summary', 'sales.by_category', 'inventory.abc', 'stock.slow', 'inventory.shrinkage', 'pos.promotions', 'pos.cashier_performance', 'stock.reorder'],
-  restaurant: ['pos.daily_summary', 'pos.order_types', 'pos.tables', 'pos.food_cost', 'pos.kitchen_times', 'pos.modifier_sales', 'pos.riders', 'pos.void_discount_audit'],
+  restaurant: ['pos.daily_summary', 'pos.order_types', 'pos.tables', 'pos.food_cost', 'profit.by_product', 'stock.movement', 'profit.loss', 'inventory.shrinkage', 'pos.kitchen_times', 'pos.modifier_sales', 'pos.riders', 'pos.void_discount_audit'],
   pharmacy: ['stock.expiry', 'pharmacy.controlled_register', 'inventory.lot_trace', 'stock.reorder', 'pos.daily_summary', 'profit.by_product', 'stock.slow'],
   wholesale: ['acct.ar_aging', 'sales.salesman_performance', 'sales.route_sales', 'sales.targets', 'credit.due_overdue', 'profit.by_customer', 'sales.van_stock', 'stock.reorder'],
   fmcg: ['sales.primary_secondary', 'sales.schemes', 'sales.van_stock', 'sales.salesman_performance', 'sales.route_sales', 'acct.ar_aging', 'stock.expiry'],
