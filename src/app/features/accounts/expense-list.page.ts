@@ -10,6 +10,7 @@ import { dec } from '../../shared/util/decimal';
 import { listState, today } from '../../shared/util/load';
 import { PeriodPickerComponent } from './period-picker';
 import { AccountsApi, ExpenseRow, expenseHeads, paidFromTotals, postedTotal } from './accounts.api';
+import { LINKS } from '../reports/link-style';
 
 export const EXPENSE_STATUS: Record<string, { label: string; tone: 'success' | 'neutral' | 'danger' }> = {
   posted: { label: 'Paid', tone: 'success' },
@@ -61,7 +62,9 @@ export const EXPENSE_STATUS: Record<string, { label: string; tone: 'success' | '
       </erp-data-grid>
     </erp-card>
   `,
-  styles: `
+  styles: [
+    LINKS,
+    `
     .toolbar > .search {
       flex: 0 1 170px;
     }
@@ -69,6 +72,7 @@ export const EXPENSE_STATUS: Record<string, { label: string; tone: 'success' | '
       flex: 0 1 150px;
     }
   `,
+  ],
 })
 export class ExpenseListPage {
   private readonly api = inject(AccountsApi);

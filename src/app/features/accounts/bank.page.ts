@@ -9,6 +9,7 @@ import { dec, sum, toFixed } from '../../shared/util/decimal';
 import { loadState } from '../../shared/util/load';
 import { BankFormComponent, moneyKind } from './bank-form';
 import { BankAccount, LedgerApi } from './ledger.api';
+import { LINKS } from '../reports/link-style';
 
 /** Money in the books by kind of account: cash, bank, wallet; kinds not in use are left out. */
 export function moneyTotals(accounts: BankAccount[]): { label: string; total: string; n: number }[] {
@@ -61,6 +62,7 @@ export function moneyTotals(accounts: BankAccount[]): { label: string; total: st
     </erp-card>
     <erp-bank-form [(visible)]="form" (saved)="load()" />
   `,
+  styles: LINKS,
 })
 export class BankPage {
   private readonly api = inject(LedgerApi);

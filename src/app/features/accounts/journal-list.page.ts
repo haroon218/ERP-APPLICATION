@@ -8,6 +8,7 @@ import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
 import { listState, today } from '../../shared/util/load';
 import { PeriodPickerComponent } from './period-picker';
 import { JOURNAL_SOURCES, JournalSummary, LedgerApi, journalSource } from './ledger.api';
+import { LINKS } from '../reports/link-style';
 
 /** Accounts → Journal entries: every journal the books hold, the ones documents posted and the ones typed by hand. */
 @Component({
@@ -45,6 +46,7 @@ import { JOURNAL_SOURCES, JournalSummary, LedgerApi, journalSource } from './led
       />
     </erp-card>
   `,
+  styles: LINKS,
 })
 export class JournalListPage {
   private readonly api = inject(LedgerApi);

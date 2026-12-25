@@ -12,6 +12,7 @@ import { clean } from '../../shared/util/body';
 import { listState, loadState, today } from '../../shared/util/load';
 import { submitState } from '../../shared/util/submit';
 import { BankAccount, CHEQUE_STATUS, Cheque, LedgerApi, chequeProblem, chequeTotals } from './ledger.api';
+import { LINKS } from '../reports/link-style';
 
 export function chequeStatusText(c: Pick<Cheque, 'status' | 'post_dated'>): string {
   const s = CHEQUE_STATUS[c.status]?.label ?? c.status;
@@ -97,7 +98,9 @@ export function chequeStatusText(c: Pick<Cheque, 'status' | 'post_dated'>): stri
       </div>
     </erp-dialog>
   `,
-  styles: `
+  styles: [
+    LINKS,
+    `
     .day {
       width: 150px;
     }
@@ -115,6 +118,7 @@ export function chequeStatusText(c: Pick<Cheque, 'status' | 'post_dated'>): stri
       font-size: 13px;
     }
   `,
+  ],
 })
 export class ChequesPage {
   private readonly api = inject(LedgerApi);

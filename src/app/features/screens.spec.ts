@@ -13,7 +13,7 @@ import { BreakBulkPage } from './assembly/break-bulk.page';
 import { LoginPage } from './auth/login.page';
 import { KhataPage } from './credit/khata.page';
 import { ReceivePaymentPage } from './credit/receive-payment.page';
-import { DashboardPage } from './dashboard/dashboard.page';
+import { OwnerViewComponent } from './dashboard/owner-view';
 import { ItemFormPage } from './items/item-form.page';
 import { ItemListPage } from './items/item-list.page';
 import { ItemStoryPage } from './items/item-story.page';
@@ -85,7 +85,7 @@ describe('screens render', () => {
   });
 
   it('Dashboard: skeleton, then error state with retry', async () => {
-    const f = await render(DashboardPage);
+    const f = await render(OwnerViewComponent, { from: '2026-12-01', to: '2026-12-31' });
     expect(f.nativeElement.querySelector('erp-skeleton')).not.toBeNull();
     fail('/api/v1/dashboards/owner');
     await f.whenStable();
@@ -268,14 +268,15 @@ describe('screens render', () => {
   it('Reports: lists the catalog and runs a report with totals', async () => {
     const f = await render(ReportsPage);
     flush('/api/v1/reports/catalog', [
-      { id: 'stock.valuation', title: 'Stock valuation', permission: 'reports.inventory.view', columns: ['Item code'] },
+      { id: 'stock.valuation', title: 'Stock valuation', permission: 'reports.inventory.view', columns: ['Item code', 'Item', 'Qty', 'Avg cost', 'Value'] },
       { id: 'sales.by_item', title: 'Sales by item', permission: 'reports.sales.view', columns: ['Item'] },
     ]);
     await f.whenStable();
     expect(text(f)).toContain('Choose a report');
     expect(text(f)).toContain('Sales by item');
-    f.componentInstance['choose']({ id: 'stock.valuation', title: 'Stock valuation', permission: 'reports.inventory.view', columns: [] });
+    f.componentInstance['selected'].set('stock.valuation');
     await settle(f);
+    flush('/api/v1/reports/stock.valuation/views', { items: [] });
     await settle(f);
     ctrl
       .expectOne((r) => r.url === '/api/v1/reports/run/stock.valuation')

@@ -1,55 +1,115 @@
 import { Injectable, inject } from '@angular/core';
-import { Observable } from 'rxjs';
-import { ApiClient, Query, ReportPage } from '../../core/http/api-client';
-import { HIDDEN, formatMoney, formatQty } from '../../shared/util/decimal';
+import { Observable, map } from 'rxjs';
+import { ApiClient, Page, Query, toPage, WirePage } from '../../core/http/api-client';
 import { statusLabel } from '../../shared/util/status';
+import { Drill } from './report-links';
 
 /**
  * Reports engine (backend/internal/modules/reports, mounted at /api/v1/reports).
- * List reports answer {items, next_cursor, totals}; ?format=csv sends the whole report as CSV.
+ * List reports answer {items, next_cursor, totals, drill, checks}; ?format=csv|xlsx sends the whole report.
  * Cost and value fields are null without inventory.cost.view, profit fields without sales.profit.view.
  */
+
+/** One filter a report reads. */
+export interface ReportFilterSpec {
+  name: string;
+  type: 'date' | 'enum' | 'uuid' | 'bool' | 'int' | 'text';
+  label: string;
+  required?: boolean;
+  default?: string;
+  options?: string[] | null;
+  /** The list a uuid is picked from. */
+  lookup?: string;
+}
 
 /** GET /reports/catalog entry: the reports the caller may run. */
 export interface ReportInfo {
   id: string;
   title: string;
   permission: string;
-  /** CSV header row. */
+  /** Header row of its file. */
   columns: string[] | null;
+  group?: string;
+  filters?: ReportFilterSpec[] | null;
+  /** The same figures grouped another way, each its own report. */
+  groupings?: { key: string; label: string; report?: string }[] | null;
 }
 
 export type ReportRow = Record<string, unknown>;
+export type ReportParams = Record<string, string>;
 
-/** Filters the catalog reports read. Each report ignores the ones it does not use. */
-export interface ReportFilter {
-  from: string;
+/** A figure compared with where it must agree, for example stock value with the ledger. */
+export interface ReportCheck {
+  name: string;
+  ok: boolean;
+  expected: string;
+  actual: string;
+  difference: string;
+  message: string;
+}
+
+export interface ReportRun {
+  data: ReportRow[];
+  next_cursor: string | null;
+  totals: Record<string, unknown> | null;
+  /** Where each row leads, in the order of the rows. */
+  drill: (Drill | null)[];
+  checks: ReportCheck[];
+}
+
+/** reports.SavedView: filters, visible columns and order of a report, under a name. */
+export interface SavedView {
+  id: string;
+  report_id: string;
+  name: string;
+  config: { params: ReportParams; columns: string[]; group_by: string[]; sort: { column: string; desc: boolean }[] };
+  is_shared: boolean;
+  is_default: boolean;
+  mine: boolean;
+  version: number;
+}
+export type ViewBody = Pick<SavedView, 'name' | 'config' | 'is_shared' | 'is_default'> & { version?: number };
+
+/** reports.Schedule: a report made and mailed on its own. */
+export interface ReportSchedule {
+  id: string;
+  name: string;
+  report_id: string;
+  params: ReportParams;
+  cron: string;
+  timezone: string;
+  format: string;
+  recipients: string[];
+  is_active: boolean;
+  last_run_at: string | null;
+  next_run_at: string;
+  version: number;
+}
+export type ScheduleBody = Pick<ReportSchedule, 'name' | 'report_id' | 'params' | 'cron' | 'timezone' | 'recipients' | 'is_active'> & { version?: number };
+
+export interface ScheduleRun {
+  id: string;
+  report_id: string;
+  started_at: string;
+  finished_at: string | null;
+  status: string;
+  row_count: number;
+  bytes: number;
+  error: string | null;
+  delivered_to: string[] | null;
+}
+
+/** GET /reports/consolidated/…: one column per company and their sum. */
+export interface Consolidated {
+  from?: string;
   to: string;
-  as_of: string;
-  q: string;
-  warehouse_id: string | null;
-  category_id: string | null;
-  days: string;
-  show_zero: boolean;
+  currency: string;
+  companies: { id: string; code: string; name: string; currency: string }[];
+  rows: { key: string; label: string; section?: string; values: (string | null)[]; total: string | null }[];
+  checks?: ReportCheck[] | null;
 }
 
-export const blankReportFilter = (): ReportFilter => ({ from: '', to: '', as_of: '', q: '', warehouse_id: null, category_id: null, days: '', show_zero: false });
-
-/** Query of a report run: empty filters left out. */
-export function reportQuery(f: ReportFilter): Query {
-  return {
-    from: f.from || null,
-    to: f.to || null,
-    as_of: f.as_of || null,
-    q: f.q.trim() || null,
-    warehouse_id: f.warehouse_id || null,
-    category_id: f.category_id || null,
-    days: f.days.trim() || null,
-    show_zero: f.show_zero || null,
-  };
-}
-
-const GROUPS: Record<string, string> = { stock: 'Stock', purchases: 'Purchases', sales: 'Sales', profit: 'Profit' };
+const GROUPS: Record<string, string> = { stock: 'Stock', inventory: 'Stock', purchases: 'Purchases', purchase: 'Purchases', sales: 'Sales', profit: 'Profit', acct: 'Accounts', credit: 'Credit and dues', pos: 'Shop counter', mfg: 'Production', wms: 'Warehouse', hr: 'People', payroll: 'Payroll', audit: 'Audit' };
 
 /** Catalog grouped by area (the part of the id before the dot), groups and reports in a stable order. */
 export function groupCatalog(list: ReportInfo[]): { label: string; reports: ReportInfo[] }[] {
@@ -63,44 +123,29 @@ export function groupCatalog(list: ReportInfo[]): { label: string; reports: Repo
   return [...out].map(([label, reports]) => ({ label, reports })).sort((a, b) => a.label.localeCompare(b.label));
 }
 
-const MONEY = /(amount|value|cost|price|revenue|profit|total|sales|purchases|margin|cogs|balance|spend|tax|discount|per_receipt|per_cover|cod|settled|unsettled)(_|$)/;
-const QTY = /(^|_)(qty|quantity|on_hand|reserved|available|sold|bought|days|count|rows)(_|$)/;
-const DATE = /(^|_)(date|day|at|from|to|as_of)$/;
-const PCT = /(_pct|percent|_rate)$/;
-
-/** Columns of a report page: the keys of its rows, without internal ids. */
-export function reportColumns(rows: ReportRow[]): string[] {
-  const keys: string[] = [];
-  for (const row of rows.slice(0, 20)) {
-    for (const k of Object.keys(row)) if (!keys.includes(k)) keys.push(k);
-  }
-  return keys.filter((k) => k !== 'id' && !k.endsWith('_id'));
+/** Reports whose title or area has every word typed. */
+export function findReports(list: ReportInfo[], q: string): ReportInfo[] {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  return list.filter((r) => {
+    const text = `${r.title} ${GROUPS[r.id.split('.')[0]] ?? r.id}`.toLowerCase();
+    return words.every((w) => text.includes(w));
+  });
 }
 
-/** True for a column shown right-aligned (a number). */
-export function isNumericColumn(key: string): boolean {
-  return !DATE.test(key) && (PCT.test(key) || MONEY.test(key) || QTY.test(key));
+/** The first required filter that is still empty. */
+export function missingFilter(info: ReportInfo, params: ReportParams): ReportFilterSpec | null {
+  return (info.filters ?? []).find((f) => f.required && !params[f.name]) ?? null;
 }
 
-/** One report cell as text. null is a figure the caller may not see: "—", never 0. */
-export function reportCell(key: string, v: unknown): string {
-  if (v === null) return HIDDEN;
-  if (v === undefined || v === '') return '';
-  if (typeof v === 'boolean') return v ? 'Yes' : 'No';
-  if (typeof v === 'object') return Array.isArray(v) ? v.map((x) => (typeof x === 'object' ? JSON.stringify(x) : String(x))).join(', ') : JSON.stringify(v);
-  const s = String(v);
-  if (DATE.test(key)) return s.slice(0, 10);
-  const numeric = /^-?\d+(\.\d+)?$/.test(s);
-  if (!numeric) return s;
-  if (PCT.test(key)) return `${formatQty(s, 2)}%`;
-  if (QTY.test(key)) return formatQty(s, 6);
-  if (MONEY.test(key)) return formatMoney(s);
-  return s;
+/** Only the filters this report has. */
+export function ownParams(info: ReportInfo, params: ReportParams): ReportParams {
+  const names = new Set((info.filters ?? []).map((f) => f.name));
+  return Object.fromEntries(Object.entries(params).filter(([k, v]) => v !== '' && names.has(k)));
 }
 
-/** Header of a report column: "avg_cost" → "Avg cost". */
-export function reportHeader(key: string): string {
-  return statusLabel(key);
+/** Filters of a report opened without any: this month, where it reads a period. */
+export function startParams(info: ReportInfo): ReportParams {
+  return (info.filters ?? []).some((f) => f.name === 'range') ? { range: 'this_month' } : {};
 }
 
 @Injectable({ providedIn: 'root' })
@@ -112,12 +157,51 @@ export class ReportsApi {
   }
 
   /** One page of any catalog report (its permission is checked on the server). */
-  run(id: string, f: ReportFilter, cursor: string | null): Observable<ReportPage<ReportRow, Record<string, unknown>>> {
-    return this.api.report<ReportRow, Record<string, unknown>>(`/reports/run/${encodeURIComponent(id)}`, { ...reportQuery(f), cursor, limit: 100 }, { silent: true });
+  run(id: string, params: ReportParams, cursor: string | null, limit = 100): Observable<ReportRun> {
+    return this.api
+      .get<WirePage<ReportRow> & Partial<Omit<ReportRun, 'data'>>>(`/reports/run/${encodeURIComponent(id)}`, { ...params, cursor, limit }, { silent: true })
+      .pipe(map((b) => ({ ...toPage(b), totals: b?.totals ?? null, drill: b?.drill ?? [], checks: b?.checks ?? [] })));
   }
 
-  /** The whole report as CSV (needs reports.export as well). */
-  csv(id: string, f: ReportFilter): Observable<string> {
-    return this.api.text(`/reports/run/${encodeURIComponent(id)}`, { ...reportQuery(f), format: 'csv' });
+  /** The whole report as a file (needs reports.export as well). A saved view keeps its own columns. */
+  file(id: string, params: ReportParams, format: 'csv' | 'xlsx', view: string | null): Observable<Blob> {
+    const q: Query = { ...params, format };
+    return this.api.blob(view ? `/reports/views/${view}/run` : `/reports/run/${encodeURIComponent(id)}`, q);
+  }
+
+  views(report?: string): Observable<SavedView[]> {
+    return this.api.list<SavedView>(report ? `/reports/${encodeURIComponent(report)}/views` : '/reports/views', { limit: 100 }, { silent: true }).pipe(map((p) => p.data));
+  }
+
+  saveView(report: string, v: SavedView | null, body: ViewBody): Observable<SavedView> {
+    return v ? this.api.put<SavedView>(`/reports/views/${v.id}`, { ...body, version: v.version }, { silent: true }) : this.api.post<SavedView>(`/reports/${encodeURIComponent(report)}/views`, body, { silent: true });
+  }
+
+  removeView(id: string): Observable<void> {
+    return this.api.delete<void>(`/reports/views/${id}`, { silent: true });
+  }
+
+  schedules(cursor: string | null): Observable<Page<ReportSchedule>> {
+    return this.api.list<ReportSchedule>('/reports/schedules', { cursor, limit: 50 }, { silent: true });
+  }
+
+  saveSchedule(s: ReportSchedule | null, body: ScheduleBody): Observable<ReportSchedule> {
+    return s ? this.api.put<ReportSchedule>(`/reports/schedules/${s.id}`, { ...body, version: s.version }, { silent: true }) : this.api.post<ReportSchedule>('/reports/schedules', body, { silent: true });
+  }
+
+  removeSchedule(id: string): Observable<void> {
+    return this.api.delete<void>(`/reports/schedules/${id}`, { silent: true });
+  }
+
+  scheduleRuns(id: string, cursor: string | null): Observable<Page<ScheduleRun>> {
+    return this.api.list<ScheduleRun>(`/reports/schedules/${id}/runs`, { cursor, limit: 20 }, { silent: true });
+  }
+
+  runOutput(id: string): Observable<string> {
+    return this.api.text(`/reports/runs/${id}/output`);
+  }
+
+  consolidated(kind: 'financial' | 'operations', params: Query): Observable<Consolidated> {
+    return this.api.get<Consolidated>(`/reports/consolidated/${kind}`, params, { silent: true });
   }
 }

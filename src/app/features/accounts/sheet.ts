@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { dec, formatMoney } from '../../shared/util/decimal';
+import { dec, formatMoney, formatQty } from '../../shared/util/decimal';
 import { AppLink } from '../reports/report-links';
 import { PrintDoc } from '../reports/print-table';
 import { LINKS } from '../reports/link-style';
@@ -19,6 +19,8 @@ export interface SheetRow {
   link?: AppLink | null;
   /** The small grey text after the first cell: the account's code. */
   note?: string;
+  /** The numbers of this row are counts, not money. */
+  count?: boolean;
 }
 /** A financial statement as rows and columns: the screen, the CSV file and the printout come from one place. */
 export interface Sheet {
@@ -28,9 +30,10 @@ export interface Sheet {
 }
 
 /** Text of a cell: money with separators, nothing for zero movements and empty cells. */
-export function cellText(col: SheetColumn, v: string | null, kind: SheetRow['kind']): string {
+export function cellText(col: SheetColumn, v: string | null, kind: SheetRow['kind'], count = false): string {
   if (v === null || v === '') return '';
   if (!col.num || col.plain) return v;
+  if (count) return formatQty(v, 0);
   return kind === 'line' && dec(v).eq(0) ? '–' : formatMoney(v);
 }
 
@@ -49,7 +52,7 @@ export function sheetPrint(sheets: Sheet[], title: string, subtitle: string, com
     subtitle,
     company,
     columns: sheets[0]?.columns ?? [],
-    rows: sheets.flatMap((s) => s.rows.map((r) => ({ cells: s.columns.map((c, i) => `${cellText(c, r.cells[i] ?? null, r.kind)}${i === 0 && r.note ? `  ${r.note}` : ''}`), strong: r.kind !== 'line' }))),
+    rows: sheets.flatMap((s) => s.rows.map((r) => ({ cells: s.columns.map((c, i) => `${cellText(c, r.cells[i] ?? null, r.kind, r.count)}${i === 0 && r.note ? `  ${r.note}` : ''}`), strong: r.kind !== 'line' }))),
   };
 }
 
@@ -86,7 +89,7 @@ export function sheetPrint(sheets: Sheet[], title: string, subtitle: string, com
                         <span class="muted code">{{ r.note }}</span>
                       }
                     } @else {
-                      {{ text(c, r.cells[i] ?? null, r.kind) }}
+                      {{ text(c, r.cells[i] ?? null, r.kind, r.count) }}
                     }
                   </td>
                 }
