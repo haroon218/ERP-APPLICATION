@@ -51,7 +51,7 @@ const HIDDEN_KEY = 'erp.setup.hidden.';
                 }
               </span>
               @if (!s.done) {
-                <a erp-button size="sm" [variant]="s.key === next() ? 'primary' : 'secondary'" [routerLink]="s.route" [attr.data-step]="s.key">{{ 'setup.go' | transloco }}</a>
+                <a erp-button size="sm" [variant]="s.key === next() ? 'primary' : 'secondary'" [routerLink]="s.route" [queryParams]="s.query" [attr.data-step]="s.key">{{ 'setup.go' | transloco }}</a>
               }
             </li>
           }
@@ -127,7 +127,7 @@ export class SetupGuideComponent {
     const food = this.ctx.industry() === 'restaurant';
     const list = s.items
       .filter((i) => STEPS[i.key] && this.auth.can(STEPS[i.key].permission) && !(food && i.key === 'sale'))
-      .map((i) => ({ ...i, route: STEPS[i.key].route, text: `setup.${food && i.key === 'items' ? 'menu' : i.key}` }));
+      .map((i) => ({ ...i, route: STEPS[i.key].route, text: `setup.${food && i.key === 'items' ? 'menu' : i.key}`, query: food && i.key === 'items' ? { kind: 'combo' } : null }));
     return list.some((i) => !i.done) ? list : null;
   });
   protected readonly done = computed(() => this.steps()?.filter((s) => s.done).length ?? 0);

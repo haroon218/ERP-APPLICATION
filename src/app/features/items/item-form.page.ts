@@ -275,8 +275,8 @@ export function validateItem(
     }
 
     <ng-template #kind>
-      <erp-form-field label="This item is a" hint="Most items are stock items. A kit is put together from parts; a combo sells parts together.">
-        <erp-select [options]="itemTypes" [value]="text({ key: 'item_type', label: '', type: 'select' }) || 'stockable'" (valueChange)="set('item_type', $event)" ariaLabel="Kind of item" />
+      <erp-form-field label="This item is a" [hint]="kindHint()">
+        <erp-select [options]="itemTypes()" [value]="text({ key: 'item_type', label: '', type: 'select' }) || 'stockable'" (valueChange)="set('item_type', $event)" ariaLabel="Kind of item" />
       </erp-form-field>
     </ng-template>
     <ng-template #field let-f>
@@ -354,6 +354,8 @@ export class ItemFormPage {
 
   /** Route param; empty for a new item. */
   readonly id = input<string>('');
+  /** ?kind= of a new item: the restaurant's "Add your menu" step asks for a dish (combo). */
+  readonly kind = input<string>();
   /** ?tab= : which part of an existing item is open. */
   readonly tab = input<string>('');
 
@@ -371,7 +373,14 @@ export class ItemFormPage {
   /** Count and weight need a second unit before they can be switched on: this opens their setup. */
   protected readonly dualSetup = signal(false);
   protected readonly dualText = SECTION_TEXT['dual_unit'];
-  protected readonly itemTypes = ITEM_TYPES;
+  private readonly food = computed(() => this.context.industry() === 'restaurant');
+  /** A restaurant's dish is a combo: it takes its ingredients out of stock when it is sold (ADR-0015). */
+  protected readonly itemTypes = computed(() => (this.food() ? ITEM_TYPES.map((t) => (t.value === 'combo' ? { ...t, label: 'Dish made to order (uses its recipe when sold)' } : t)) : ITEM_TYPES));
+  protected readonly kindHint = computed(() =>
+    this.food()
+      ? 'Choose Dish for food you cook, then say what goes into it. Choose Stock item for ingredients and bottled drinks.'
+      : 'Most items are stock items. A kit is put together from parts; a combo sells parts together.',
+  );
   protected readonly itemStates = ['active', 'blocked', 'discontinued'].map((s) => ({ value: s, label: statusLabel(s) }));
   protected readonly statusLabel = statusLabel;
   protected readonly money = moneyOrDash;
@@ -527,7 +536,8 @@ export class ItemFormPage {
             categories: cats.map((c) => ({ value: c.id, label: c.name })),
           };
           if (!id) {
-            this.values.set({ item_type: this.context.company()?.default_item_type || 'stockable' });
+            const kind = this.kind();
+            this.values.set({ item_type: kind && ITEM_TYPES.some((t) => t.value === kind) ? kind : this.context.company()?.default_item_type || 'stockable' });
             return of(simpleItemSchema(this.options.units, this.options.categories));
           }
           return this.api.get(id).pipe(

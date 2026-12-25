@@ -53,6 +53,11 @@ describe('first steps of a new company', () => {
     expect((f.nativeElement as HTMLElement).querySelector('a[data-step]')?.getAttribute('href')).toBe('/pos');
   });
 
+  it('opens the menu step of a restaurant on a dish, which uses its recipe when it is sold', async () => {
+    const f = await render([{ key: 'items', done: false }]);
+    expect((f.nativeElement as HTMLElement).querySelector('a[data-step="items"]')?.getAttribute('href')).toBe('/items/new?kind=combo');
+  });
+
   it('is gone when everything is done, or when hidden', async () => {
     let f = await render([{ key: 'items', done: true }]);
     expect(text(f).trim()).toBe('');
