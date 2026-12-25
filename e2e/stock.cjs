@@ -194,7 +194,7 @@ async function buying(s) {
     for (const q of [12, 8]) {
       await s.go(`/purchase/orders/${order.id}/receive`);
       await s.fill(`Received now, ${name}`, q);
-      grns.push(await s.save('save-receipt', '/purchase/grns'));
+      grns.push(await s.save('save-receipt', '/receive'));
     }
     expect('stock', await onHand(), 30);
     expect('order', (await s.get(`/purchase/orders/${order.id}`)).status, 'received');
@@ -207,13 +207,13 @@ async function buying(s) {
     const boxes = page.locator('[data-pick-grn]');
     await boxes.nth(1).waitFor();
     for (let i = 0; i < 2; i++) if (!(await boxes.nth(i).isChecked())) await boxes.nth(i).check();
+    await s.calm();
     expect('total', num((await s.hook('bill-total').innerText()).replace(/[^\d.,]/g, '')), 2000);
-    bill = await s.save('save-bill', '/purchase/bills');
+    bill = await s.save('save-bill', '/from-grns');
     expect('owed', await s.owed(vendor.id), 2600);
   });
 
   await step(s, 'freight added later raises the cost', async () => {
-    const before = num((await s.get(`/inventory/items/${item.id}`)).last_cost);
     const id = bill.bill?.id ?? bill.id;
     bill = { id };
     await s.go(`/purchase/bills/${id}`);
@@ -224,7 +224,8 @@ async function buying(s) {
     expect('answer', !!r, true);
     const value = (await s.rows(`/inventory/stock?item_id=${item.id}`)).filter((x) => x.item_id === item.id).reduce((n, x) => n + num(x.value ?? x.stock_value), 0);
     if (value) expect('stock value', Math.round(value), 3300);
-    void before;
+    await s.button('Done').click();
+    await s.calm();
   });
 
   await step(s, 'goods returned to the vendor', async () => {
@@ -242,7 +243,7 @@ async function buying(s) {
     await s.go(`/purchase/bills/${bill.id}`);
     await s.press('pay');
     await s.hook('pay-all').click();
-    await s.save('save-payment', '/acct/payments');
+    await s.save('save-payment', '/vendor-payments');
     await s.hook('saved-payment').waitFor();
     expect('owed', await s.owed(vendor.id), 0);
   });
@@ -265,7 +266,7 @@ async function buying(s) {
     await s.press('add-quote');
     await s.pick('Vendor', vendorName);
     await s.fill(`Price of ${name}`, '95');
-    await s.save('save-quote', '/quotations');
+    await s.save('save-quote', '/vendor-quotations');
     await s.press('award');
     if (await s.there('Warehouse')) await s.choose('Warehouse', wh.name);
     const po = await s.save('confirm-award', '/award');
