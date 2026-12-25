@@ -44,7 +44,8 @@
     "assigned": "Assigned",
     "in_progress": "In progress",
     "done": "Done",
-    "cancelled": "Cancelled"
+    "cancelled": "Cancelled",
+    "short": "Short"
   },
   "task": {
     "gone": "This task is not on your list any more.",
@@ -91,6 +92,22 @@
     "save": "Save count",
     "binNotOnSheet": "Bin {{ bin }} is not on this count.",
     "itemNotOnSheet": "{{ item }} is not on this count for {{ bin }}.",
-    "saved": "{{ item }}: {{ qty }} saved"
+    "saved": "{{ item }}: {{ qty }} saved",
+    "again": "{{ item }}: the difference is big. Count it again."
+  },
+  "binType": {
+    "receiving": "Receiving",
+    "qc": "Quality check",
+    "staging": "Staging",
+    "damaged": "Damaged goods",
+    "pick": "Picking shelf",
+    "bulk": "Storage",
+    "reserve": "Reserve"
+  },
+  "state": {
+    "qc": "waits for a check",
+    "damaged": "damaged",
+    "reserved": "reserved",
+    "in_transit": "in transit"
   }
 }
