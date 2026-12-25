@@ -309,7 +309,7 @@ export class ShellComponent {
     ]);
     // /auth/me lists companies only; the branch switcher needs GET /branches for the active company.
     effect(() => {
-      if (this.ctx.companyId()) this.ctx.loadBranches();
+      if (this.ctx.companyId() && this.auth.can('core.branch.view')) this.ctx.loadBranches();
     });
     this.router.events
       .pipe(
