@@ -4,11 +4,11 @@ import { ContextStore } from '../../core/context/context.store';
 import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { translator } from '../../core/i18n/translator';
 import { ToastService } from '../../core/notify/toast.service';
-import { ButtonComponent, CardComponent, DecimalInputComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent } from '../../shared/ui';
+import { ButtonComponent, CardComponent, DecimalInputComponent, DialogComponent, FormFieldComponent, IconComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent } from '../../shared/ui';
 import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
+import { formatMoney } from '../../shared/util/decimal';
 import { loadState } from '../../shared/util/load';
 import { Coupon, PosApi } from '../../pos/pos.api';
-import { SETTINGS_FORM_STYLES } from './settings-shared';
 
 const blank = () => ({ id: '', code: '', name: '', kind: 'percent' as 'percent' | 'amount', value: '', min_bill: '', max_uses: '', valid_from: '', valid_to: '', is_active: true });
 
@@ -19,71 +19,75 @@ const blank = () => ({ id: '', code: '', name: '', kind: 'percent' as 'percent' 
 @Component({
   selector: 'erp-coupons-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoPipe, ButtonComponent, CardComponent, DecimalInputComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent, DataGridComponent],
-  styles: [
-    SETTINGS_FORM_STYLES,
-    `.table-actions { display: flex; gap: var(--sp-2); justify-content: flex-end; margin-top: var(--sp-3); }
-     .kind { display: inline-flex; gap: var(--sp-3); align-items: center; }`,
-  ],
+  imports: [TranslocoPipe, ButtonComponent, CardComponent, DecimalInputComponent, DialogComponent, FormFieldComponent, IconComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent, DataGridComponent],
+  styles: `
+    .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: var(--sp-4); margin-top: var(--sp-4); }
+    .kind { margin-top: var(--sp-4); }
+    .kind p { margin: 0 0 6px; font-weight: 550; font-size: 13px; }
+    .check { display: flex; gap: var(--sp-2); align-items: center; margin-top: var(--sp-4); }
+    .foot { display: flex; justify-content: flex-end; gap: var(--sp-2); }
+  `,
   template: `
-    <erp-page-header [title]="'settings.coupons.title' | transloco" [subtitle]="'settings.coupons.subtitle' | transloco" />
-    <div class="doc-stack">
-      <erp-card [title]="(v().id ? 'settings.coupons.edit' : 'settings.coupons.add') | transloco">
-        <div class="doc-head">
-          <erp-form-field [label]="'settings.coupons.code' | transloco" [required]="true" [hint]="'settings.coupons.codeHint' | transloco">
-            <erp-input [value]="v().code" (valueChange)="set('code', $event)" [ariaLabel]="'settings.coupons.code' | transloco" />
-          </erp-form-field>
-          <erp-form-field [label]="'settings.coupons.name' | transloco">
-            <erp-input [value]="v().name" (valueChange)="set('name', $event)" [ariaLabel]="'settings.coupons.name' | transloco" />
-          </erp-form-field>
-          <erp-form-field [label]="'settings.coupons.kind' | transloco">
-            <span class="kind">
-              <label><input type="radio" name="ckind" [checked]="v().kind === 'percent'" (change)="set('kind', 'percent')" /> {{ 'settings.coupons.percent' | transloco }}</label>
-              <label><input type="radio" name="ckind" [checked]="v().kind === 'amount'" (change)="set('kind', 'amount')" /> {{ 'settings.coupons.amount' | transloco }}</label>
-            </span>
-          </erp-form-field>
-          <erp-form-field [label]="'settings.coupons.value' | transloco" [required]="true">
-            <erp-decimal-input [precision]="2" [value]="v().value" (valueChange)="set('value', $event)" [ariaLabel]="'settings.coupons.value' | transloco" />
-          </erp-form-field>
-          <erp-form-field [label]="'settings.coupons.minBill' | transloco" [hint]="'settings.coupons.optional' | transloco">
-            <erp-decimal-input [precision]="2" [value]="v().min_bill" (valueChange)="set('min_bill', $event)" [ariaLabel]="'settings.coupons.minBill' | transloco" />
-          </erp-form-field>
-          <erp-form-field [label]="'settings.coupons.maxUses' | transloco" [hint]="'settings.coupons.optional' | transloco">
-            <erp-decimal-input [precision]="0" [value]="v().max_uses" (valueChange)="set('max_uses', $event)" [ariaLabel]="'settings.coupons.maxUses' | transloco" />
-          </erp-form-field>
-          <erp-form-field [label]="'settings.coupons.from' | transloco" [hint]="'settings.coupons.optional' | transloco">
-            <input class="date" type="date" [value]="v().valid_from" (change)="set('valid_from', $any($event.target).value)" [attr.aria-label]="'settings.coupons.from' | transloco" />
-          </erp-form-field>
-          <erp-form-field [label]="'settings.coupons.to' | transloco" [hint]="'settings.coupons.optional' | transloco">
-            <input class="date" type="date" [value]="v().valid_to" (change)="set('valid_to', $any($event.target).value)" [attr.aria-label]="'settings.coupons.to' | transloco" />
-          </erp-form-field>
-          <label class="check">
-            <input type="checkbox" [checked]="v().is_active" (change)="set('is_active', $any($event.target).checked)" />
-            {{ 'settings.coupons.active' | transloco }}
-          </label>
+    <erp-page-header [title]="'settings.coupons.title' | transloco" [subtitle]="'settings.coupons.subtitle' | transloco">
+      <button erp-button variant="primary" type="button" data-new-coupon (click)="start()"><erp-icon name="plus" [size]="16" />{{ 'settings.coupons.add' | transloco }}</button>
+    </erp-page-header>
+    <erp-card [flush]="true">
+      <div class="toolbar">
+        <erp-input class="search" type="search" [(value)]="find" [placeholder]="'settings.coupons.search' | transloco" [ariaLabel]="'settings.coupons.search' | transloco" />
+      </div>
+      <erp-data-grid
+        [columns]="columns()"
+        [rows]="shown()"
+        [loading]="list.loading()"
+        [error]="list.error()"
+        [emptyTitle]="'settings.coupons.empty' | transloco"
+        (retry)="load()"
+        (rowClick)="edit($event)"
+      >
+        <button grid-empty-action erp-button variant="primary" type="button" (click)="start()">{{ 'settings.coupons.add' | transloco }}</button>
+      </erp-data-grid>
+    </erp-card>
+
+    <erp-dialog [title]="(v().id ? 'settings.coupons.edit' : 'settings.coupons.add') | transloco" [side]="true" width="460px" [(visible)]="open">
+      <erp-form-field [label]="'settings.coupons.code' | transloco" [required]="true" [hint]="'settings.coupons.codeHint' | transloco">
+          <erp-input [value]="v().code" (valueChange)="set('code', $event)" [ariaLabel]="'settings.coupons.code' | transloco" />
+        </erp-form-field>
+      <div class="two">
+        <erp-form-field [label]="'settings.coupons.name' | transloco">
+          <erp-input [value]="v().name" (valueChange)="set('name', $event)" [ariaLabel]="'settings.coupons.name' | transloco" />
+        </erp-form-field>
+      </div>
+      <div class="kind">
+        <p>{{ 'settings.coupons.kind' | transloco }}</p>
+        <div class="seg" role="group" [attr.aria-label]="'settings.coupons.kind' | transloco">
+          <button type="button" [attr.aria-pressed]="v().kind === 'percent'" (click)="set('kind', 'percent')">{{ 'settings.coupons.percent' | transloco }}</button>
+          <button type="button" [attr.aria-pressed]="v().kind === 'amount'" (click)="set('kind', 'amount')">{{ 'settings.coupons.amount' | transloco }}</button>
         </div>
-        <erp-problem-note [problem]="saveError()" />
-        <div class="table-actions">
-          @if (v().id) {
-            <button erp-button type="button" (click)="v.set(blank())">{{ 'common.cancel' | transloco }}</button>
-          }
-          <button erp-button variant="primary" type="button" [disabled]="saving() || !v().code.trim() || !v().value" (click)="save()">
-            {{ (v().id ? 'common.save' : 'settings.coupons.add') | transloco }}
-          </button>
-        </div>
-      </erp-card>
-      <erp-card [flush]="true">
-        <erp-data-grid
-          [columns]="columns()"
-          [rows]="list.data() ?? []"
-          [loading]="list.loading()"
-          [error]="list.error()"
-          [emptyTitle]="'settings.coupons.empty' | transloco"
-          (retry)="load()"
-          (rowClick)="edit($event)"
-        />
-      </erp-card>
-    </div>
+      </div>
+      <div class="two">
+        <erp-form-field [label]="'settings.coupons.value' | transloco" [required]="true">
+          <erp-decimal-input [precision]="2" [suffix]="v().kind === 'percent' ? '%' : ''" [value]="v().value" (valueChange)="set('value', $event)" [ariaLabel]="'settings.coupons.value' | transloco" />
+        </erp-form-field>
+        <erp-form-field [label]="'settings.coupons.minBill' | transloco" [hint]="'settings.coupons.optional' | transloco">
+          <erp-decimal-input [precision]="2" [value]="v().min_bill" (valueChange)="set('min_bill', $event)" [ariaLabel]="'settings.coupons.minBill' | transloco" />
+        </erp-form-field>
+        <erp-form-field [label]="'settings.coupons.from' | transloco" [hint]="'settings.coupons.optional' | transloco">
+          <erp-input type="date" [value]="v().valid_from" (valueChange)="set('valid_from', $event)" [ariaLabel]="'settings.coupons.from' | transloco" />
+        </erp-form-field>
+        <erp-form-field [label]="'settings.coupons.to' | transloco" [hint]="'settings.coupons.optional' | transloco">
+          <erp-input type="date" [value]="v().valid_to" (valueChange)="set('valid_to', $event)" [ariaLabel]="'settings.coupons.to' | transloco" />
+        </erp-form-field>
+        <erp-form-field [label]="'settings.coupons.maxUses' | transloco" [hint]="'settings.coupons.optional' | transloco">
+          <erp-decimal-input [precision]="0" [value]="v().max_uses" (valueChange)="set('max_uses', $event)" [ariaLabel]="'settings.coupons.maxUses' | transloco" />
+        </erp-form-field>
+      </div>
+      <label class="check"><input type="checkbox" [checked]="v().is_active" (change)="set('is_active', $any($event.target).checked)" /> {{ 'settings.coupons.active' | transloco }}</label>
+      <erp-problem-note [problem]="saveError()" />
+      <div dialog-footer class="foot">
+        <button erp-button type="button" (click)="open.set(false)">{{ 'common.cancel' | transloco }}</button>
+        <button erp-button variant="primary" type="button" data-save-coupon [loading]="saving()" [disabled]="!v().code.trim() || !v().value" (click)="save()">{{ 'common.save' | transloco }}</button>
+      </div>
+    </erp-dialog>
   `,
 })
 export class CouponsPage {
@@ -92,7 +96,12 @@ export class CouponsPage {
   private readonly toast = inject(ToastService);
   private readonly t = translator('settings');
 
-  protected readonly blank = blank;
+  protected readonly open = signal(false);
+  protected readonly find = signal('');
+  protected readonly shown = computed(() => {
+    const q = this.find().trim().toLowerCase();
+    return (this.list.data() ?? []).filter((c) => !q || `${c.code} ${c.name}`.toLowerCase().includes(q));
+  });
   protected readonly list = loadState<Coupon[]>();
   protected readonly v = signal(blank());
   protected readonly saving = signal(false);
@@ -103,7 +112,7 @@ export class CouponsPage {
     return [
       { field: 'code', header: t('settings.coupons.code'), width: '140px' },
       { field: 'name', header: t('settings.coupons.name') },
-      { field: 'value', header: t('settings.coupons.value'), width: '120px', format: (c) => (c.kind === 'percent' ? `${Number(c.value)}%` : String(Number(c.value))) },
+      { field: 'value', header: t('settings.coupons.value'), width: '120px', format: (c) => (c.kind === 'percent' ? `${Number(c.value)}%` : formatMoney(c.value)) },
       { field: 'uses', header: t('settings.coupons.uses'), width: '110px', format: (c) => (c.max_uses ? `${c.uses} / ${c.max_uses}` : String(c.uses)) },
       { field: 'valid_to', header: t('settings.coupons.to'), width: '130px', format: (c) => c.valid_to ?? '—' },
       {
@@ -131,8 +140,15 @@ export class CouponsPage {
     this.v.update((v) => ({ ...v, [key]: value }));
   }
 
+  protected start(): void {
+    this.saveError.set(null);
+    this.v.set(blank());
+    this.open.set(true);
+  }
+
   protected edit(c: Coupon): void {
     this.saveError.set(null);
+    this.open.set(true);
     this.v.set({
       id: c.id,
       code: c.code,
@@ -166,7 +182,7 @@ export class CouponsPage {
     this.api.saveCoupon(id || null, body).subscribe({
       next: (c) => {
         this.toast.success(this.t()('settings.coupons.saved', { code: c.code }));
-        this.v.set(blank());
+        this.open.set(false);
         this.saving.set(false);
         this.load();
       },
