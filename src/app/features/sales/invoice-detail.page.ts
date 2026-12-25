@@ -241,6 +241,10 @@ export class InvoiceDetailPage {
       ['Warehouse', v.warehouse_name ?? ''],
     ];
     if (v.due_date) facts.push(['Due', dateOnly(v.due_date)]);
+    if (this.seeProfit) {
+      const back = sum((v.lines ?? []).map((l) => l.returned_cost));
+      facts.push([dec(back).gt(0) ? 'Cost of goods kept' : 'Cost', formatMoney(toFixed(dec(v.cost_total).minus(back), 2))]);
+    }
     if (v.notes) facts.push(['Note or job no.', v.notes]);
     return facts;
   });

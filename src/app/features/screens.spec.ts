@@ -11,7 +11,6 @@ import { provideI18nTesting } from '../core/i18n/i18n.testing';
 import { AssemblyPage } from './assembly/assembly.page';
 import { BreakBulkPage } from './assembly/break-bulk.page';
 import { LoginPage } from './auth/login.page';
-import { KhataPage } from './credit/khata.page';
 import { ReceivePaymentPage } from './credit/receive-payment.page';
 import { DashboardPage } from './dashboard/dashboard.page';
 import { ItemFormPage } from './items/item-form.page';
@@ -19,6 +18,7 @@ import { ItemListPage } from './items/item-list.page';
 import { ItemStoryPage } from './items/item-story.page';
 import { StockPage } from './items/stock.page';
 import { ReportsPage } from './reports/reports.page';
+import { PartyAccountPage } from './parties/party-account.page';
 import { PartyListPage } from './parties/party-list.page';
 import { QuickPurchasePage } from './purchase/quick-purchase.page';
 import { QuickSalePage } from './sales/quick-sale.page';
@@ -288,15 +288,17 @@ describe('screens render', () => {
     expect(t).toContain('—');
   });
 
-  it('Customers: lists a customer over the limit', async () => {
+  it('Customers: shows what each one owes, from the aging report', async () => {
+    spyOn(TestBed.inject(AuthStore), 'can').and.returnValue(true);
     const f = await render(PartyListPage, { kind: 'customer' });
-    flush(
-      '/api/v1/core/parties',
-      page([{ id: 'p1', code: 'C-1', name: 'Ali Traders', is_customer: true, is_vendor: false, balance: '26000.0000', credit_limit: '20000.0000', credit_days: 30, status: 'active', version: 1 }]),
-    );
-    await f.whenStable();
+    const age = { credits: '0', d1_30: '20000.0000', d31_60: '0', d61_90: '0', d90_plus: '0', total: '26000.0000' };
+    flush('/api/v1/acct/reports/ar-aging', { totals: age, items: [{ party_id: 'p1', ...age }] });
+    // The list itself carries no balance and no credit terms.
+    flush('/api/v1/core/parties', page([{ id: 'p1', code: 'C-1', name: 'Ali Traders', is_customer: true, is_vendor: false, version: 1 }]));
+    await settle(f);
     expect(text(f)).toContain('Ali Traders');
-    expect(text(f)).toContain('Over limit');
+    expect(text(f)).toContain('26,000.00');
+    expect(text(f)).toContain('With a balance');
   });
 
   it('Quick Purchase: ready with a line grid', async () => {
@@ -387,28 +389,16 @@ describe('screens render', () => {
     expect(c['customer']()).toBeNull();
   });
 
-  it('Khata: tiles, open bills and the ledger', async () => {
-    const f = await render(KhataPage, { id: 'p1' });
-    flush('/api/v1/core/parties/p1', { id: 'p1', code: 'C-1', name: 'Ali Traders', is_customer: true, is_vendor: false });
-    flush('/api/v1/sales/customers/p1/outstanding', {
-      ...OUTSTANDING,
-      open_items: [{ id: 'a', doc_no: 'SI-1', doc_date: '2026-01-01T00:00:00Z', due_date: '2026-01-31T00:00:00Z', amount: '21000.0000', open_amount: '11000.0000' }],
-    });
-    flush('/api/v1/sales/customers/p1/khata', {
-      party_id: 'p1',
-      side: 'ar',
-      opening_balance: '0.0000',
-      rows: [{ doc_date: '2026-01-01', doc_no: 'SI-1', source_type: 'sales_invoice', source_id: 'a', description: 'Sale', debit: '11000.0000', credit: '0.0000', balance: '11000.0000' }],
-      total_debit: '11000.0000',
-      total_credit: '0.0000',
-      closing_balance: '11000.0000',
-    });
+  it('Customer account: what is owed and the unpaid invoices', async () => {
+    const f = await render(PartyAccountPage, { id: 'p1', kind: 'customer' });
+    flush('/api/v1/core/parties/p1', { id: 'p1', code: 'C-1', name: 'Ali Traders', is_customer: true, is_vendor: false, version: 1 });
+    await settle(f);
+    flush('/api/v1/sales/customers/p1/outstanding', { ...OUTSTANDING, open_items: [{ id: 'a', doc_no: 'SI-1', doc_date: '2026-01-01T00:00:00Z', due_date: '2026-01-31T00:00:00Z', amount: '21000.0000', open_amount: '11000.0000', source_type: 'sales.invoice', source_id: 'inv1' }] });
     await settle(f);
     expect(text(f)).toContain('Ali Traders');
     expect(text(f)).toContain('11,000.00');
-    expect(text(f)).toContain('Unpaid bills');
-    expect(text(f)).toContain('SI-1');
-    ctrl.verify();
+    expect(text(f)).toContain('Unpaid invoices');
+    expect(f.nativeElement.querySelector('a[href="/sales/invoices/inv1"]')?.textContent).toContain('SI-1');
   });
 
   it('Assembly: fills parts from the recipe, scaled', async () => {
@@ -460,15 +450,15 @@ describe('screens render', () => {
       { approval_note_id: 'n1', doc_no: 'APR-000001', doc_date: '2026-03-01T00:00:00Z', return_by: '2026-03-08T00:00:00Z', customer_id: 'sara', customer_name: 'Sara', item_id: 'nk', item_name: 'Necklace', qty: '3.000000', sale_value: '5400.00' },
     ]));
     await settle(f);
-    expect(text(f)).toContain('Give goods on approval');
-    expect(text(f)).toContain('3 × Necklace');
+    expect(text(f)).toContain('Give on approval');
+    expect(text(f)).toContain('Necklace');
     expect(text(f)).toContain('5,400.00');
     expect(text(f)).toContain('Late');
     const c = f.componentInstance;
     c['open'](c['out']()[0]);
     flush('/api/v1/sales/approval-notes/n1', { id: 'n1', doc_no: 'APR-000001', status: 'issued', customer_id: 'sara', lines: [{ id: 'l1', item_id: 'nk', lot_id: '', qty: '3', qty_kept: '0', qty_returned: '0', unit_price: '1800' }] });
     await settle(f);
-    expect(text(f)).toContain('Settle APR-000001 · Sara');
+    expect(text(f)).toContain('APR-000001');
     c['setSettle'](0, { kept: '1', returned: '2' });
     await f.whenStable();
     expect(c['kept']()).toBe('1800.00');

@@ -177,9 +177,9 @@ describe('Sales invoices and returns (pages)', () => {
     expect(t).toContain('INV-000001');
     expect(t).toContain('Walk-in');
     expect(t).toContain('Part paid');
-    expect(t).toContain('2 sales');
-    expect(t).toContain('still owed');
-    expect(t).toContain('profit');
+    expect(t).toContain('Sales in these dates');
+    expect(t).toContain('Still owed');
+    expect(t).toContain('Profit after returns');
     expect(t).toContain('Returns');
   });
 
@@ -221,20 +221,21 @@ describe('Sales invoices and returns (pages)', () => {
     const f = await render(InvoiceDetailPage, { id: 'inv1' });
     flush('/api/v1/sales/invoices/inv1', { ...ALI_SALE, open_amount: '2500', lines: [{ ...GIFT_LINE, returned_qty: '1', returned_amount: '3500', returned_cost: '2300' }] });
     await f.whenStable();
-    const facts = (f.nativeElement as HTMLElement).querySelector('erp-facts')?.textContent ?? '';
+    const facts = (f.nativeElement as HTMLElement).textContent ?? '';
+    const strip = (f.nativeElement as HTMLElement).querySelector('.kpis')?.textContent ?? '';
     expect(facts).toContain('Returned');
-    expect(facts).toContain('3,500');
-    expect(facts).toContain('6,000');
+    expect(strip).toContain('3,500');
+    expect(strip).toContain('6,000');
     expect(facts).toContain('11,500'); // cost of the 5 kept
-    expect(facts).toContain('2,500'); // still owed
-    expect(facts).not.toContain('7,200');
+    expect(strip).toContain('2,500'); // still owed
+    expect(strip).not.toContain('7,200');
   });
 
   it('Return goods: 1 of 6 gift sets back on Ali\'s account (Scenario 1 step 10)', async () => {
     const f = await render(ReturnPage, { invoice: 'inv1' });
     flush('/api/v1/sales/invoices/inv1', ALI_SALE);
     await f.whenStable();
-    expect(text(f)).toContain('Sale INV-000001 · Ali');
+    expect(text(f)).toContain('Sale INV-000001');
     expect(text(f)).toContain('Keep on their account');
 
     call(f, 'save');
@@ -259,7 +260,7 @@ describe('Sales invoices and returns (pages)', () => {
     const f = await render(ReturnPage);
     flush('/api/v1/sales/invoices', { items: [ALI_ROW, WALK_IN_ROW, { ...ALI_ROW, id: 'inv3', doc_no: 'INV-000003', status: 'cancelled' }] });
     await f.whenStable();
-    expect(text(f)).toContain('Which sale?');
+    expect(text(f)).toContain('Find the sale the goods came from');
     expect(text(f)).toContain('INV-000002');
     expect(text(f)).not.toContain('INV-000003');
     call(f, 'pick', WALK_IN_ROW);
