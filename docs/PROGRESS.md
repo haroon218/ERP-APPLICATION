@@ -12,7 +12,7 @@ Branch `claude/frontend-redesign`. Read `docs/DESIGN.md` first. Update this file
 - `e2e/coverage.cjs`: backend operations without a screen.
 
 ## Tests
-All in `e2e/`, against a running stack: `modules` (super admin → company → modules), `pos`, `bakery`, `sell`, `people`, `stock`, `books`, `periods`, and `sweep` (every menu screen of every trade; `--lang`, `--theme`, `--width`).
+All in `e2e/`, against a running stack: `modules` (super admin → company → modules), `pos`, `bakery`, `sell`, `people`, `stock`, `books`, `periods`, `assets`, and `sweep` (every menu screen of every trade; `--lang`, `--theme`, `--width`).
 
 ## Known gap
 About 141 back-office screens have English text in the template (they had it before the redesign). Layout works right to left; the words need moving to `public/i18n`.
@@ -21,7 +21,8 @@ About 141 back-office screens have English text in the template (they had it bef
 - Automatic pick tasks ignore picks made by hand, so an order can be picked twice and then not shipped.
 - No endpoint to change one's own password; to edit or delete departments, shifts, leave types, holidays, bins; to edit recipes, routings, work centers.
 - No serial numbers on a receipt against an order. Gate vehicles, count lines and transfer lines cannot be read back.
-- Fixed assets and multi-currency are module switches only, without endpoints.
+- Multi-currency is a module switch only, without endpoints.
+- Fixed assets: no undo of a sale or scrapping, no part sale, no sale on credit and no sales tax on the sale of an asset.
 
 ## Local stack
 1. PostgreSQL and the backend on :8080 with `ERP_PLATFORM_TOKEN` set (see the backend's README and config package).
