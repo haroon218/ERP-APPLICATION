@@ -49,6 +49,36 @@ export const MAKE_ROUTES: Routes = [
     loadComponent: () => import('./batch.page').then((m) => m.BatchPage),
   },
   {
+    path: 'disassemble',
+    title: 'Disassemble',
+    canActivate: [permissionGuard('mfg.assembly.create')],
+    loadComponent: () => import('./disassemble.page').then((m) => m.DisassemblePage),
+  },
+  {
+    path: 'history',
+    title: 'Production history',
+    canActivate: [permissionGuard('mfg.assembly.view')],
+    loadComponent: () => import('./history.page').then((m) => m.MakeHistoryPage),
+  },
+  {
+    path: 'history/:id',
+    title: 'Production record',
+    canActivate: [permissionGuard('mfg.assembly.view')],
+    loadComponent: () => import('./history-detail.page').then((m) => m.MakeHistoryDetailPage),
+  },
+  {
+    path: 'recipes',
+    title: 'Recipes',
+    canActivate: [permissionGuard('mfg.bom.view')],
+    loadComponent: () => import('./recipes.page').then((m) => m.RecipesPage),
+  },
+  {
+    path: 'recipes/:id',
+    title: 'Recipe',
+    canActivate: [permissionGuard('mfg.bom.view')],
+    loadComponent: () => import('./recipe-detail.page').then((m) => m.RecipeDetailPage),
+  },
+  {
     path: 'work-centers',
     title: 'Work centers',
     canActivate: [permissionGuard('mfg.work_center.view')],
