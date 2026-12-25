@@ -3,7 +3,7 @@ import { ContextStore } from '../../core/context/context.store';
 import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { ToastService } from '../../core/notify/toast.service';
 import { ItemRef, LookupApi, itemDetail, itemLabel } from '../../shared/data/lookup.api';
-import { AutocompleteComponent, ButtonComponent, CardComponent, DecimalInputComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent } from '../../shared/ui';
+import { AutocompleteComponent, ButtonComponent, CardComponent, DialogComponent, EmptyStateComponent, IconComponent, DecimalInputComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent } from '../../shared/ui';
 import { formatMoney } from '../../shared/util/decimal';
 import { loadState } from '../../shared/util/load';
 import { ChoiceGroup, GroupDraft, MenuChoicesApi, OptionDraft, blankGroup, blankOption, draftProblem, ruleText, toDraft } from './menu-choices.api';
@@ -17,53 +17,51 @@ import { SETTINGS_FORM_STYLES } from './settings-shared';
 @Component({
   selector: 'erp-menu-choices-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [AutocompleteComponent, ButtonComponent, CardComponent, DecimalInputComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent],
+  imports: [AutocompleteComponent, ButtonComponent, CardComponent, DialogComponent, EmptyStateComponent, IconComponent, DecimalInputComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent],
   styles: [
     SETTINGS_FORM_STYLES,
     `
-      .layout { display: grid; grid-template-columns: minmax(240px, 320px) 1fr; gap: var(--sp-4); align-items: start; }
-      @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
-      .groups { display: flex; flex-direction: column; gap: var(--sp-2); }
-      .group { text-align: start; border: 1px solid var(--color-border, #e5e7eb); border-radius: 8px; padding: var(--sp-2) var(--sp-3); background: var(--color-surface, #fff); cursor: pointer; }
-      .group.on { border-color: var(--color-primary, #2563eb); box-shadow: 0 0 0 1px var(--color-primary, #2563eb); }
-      .group.off { opacity: 0.6; }
-      .group small { display: block; color: var(--color-muted, #6b7280); }
-      .head { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: var(--sp-3); align-items: end; }
+      .head { display: grid; grid-template-columns: 2fr 1fr 1fr auto; gap: var(--sp-3); align-items: start; }
       table { width: 100%; border-collapse: collapse; }
       th, td { padding: 6px 4px; text-align: start; vertical-align: middle; }
-      th { font-size: 12px; color: var(--color-muted, #6b7280); font-weight: 600; }
+      th { font-size: 12px; color: var(--text-muted); font-weight: 600; }
       .chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-bottom: var(--sp-2); }
-      .chip { display: inline-flex; gap: 6px; align-items: center; padding: 2px 10px; border-radius: 999px; background: var(--color-surface-2, #f3f4f6); }
+      .chip { display: inline-flex; gap: 6px; align-items: center; padding: 2px 10px; border-radius: 4px; background: var(--surface-2); }
       .chip button { border: 0; background: none; cursor: pointer; font-size: 16px; line-height: 1; }
-      .actions { display: flex; gap: var(--sp-2); justify-content: flex-end; margin-top: var(--sp-3); }
-      .hint { color: var(--color-muted, #6b7280); font-size: 13px; margin: 0 0 var(--sp-2); }
-      .warn { color: var(--color-danger, #b91c1c); }
+      .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: var(--sp-3); }
+      .one { display: grid; gap: 4px; align-content: start; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+      .one:hover { border-color: var(--brand-500); }
+      .one.off { opacity: 0.6; border-style: dashed; }
+      .one small { font-size: 13px; color: var(--text-muted); }
+      .top { display: flex; justify-content: space-between; gap: 12px; font-weight: 600; font-size: 14px; }
+      h3 { margin: var(--sp-6) 0 var(--sp-1); font-size: 14px; }
+      .check { margin-top: 30px; }
+      .hint { color: var(--text-muted); font-size: 13px; margin: 0 0 var(--sp-2); }
+      .warn { color: var(--danger); }
     `,
   ],
   template: `
-    <erp-page-header title="Menu Choices" subtitle="Sizes, toppings and add-ons the till asks for when a dish is sold" />
-    <div class="layout">
-      <erp-card title="Groups">
-        <div class="groups">
+    <erp-page-header title="Menu Choices" subtitle="Sizes, toppings and add-ons the till asks for when a dish is sold">
+      <button erp-button variant="primary" type="button" (click)="startNew()"><erp-icon name="plus" [size]="16" /> New group</button>
+    </erp-page-header>
+    <erp-problem-note [problem]="list.error()" />
+    <div class="grid">
+      @for (g of list.data() ?? []; track g.id) {
+        <button type="button" class="one" [class.off]="!g.is_active" (click)="edit(g)" [attr.aria-label]="'Group ' + g.name">
+          <span class="top"><span>{{ g.name }}</span></span>
+          <small>{{ rule(g.min_choices, g.max_choices) }}</small>
+          <small>{{ activeCount(g) }} choices · asked on {{ g.item_ids.length }} items{{ g.is_active ? '' : ' · off' }}</small>
+        </button>
+      }
+    </div>
+    @if (!list.loading() && !list.error() && !list.data()?.length) {
+      <erp-card>
+        <erp-empty-state title="No groups yet" message="Start with Size (pick 1) or Toppings (pick up to 3).">
           <button erp-button variant="primary" type="button" (click)="startNew()">New group</button>
-          @if (list.loading()) {
-            <p class="hint">Loading…</p>
-          }
-          <erp-problem-note [problem]="list.error()" />
-          @for (g of list.data() ?? []; track g.id) {
-            <button type="button" class="group" [class.on]="g.id === v().id" [class.off]="!g.is_active" (click)="edit(g)" [attr.aria-label]="'Group ' + g.name">
-              <strong>{{ g.name }}</strong>
-              <small>{{ rule(g.min_choices, g.max_choices) }} · {{ activeCount(g) }} choices · {{ g.item_ids.length }} items{{ g.is_active ? '' : ' · off' }}</small>
-            </button>
-          } @empty {
-            @if (!list.loading()) {
-              <p class="hint">No groups yet. Start with Size (pick 1) or Toppings (pick up to 3).</p>
-            }
-          }
-        </div>
+        </erp-empty-state>
       </erp-card>
-
-      <erp-card [title]="v().id ? 'Change ' + v().name : 'New group'">
+    }
+      <erp-dialog [side]="true" width="760px" [(visible)]="open" [title]="v().id ? 'Change ' + v().name : 'New group'">
         <div class="head">
           <erp-form-field label="Group name" [required]="true">
             <erp-input [value]="v().name" (valueChange)="set({ name: $event })" ariaLabel="Group name" />
@@ -122,14 +120,11 @@ import { SETTINGS_FORM_STYLES } from './settings-shared';
           <p class="warn" role="alert">{{ p }}</p>
         }
         <erp-problem-note [problem]="saveError()" />
-        <div class="actions">
-          @if (v().id) {
-            <button erp-button type="button" (click)="startNew()">Cancel</button>
-          }
+        <ng-container dialog-footer>
+          <button erp-button type="button" (click)="open.set(false)">Cancel</button>
           <button erp-button variant="primary" type="button" [disabled]="saving()" (click)="save()">{{ v().id ? 'Save' : 'Create group' }}</button>
-        </div>
-      </erp-card>
-    </div>
+        </ng-container>
+      </erp-dialog>
   `,
 })
 export class MenuChoicesPage {
@@ -141,6 +136,7 @@ export class MenuChoicesPage {
   protected readonly itemDetail = itemDetail;
   protected readonly money = formatMoney;
 
+  protected readonly open = signal(false);
   protected readonly list = loadState<ChoiceGroup[]>();
   protected readonly v = signal<GroupDraft>(blankGroup());
   protected readonly picker = signal<ItemRef | null>(null);
@@ -167,12 +163,14 @@ export class MenuChoicesPage {
   }
 
   protected startNew(): void {
+    this.open.set(true);
     this.v.set(blankGroup());
     this.problem.set(null);
     this.saveError.set(null);
   }
 
   protected edit(g: ChoiceGroup): void {
+    this.open.set(true);
     this.v.set(toDraft(g));
     this.problem.set(null);
     this.saveError.set(null);
@@ -219,11 +217,8 @@ export class MenuChoicesPage {
       next: (g) => {
         this.toast.success(`${g.name} saved`);
         this.saving.set(false);
+        this.open.set(false);
         this.load();
-        this.api.list().subscribe((all) => {
-          const fresh = all.find((x) => x.id === g.id);
-          if (fresh) this.v.set(toDraft(fresh));
-        });
       },
       error: (e: unknown) => {
         this.saveError.set(toProblem(e));

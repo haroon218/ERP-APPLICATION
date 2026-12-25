@@ -7,8 +7,7 @@ import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { ApiClient } from '../../core/http/api-client';
 import { translator } from '../../core/i18n/translator';
 import { ToastService } from '../../core/notify/toast.service';
-import { ButtonComponent, CardComponent, PageHeaderComponent, ProblemNoteComponent } from '../../shared/ui';
-import { SETTINGS_FORM_STYLES } from './settings-shared';
+import { ButtonComponent, CardComponent, FormActionsComponent, PageHeaderComponent, ProblemNoteComponent, SkeletonComponent } from '../../shared/ui';
 
 /** GET/PUT /company/modules: what is on, and what the account's plan allows (S2, ADR-0045). */
 export interface CompanyModules {
@@ -40,48 +39,70 @@ export function toggled(all: string[], on: string[], key: string, checked: boole
 @Component({
   selector: 'erp-modules-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoPipe, ButtonComponent, CardComponent, PageHeaderComponent, ProblemNoteComponent],
-  styles: [
-    SETTINGS_FORM_STYLES,
-    `.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--sp-2) var(--sp-4); }
-     .mod { display: inline-flex; gap: var(--sp-2); align-items: center; min-block-size: 32px; }
-     .mod.off { color: var(--text-muted); }
-     .tag { font-size: 12px; color: var(--text-muted); }
-     .bar { display: flex; gap: var(--sp-2); justify-content: flex-end; margin-top: var(--sp-4); }`,
-  ],
+  imports: [TranslocoPipe, ButtonComponent, CardComponent, FormActionsComponent, PageHeaderComponent, ProblemNoteComponent, SkeletonComponent],
   template: `
     <erp-page-header [title]="'settings.modules.title' | transloco" [subtitle]="'settings.modules.subtitle' | transloco" />
-    <erp-card [title]="data()?.plan ? ('settings.modules.plan' | transloco: { plan: data()!.plan }) : ('settings.modules.noPlan' | transloco)">
+    <div class="doc-stack">
       <erp-problem-note [problem]="error()" />
       @if (data(); as d) {
-        <div class="grid" role="group" [attr.aria-label]="'settings.modules.title' | transloco">
-          @for (k of d.all; track k) {
-            <label class="mod" [class.off]="!allowed(k)">
-              <input
-                type="checkbox"
-                [attr.data-module]="k"
-                [checked]="k === always || draft().includes(k)"
-                [disabled]="k === always || !allowed(k) || saving()"
-                (change)="toggle(k, $any($event.target).checked)"
-              />
-              {{ 'settings.modules.names.' + k | transloco }}
-              @if (k === always) {
-                <span class="tag">{{ 'settings.modules.alwaysOn' | transloco }}</span>
-              } @else if (!allowed(k)) {
-                <span class="tag">{{ 'settings.modules.notInPlan' | transloco }}</span>
-              }
-            </label>
-          }
-        </div>
-        <p class="muted">{{ 'settings.modules.hint' | transloco }}</p>
-        <div class="bar">
+        <erp-card [title]="d.plan ? ('settings.modules.plan' | transloco: { plan: d.plan }) : ('settings.modules.noPlan' | transloco)">
+          <div class="grid" role="group" [attr.aria-label]="'settings.modules.title' | transloco">
+            @for (k of d.all; track k) {
+              <div class="mod" [class.off]="!allowed(k)">
+                <span class="txt">
+                  <strong [id]="'mod-' + k">{{ 'settings.modules.names.' + k | transloco }}</strong>
+                  @if (k === always) {
+                    <span class="muted">{{ 'settings.modules.alwaysOn' | transloco }}</span>
+                  } @else if (!allowed(k)) {
+                    <span class="muted">{{ 'settings.modules.notInPlan' | transloco }}</span>
+                  }
+                </span>
+                <button class="sw" type="button" role="switch" [attr.data-module]="k" [attr.aria-labelledby]="'mod-' + k" [attr.aria-checked]="isOn(k)" [disabled]="k === always || !allowed(k) || saving()" (click)="toggle(k, !isOn(k))"><i></i></button>
+              </div>
+            }
+          </div>
+          <p class="muted hint">{{ 'settings.modules.hint' | transloco }}</p>
+        </erp-card>
+        <erp-form-actions>
           <button erp-button type="button" [disabled]="!dirty() || saving()" (click)="reset()">{{ 'settings.modules.undo' | transloco }}</button>
           <button erp-button variant="primary" type="button" [loading]="saving()" [disabled]="!dirty()" (click)="save()">{{ 'settings.modules.save' | transloco }}</button>
-        </div>
+        </erp-form-actions>
       } @else if (!error()) {
-        <p class="muted">{{ 'settings.modules.loading' | transloco }}</p>
+        <erp-card><erp-skeleton [lines]="6" height="36px" /></erp-card>
       }
-    </erp-card>
+    </div>
+  `,
+  styles: `
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+      gap: var(--sp-3);
+    }
+    .mod {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--sp-3);
+      min-block-size: 56px;
+      padding: var(--sp-2) var(--sp-3);
+      border: 1px solid var(--border);
+      border-radius: var(--r-md);
+    }
+    .off {
+      background: var(--surface-2);
+    }
+    .txt {
+      display: grid;
+    }
+    .txt strong {
+      font-weight: 550;
+    }
+    .txt .muted {
+      font-size: 12px;
+    }
+    .hint {
+      margin: var(--sp-4) 0 0;
+    }
   `,
 })
 export class ModulesPage {
@@ -105,6 +126,10 @@ export class ModulesPage {
     effect(() => {
       if (this.ctx.companyId()) untracked(() => this.load());
     });
+  }
+
+  protected isOn(key: string): boolean {
+    return key === ALWAYS_ON || this.draft().includes(key);
   }
 
   protected allowed(key: string): boolean {

@@ -1,5 +1,6 @@
 import { Routes } from '@angular/router';
 import { permissionGuard } from '../../core/auth/auth.guard';
+import { PARTY_LEDGER_PERMISSIONS } from './parties.api';
 
 const list = () => import('./party-list.page').then((m) => m.PartyListPage);
 const form = () => import('./party-form.page').then((m) => m.PartyFormPage);
@@ -23,5 +24,12 @@ export const PARTY_ROUTES: Routes = [
     loadComponent: form,
   },
   { path: 'customers/:id', title: 'Customer', data: { kind: 'customer' }, loadComponent: form },
+  {
+    path: 'vendors/:id/account',
+    title: 'Vendor account',
+    data: { kind: 'vendor' },
+    canActivate: [permissionGuard(...PARTY_LEDGER_PERMISSIONS)],
+    loadComponent: () => import('./party-account.page').then((m) => m.PartyAccountPage),
+  },
   { path: 'vendors/:id', title: 'Vendor', data: { kind: 'vendor' }, loadComponent: form },
 ];

@@ -506,7 +506,7 @@ export class FormSectionComponent {
     :host {
       position: sticky;
       z-index: 20;
-      bottom: calc(var(--page-pad-b, 0px) * -1);
+      bottom: 0;
       display: flex;
       flex-wrap: wrap;
       align-items: center;

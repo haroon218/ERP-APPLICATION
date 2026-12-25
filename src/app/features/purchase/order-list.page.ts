@@ -1,9 +1,10 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, effect, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
+import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
 import { ShortcutService } from '../../core/shortcuts/shortcut.service';
 import { LookupApi, PartyRef, partyDetail, partyLabel } from '../../shared/data/lookup.api';
-import { AutocompleteComponent, ButtonComponent, CardComponent, PageHeaderComponent, SelectComponent } from '../../shared/ui';
+import { AutocompleteComponent, ButtonComponent, CardComponent, IconComponent, PageHeaderComponent, SelectComponent } from '../../shared/ui';
 import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
 import { listState } from '../../shared/util/load';
 import { statusLabel, statusTone } from '../../shared/util/status';
@@ -24,15 +25,15 @@ export const ORDER_STATUSES = [
 @Component({
   selector: 'erp-order-list-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, AutocompleteComponent, ButtonComponent, CardComponent, PageHeaderComponent, SelectComponent, DataGridComponent],
+  imports: [RouterLink, AutocompleteComponent, ButtonComponent, CardComponent, IconComponent, PageHeaderComponent, SelectComponent, DataGridComponent],
   template: `
     <erp-page-header title="Purchase orders" subtitle="Order → receive goods → bill → pay">
-      <a erp-button variant="primary" routerLink="/purchase/orders/new">New order <kbd>Alt N</kbd></a>
+      @if (canCreate) {<a erp-button variant="primary" routerLink="/purchase/orders/new"><erp-icon name="plus" [size]="16" />New order</a>}
     </erp-page-header>
     <erp-card [flush]="true">
-      <div class="bar">
-        <erp-select [options]="statuses" [(value)]="status" ariaLabel="Status" />
-        <erp-autocomplete [search]="lookups.searchVendors" [display]="partyLabel" [detail]="partyDetail" [(selected)]="vendor" placeholder="Any vendor" ariaLabel="Vendor" />
+      <div class="toolbar">
+        <erp-autocomplete class="search" [search]="lookups.searchVendors" [display]="partyLabel" [detail]="partyDetail" [(selected)]="vendor" placeholder="Any vendor" ariaLabel="Vendor" />
+        <erp-select class="filter" [options]="statuses" [(value)]="status" ariaLabel="Status" />
       </div>
       <erp-data-grid
         [columns]="columns"
@@ -40,23 +41,15 @@ export const ORDER_STATUSES = [
         [loading]="list.loading()"
         [error]="list.error()"
         [hasMore]="list.hasMore()"
-        emptyTitle="No purchase orders"
+        [emptyTitle]="vendor() || status() ? 'No orders match' : 'No purchase orders yet'"
         emptyMessage="Orders you place with vendors appear here."
         (loadMore)="list.more()"
         (retry)="list.reload()"
         (rowClick)="open($event)"
       >
-        <a grid-empty-action erp-button routerLink="/purchase/orders/new">New order</a>
+        @if (canCreate) {<a grid-empty-action erp-button routerLink="/purchase/orders/new">New order</a>}
       </erp-data-grid>
     </erp-card>
-  `,
-  styles: `
-    .bar {
-      display: grid;
-      grid-template-columns: 220px minmax(0, 320px);
-      gap: var(--sp-3);
-      padding: var(--sp-3);
-    }
   `,
 })
 export class OrderListPage {
@@ -67,10 +60,11 @@ export class OrderListPage {
   protected readonly partyLabel = partyLabel;
   protected readonly partyDetail = partyDetail;
   protected readonly statuses = ORDER_STATUSES;
+  protected readonly canCreate = inject(AuthStore).can('purchase.order.create');
 
   protected readonly status = signal<string | null>('');
   protected readonly vendor = signal<PartyRef | null>(null);
-  protected readonly list = listState<Order>(() => this.api.orders(this.status() || null, this.vendor()?.id ?? null));
+  protected readonly list = listState<Order>((cursor) => this.api.orders(this.status() || null, this.vendor()?.id ?? null, cursor));
 
   protected readonly columns: GridColumn<Order>[] = [
     { field: 'doc_no', header: 'Order', width: '140px' },
@@ -78,7 +72,7 @@ export class OrderListPage {
     { field: 'vendor_name', header: 'Vendor' },
     { field: 'expected_date', header: 'Expected', type: 'date', width: '110px' },
     { field: 'total', header: 'Total', type: 'money' },
-    { field: 'status', header: 'Status', type: 'badge', format: (r) => statusLabel(r.status), tone: (r) => statusTone(r.status) },
+    { field: 'status', header: 'Status', type: 'badge', format: (r) => ORDER_STATUSES.find((o) => o.value === r.status)?.label ?? statusLabel(r.status), tone: (r) => statusTone(r.status) },
   ];
 
   constructor() {
@@ -88,9 +82,11 @@ export class OrderListPage {
       this.ctx.companyId();
       this.list.reload();
     });
-    inject(ShortcutService).registerFor(inject(DestroyRef), [
-      { combo: 'alt+n', description: 'New purchase order', handler: () => void this.router.navigateByUrl('/purchase/orders/new') },
-    ]);
+    if (this.canCreate) {
+      inject(ShortcutService).registerFor(inject(DestroyRef), [
+        { combo: 'alt+n', description: 'New purchase order', handler: () => void this.router.navigateByUrl('/purchase/orders/new') },
+      ]);
+    }
   }
 
   protected open(o: Order): void {

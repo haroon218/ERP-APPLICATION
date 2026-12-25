@@ -1,6 +1,6 @@
 {
   "quick": {
-    "title": "Quick Purchase",
+    "title": "Quick purchase",
     "subtitle": "Stock comes in and the vendor bill is recorded in one step",
     "new": "New",
     "save": "Save",
@@ -23,6 +23,7 @@
       "qty": "Quantity"
     },
     "chargesShort": "Charges",
+    "tax": "Tax",
     "billTotal": "Bill total",
     "paidNow": "Paid now",
     "paidNowHint": "Leave 0 to buy on credit.",
@@ -35,6 +36,9 @@
     "savePurchase": "Save purchase",
     "cannotSave": "Cannot save yet",
     "saved": "Purchase {{ no }} saved",
+    "savedTotal": "Bill total {{ total }}, {{ open }} still to pay.",
+    "open": "Open the bill",
+    "print": "Print",
     "savedCredit": "{{ open }} on credit. Vendor balance {{ balance }}.",
     "savedPaid": "Paid in full.",
     "col": {

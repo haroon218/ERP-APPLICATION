@@ -81,6 +81,33 @@ export interface TokenResponse {
   expires_in: number;
 }
 
+/** POST /auth/login when the password is right and a second step is needed. */
+export interface MfaChallenge {
+  mfa_required: true;
+  mfa_token: string;
+  mfa_expires_in: number;
+  /** The company wants two-factor sign-in and this person has not set it up yet. */
+  enrollment_required?: boolean;
+  /** "totp" and, when some are left, "recovery_code". */
+  methods?: string[];
+}
+
+/** POST /auth/mfa/setup and /auth/mfa/enroll: what the authenticator app needs. */
+export interface MfaEnrollment {
+  secret: string;
+  otpauth_uri: string;
+  issuer: string;
+  account: string;
+  digits: number;
+  period: number;
+  recovery_codes: string[] | null;
+}
+
+/** True when signing in still needs a code. */
+export function needsCode(r: Me | MfaChallenge): r is MfaChallenge {
+  return (r as MfaChallenge).mfa_required === true;
+}
+
 const REFRESH_KEY = 'erp.refresh';
 const OPERATOR_KEY = 'erp.operator';
 
@@ -132,17 +159,28 @@ export class AuthStore {
     return p.has('*') || p.has(permission);
   }
 
-  login(req: LoginRequest): Observable<Me> {
-    return new Observable<Me>((sub) => {
-      const s = this.api
-        .post<TokenResponse>('/auth/login', req, { silent: true, skipAuth: true })
-        .pipe(tap((t) => this.acceptTokens(t)))
-        .subscribe({
-          next: () => this.loadMe().subscribe(sub),
-          error: (e) => sub.error(e),
-        });
-      return () => s.unsubscribe();
-    });
+  /** Signs in; gives the challenge instead when a code from the authenticator app is needed. */
+  login(req: LoginRequest): Observable<Me | MfaChallenge> {
+    return this.api
+      .post<TokenResponse | MfaChallenge>('/auth/login', req, { silent: true, skipAuth: true })
+      .pipe(switchMap((r) => ('mfa_required' in r && r.mfa_required ? of(r) : this.enter(r as TokenResponse))));
+  }
+
+  /** First set-up of two-factor sign-in, asked for while signing in. */
+  setupMfa(mfaToken: string): Observable<MfaEnrollment> {
+    return this.api.post<MfaEnrollment>('/auth/mfa/setup', { mfa_token: mfaToken }, { silent: true, skipAuth: true });
+  }
+
+  /** The second step: a code from the app, or a recovery code. */
+  verifyMfa(mfaToken: string, code: string): Observable<Me> {
+    return this.api
+      .post<TokenResponse>('/auth/mfa/verify', { mfa_token: mfaToken, code }, { silent: true, skipAuth: true })
+      .pipe(switchMap((t) => this.enter(t)));
+  }
+
+  private enter(t: TokenResponse): Observable<Me> {
+    this.acceptTokens(t);
+    return this.loadMe();
   }
 
   /**

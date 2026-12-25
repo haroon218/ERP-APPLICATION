@@ -128,3 +128,14 @@ export function rosterChanges(cells: Cells, saved: Cells): { entries: RosterEntr
   }
   return { entries, cleared };
 }
+
+/** One step of a rotation: the same shift (or OFF) for some days in a row. */
+export interface RotationStep {
+  shift: string;
+  days: number;
+}
+
+/** The repeating days of a rotation as POST /hr/rosters/rotation takes them; the nil UUID is a day off. */
+export function rotationPattern(steps: RotationStep[]): string[] {
+  return steps.flatMap((s) => Array.from({ length: Math.max(0, Math.trunc(s.days) || 0) }, () => (s.shift === OFF ? NIL_UUID : s.shift)));
+}

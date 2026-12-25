@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { Observable, forkJoin, of } from 'rxjs';
 import { catchError } from 'rxjs/operators';
 import { AuthStore } from '../../core/auth/auth.store';
+import { ContextStore } from '../../core/context/context.store';
 import { toProblem } from '../../core/errors/problem';
 import { ToastService } from '../../core/notify/toast.service';
 import {
@@ -20,7 +21,7 @@ import {
 } from '../../shared/ui';
 import { dateOnly } from '../../shared/util/dates';
 import { loadState, today } from '../../shared/util/load';
-import { ACCRUALS, Holiday, HrApi, HrSetupApi, LeaveType, OrgKind, OrgUnit, RosterApi, Shift } from './hr.api';
+import { ACCRUALS, Holiday, HrApi, HrSetupApi, LeaveType, OrgKind, OrgUnit, RosterApi, Shift, idOrNone } from './hr.api';
 
 type Tab = OrgKind | 'shifts' | 'leave' | 'holidays';
 
@@ -66,7 +67,11 @@ export function shiftProblem(v: { code: string; name: string; start: string; end
     TabsComponent,
   ],
   template: `
-    <erp-page-header title="HR setup" subtitle="Departments, designations, grades, shifts, leave types and holidays" />
+    <erp-page-header title="HR setup" subtitle="Departments, designations, grades, shifts, leave types and holidays">
+      @if (canAdd()) {
+        <button erp-button variant="primary" type="button" (click)="add()">Add {{ addLabel() }}</button>
+      }
+    </erp-page-header>
     <erp-tabs [tabs]="tabs" [active]="tab()" (activeChange)="tab.set($any($event))" />
 
     @if (data.error(); as err) {
@@ -77,32 +82,33 @@ export function shiftProblem(v: { code: string; name: string; start: string; end
       @switch (tab()) {
         @case ('shifts') {
           <erp-card [flush]="true">
-            <div class="head">
+            <div class="toolbar">
               <span class="muted">Late marks use the grace minutes; overtime starts after the shift ends.</span>
-              @if (can('hr.shift.create')) {<button erp-button size="sm" variant="primary" type="button" (click)="openShift()">Add shift</button>}
             </div>
+            <div class="scroll">
             <table class="erp-table" aria-label="Shifts">
-              <thead><tr><th>Code</th><th>Name</th><th>Hours</th><th class="num">Grace</th><th class="num">Break</th><th></th></tr></thead>
+              <thead><tr><th>Code</th><th>Name</th><th>Hours</th><th class="num">Grace</th><th class="num">Break</th><th>Overtime</th><th><span class="sr-only">Night</span></th></tr></thead>
               <tbody>
                 @for (s of d().shifts; track s.id) {
                   <tr>
                     <td><strong>{{ s.code }}</strong></td><td>{{ s.name }}</td><td>{{ s.start_time }} to {{ s.end_time }}</td>
-                    <td class="num">{{ s.grace_minutes }} min</td><td class="num">{{ s.break_minutes }} min</td>
+                    <td class="num">{{ s.grace_minutes }} min</td><td class="num">{{ s.break_minutes }} min</td><td>{{ overtime(s) }}</td>
                     <td>@if (s.is_night) {<erp-badge tone="info">Night</erp-badge>}</td>
                   </tr>
                 } @empty {
-                  <tr><td colspan="6" class="muted">No shifts yet. Add the usual working hours, for example 09:00 to 17:00.</td></tr>
+                  <tr><td colspan="7" class="muted">No shifts yet. Add the usual working hours, for example 09:00 to 17:00.</td></tr>
                 }
               </tbody>
             </table>
+            </div>
           </erp-card>
         }
         @case ('leave') {
           <erp-card [flush]="true">
-            <div class="head">
+            <div class="toolbar">
               <span class="muted">Annual, casual and sick leave are usual. Unpaid leave cuts pay for the days taken.</span>
-              @if (can('hr.leave_type.create')) {<button erp-button size="sm" variant="primary" type="button" (click)="openLeave()">Add leave type</button>}
             </div>
+            <div class="scroll">
             <table class="erp-table" aria-label="Leave types">
               <thead><tr><th>Code</th><th>Name</th><th>Paid</th><th>Earned</th><th class="num">Days a year</th><th class="num">Carry forward</th><th>Encash</th></tr></thead>
               <tbody>
@@ -117,43 +123,46 @@ export function shiftProblem(v: { code: string; name: string; start: string; end
                 }
               </tbody>
             </table>
+            </div>
           </erp-card>
           @if (can('hr.leave_type.edit')) {
-            <erp-card title="Leave balances">
+            <erp-card class="next" title="Leave balances">
               <div class="row">
                 <erp-form-field label="Month"><erp-input type="month" [(value)]="month" ariaLabel="Accrual month" /></erp-form-field>
-                <button erp-button type="button" [loading]="busy()" (click)="accrue()">Add this month's leave</button>
+                <button erp-button type="button" [loading]="busy()" (click)="accrue()">Add the month's leave</button>
                 <erp-form-field label="Leave year"><erp-input [(value)]="year" ariaLabel="Leave year" /></erp-form-field>
-                <button erp-button type="button" [loading]="busy()" (click)="yearEnd()">Close the leave year</button>
+                <button erp-button type="button" [loading]="busy()" (click)="yearOpen.set(true)">Close the leave year</button>
               </div>
-              <p class="muted small">Closing a year carries unused days forward up to each type's limit; the rest lapse.</p>
+              <p class="muted">Closing a year carries unused days forward up to each type's limit; the rest lapse.</p>
             </erp-card>
           }
         }
         @case ('holidays') {
           <erp-card [flush]="true">
-            <div class="head">
-              <span class="muted">Public holidays this year. Work on a holiday is paid at its rate.</span>
-              @if (can('hr.holiday.create')) {<button erp-button size="sm" variant="primary" type="button" (click)="openHoliday()">Add holiday</button>}
+            <div class="toolbar">
+              <erp-select class="filter" [options]="holidayYears" [value]="holidayYear()" (valueChange)="setHolidayYear($event)" ariaLabel="Holiday year" />
+              <span class="muted">Work on a holiday is paid at its rate.</span>
             </div>
+            <div class="scroll">
             <table class="erp-table" aria-label="Holidays">
-              <thead><tr><th>Date</th><th>Name</th><th class="num">Pay rate</th></tr></thead>
+              <thead><tr><th>Date</th><th>Name</th><th>Where</th><th class="num">Pay rate</th></tr></thead>
               <tbody>
                 @for (h of d().holidays; track h.id) {
-                  <tr><td>{{ day(h.holiday_date) }}</td><td>{{ h.name }}</td><td class="num">{{ h.pay_multiplier ? 'x ' + h.pay_multiplier : '' }}</td></tr>
+                  <tr><td>{{ day(h.holiday_date) }}</td><td>{{ h.name }}</td><td>{{ branchName(h.branch_id) }}</td><td class="num">{{ h.pay_multiplier ? 'x ' + h.pay_multiplier : '' }}</td></tr>
                 } @empty {
-                  <tr><td colspan="3" class="muted">No holidays this year.</td></tr>
+                  <tr><td colspan="4" class="muted">No holidays in {{ holidayYear() }}. Add the public holidays before planning rosters.</td></tr>
                 }
               </tbody>
             </table>
+            </div>
           </erp-card>
         }
         @default {
           <erp-card [flush]="true">
-            <div class="head">
+            <div class="toolbar">
               <span class="muted">{{ orgHint() }}</span>
-              @if (can('hr.department.create')) {<button erp-button size="sm" variant="primary" type="button" (click)="openOrg()">Add {{ orgLabel() }}</button>}
             </div>
+            <div class="scroll">
             <table class="erp-table" [attr.aria-label]="tab()">
               <thead><tr><th>Code</th><th>Name</th>@if (tab() === 'departments') {<th>Under</th>}</tr></thead>
               <tbody>
@@ -164,13 +173,14 @@ export function shiftProblem(v: { code: string; name: string; start: string; end
                 }
               </tbody>
             </table>
+            </div>
           </erp-card>
         }
       }
     }
 
-    <erp-dialog [title]="'New ' + orgLabel()" [(visible)]="orgOpen" width="480px">
-      <div class="grid">
+    <erp-dialog [title]="'New ' + orgLabel()" [side]="true" [(visible)]="orgOpen" width="480px">
+      <div class="doc-stack">
         <erp-form-field label="Code" [required]="true"><erp-input [(value)]="oCode" ariaLabel="Code" /></erp-form-field>
         <erp-form-field label="Name" [required]="true"><erp-input [(value)]="oName" ariaLabel="Name" /></erp-form-field>
         @if (tab() === 'departments') {
@@ -178,32 +188,44 @@ export function shiftProblem(v: { code: string; name: string; start: string; end
         }
       </div>
       @if (problem(); as msg) {<p class="err" role="alert">{{ msg }}</p>}
-      <div dialog-footer>
-        <button erp-button type="button" (click)="orgOpen.set(false)">Close</button>
+      <ng-container dialog-footer>
+        <button erp-button type="button" (click)="orgOpen.set(false)">Cancel</button>
         <button erp-button variant="primary" type="button" [loading]="busy()" (click)="saveOrg()">Save</button>
-      </div>
+      </ng-container>
     </erp-dialog>
 
-    <erp-dialog title="New shift" [(visible)]="shiftOpen" width="560px">
-      <div class="grid">
-        <erp-form-field label="Code" [required]="true"><erp-input [(value)]="sCode" ariaLabel="Shift code" /></erp-form-field>
-        <erp-form-field label="Name" [required]="true"><erp-input [(value)]="sName" ariaLabel="Shift name" /></erp-form-field>
-        <erp-form-field label="Starts" [required]="true"><erp-input type="time" [(value)]="sStart" ariaLabel="Shift start" /></erp-form-field>
-        <erp-form-field label="Ends" [required]="true" hint="Before the start means it ends the next day."><erp-input type="time" [(value)]="sEnd" ariaLabel="Shift end" /></erp-form-field>
-        <erp-form-field label="Grace minutes" hint="Late only after this."><erp-decimal-input [(value)]="sGrace" [precision]="0" ariaLabel="Grace minutes" /></erp-form-field>
-        <erp-form-field label="Break minutes"><erp-decimal-input [(value)]="sBreak" [precision]="0" ariaLabel="Break minutes" /></erp-form-field>
-        <label class="chk"><input type="checkbox" [checked]="sOt()" (change)="sOt.set($any($event.target).checked)" /> Overtime is paid</label>
-        @if (sOt()) {<erp-form-field label="Overtime rate" hint="1.5 = time and a half."><erp-decimal-input [(value)]="sRate" [precision]="2" ariaLabel="Overtime rate" /></erp-form-field>}
+    <erp-dialog title="New shift" [side]="true" [(visible)]="shiftOpen" width="560px">
+      <div class="doc-stack">
+        <div class="doc-head">
+          <erp-form-field label="Code" [required]="true"><erp-input [(value)]="sCode" ariaLabel="Shift code" /></erp-form-field>
+          <erp-form-field label="Name" [required]="true"><erp-input [(value)]="sName" ariaLabel="Shift name" /></erp-form-field>
+          <erp-form-field label="Starts" [required]="true"><erp-input type="time" [(value)]="sStart" ariaLabel="Shift start" /></erp-form-field>
+          <erp-form-field label="Ends" [required]="true" hint="Before the start means it ends the next day."><erp-input type="time" [(value)]="sEnd" ariaLabel="Shift end" /></erp-form-field>
+          <erp-form-field label="Grace minutes" hint="Late only after this."><erp-decimal-input [(value)]="sGrace" [precision]="0" ariaLabel="Grace minutes" /></erp-form-field>
+          <erp-form-field label="Break minutes"><erp-decimal-input [(value)]="sBreak" [precision]="0" ariaLabel="Break minutes" /></erp-form-field>
+          <erp-form-field label="Half day below (minutes)" hint="Working less than this is half a day. Empty uses half the shift."><erp-decimal-input [(value)]="sHalf" [precision]="0" ariaLabel="Half day minutes" /></erp-form-field>
+        </div>
+        <div class="line"><span id="s-ot">Overtime is paid</span><button class="sw" type="button" role="switch" aria-labelledby="s-ot" [attr.aria-checked]="sOt()" (click)="sOt.set(!sOt())"><i></i></button></div>
+        @if (sOt()) {
+          <div class="doc-head">
+            <erp-form-field label="Rate on a working day" hint="1.5 = time and a half."><erp-decimal-input [(value)]="sRate" [precision]="2" ariaLabel="Overtime rate" /></erp-form-field>
+            <erp-form-field label="Rate on a weekly off" hint="Empty means 2."><erp-decimal-input [(value)]="sRateOff" [precision]="2" ariaLabel="Weekly off rate" /></erp-form-field>
+            <erp-form-field label="Rate on a holiday" hint="Empty means 2."><erp-decimal-input [(value)]="sRateHoliday" [precision]="2" ariaLabel="Holiday rate" /></erp-form-field>
+            <erp-form-field label="Counts after (minutes)" hint="Shorter overtime is not paid."><erp-decimal-input [(value)]="sOtMin" [precision]="0" ariaLabel="Minimum overtime minutes" /></erp-form-field>
+            <erp-form-field label="Rounded down to (minutes)"><erp-decimal-input [(value)]="sOtRound" [precision]="0" ariaLabel="Overtime rounding" /></erp-form-field>
+            <erp-form-field label="At most a day (minutes)" hint="0 = no limit."><erp-decimal-input [(value)]="sOtMax" [precision]="0" ariaLabel="Overtime limit" /></erp-form-field>
+          </div>
+        }
       </div>
       @if (problem(); as msg) {<p class="err" role="alert">{{ msg }}</p>}
-      <div dialog-footer>
-        <button erp-button type="button" (click)="shiftOpen.set(false)">Close</button>
+      <ng-container dialog-footer>
+        <button erp-button type="button" (click)="shiftOpen.set(false)">Cancel</button>
         <button erp-button variant="primary" type="button" [loading]="busy()" (click)="saveShift()">Save shift</button>
-      </div>
+      </ng-container>
     </erp-dialog>
 
-    <erp-dialog title="New leave type" [(visible)]="leaveOpen" width="560px">
-      <div class="grid">
+    <erp-dialog title="New leave type" [side]="true" [(visible)]="leaveOpen" width="480px">
+      <div class="doc-stack">
         <erp-form-field label="Code" [required]="true"><erp-input [(value)]="lCode" ariaLabel="Leave code" /></erp-form-field>
         <erp-form-field label="Name" [required]="true"><erp-input [(value)]="lName" ariaLabel="Leave name" /></erp-form-field>
         <erp-form-field label="Earned"><erp-select [options]="accruals" [value]="lAccrual()" (valueChange)="lAccrual.set($event ?? 'yearly_upfront')" ariaLabel="Accrual" /></erp-form-field>
@@ -213,42 +235,48 @@ export function shiftProblem(v: { code: string; name: string; start: string; end
           <erp-form-field label="Days a year"><erp-decimal-input [(value)]="lDays" [precision]="1" ariaLabel="Days a year" /></erp-form-field>
         }
         <erp-form-field label="Carry forward up to"><erp-decimal-input [(value)]="lCarry" [precision]="1" ariaLabel="Carry forward days" /></erp-form-field>
-        <label class="chk"><input type="checkbox" [checked]="lPaid()" (change)="lPaid.set($any($event.target).checked)" /> Paid leave</label>
-        <label class="chk"><input type="checkbox" [checked]="lEncash()" (change)="lEncash.set($any($event.target).checked)" /> Unused days can be paid out</label>
+        <div class="line"><span id="l-paid">Paid leave</span><button class="sw" type="button" role="switch" aria-labelledby="l-paid" [attr.aria-checked]="lPaid()" (click)="lPaid.set(!lPaid())"><i></i></button></div>
+        <div class="line"><span id="l-cash">Unused days can be paid out</span><button class="sw" type="button" role="switch" aria-labelledby="l-cash" [attr.aria-checked]="lEncash()" (click)="lEncash.set(!lEncash())"><i></i></button></div>
       </div>
       @if (problem(); as msg) {<p class="err" role="alert">{{ msg }}</p>}
-      <div dialog-footer>
-        <button erp-button type="button" (click)="leaveOpen.set(false)">Close</button>
+      <ng-container dialog-footer>
+        <button erp-button type="button" (click)="leaveOpen.set(false)">Cancel</button>
         <button erp-button variant="primary" type="button" [loading]="busy()" (click)="saveLeave()">Save leave type</button>
-      </div>
+      </ng-container>
     </erp-dialog>
 
-    <erp-dialog title="New holiday" [(visible)]="holidayOpen" width="480px">
-      <div class="grid">
+    <erp-dialog title="New holiday" [side]="true" [(visible)]="holidayOpen" width="480px">
+      <div class="doc-stack">
         <erp-form-field label="Date" [required]="true"><erp-input type="date" [(value)]="hDate" ariaLabel="Holiday date" /></erp-form-field>
         <erp-form-field label="Name" [required]="true"><erp-input [(value)]="hName" ariaLabel="Holiday name" /></erp-form-field>
-        <erp-form-field label="Pay rate if worked" hint="Empty uses the shift's holiday rate."><erp-decimal-input [(value)]="hRate" [precision]="2" ariaLabel="Holiday pay rate" /></erp-form-field>
+        <erp-form-field label="Pay rate if worked" hint="Empty uses the holiday rate of the shift."><erp-decimal-input [(value)]="hRate" [precision]="2" ariaLabel="Holiday pay rate" /></erp-form-field>
+        <erp-form-field label="Where"><erp-select [options]="branchOptions()" [value]="hBranch()" (valueChange)="hBranch.set($event)" [clearable]="true" placeholder="All branches" ariaLabel="Holiday branch" /></erp-form-field>
       </div>
       @if (problem(); as msg) {<p class="err" role="alert">{{ msg }}</p>}
-      <div dialog-footer>
-        <button erp-button type="button" (click)="holidayOpen.set(false)">Close</button>
+      <ng-container dialog-footer>
+        <button erp-button type="button" (click)="holidayOpen.set(false)">Cancel</button>
         <button erp-button variant="primary" type="button" [loading]="busy()" (click)="saveHoliday()">Save holiday</button>
-      </div>
+      </ng-container>
+    </erp-dialog>
+
+    <erp-dialog [title]="'Close leave year ' + year() + '?'" [(visible)]="yearOpen">
+      <p>Unused days are carried forward up to each leave type's limit and the rest lapse. This cannot be undone.</p>
+      <ng-container dialog-footer>
+        <button erp-button type="button" (click)="yearOpen.set(false)">Go back</button>
+        <button erp-button variant="primary" type="button" (click)="yearEnd()">Close {{ year() }}</button>
+      </ng-container>
     </erp-dialog>
   `,
   styles: `
-    .head {
-      display: flex;
-      justify-content: space-between;
-      gap: var(--sp-3);
-      align-items: center;
-      padding: var(--sp-3);
+    erp-tabs {
+      display: block;
+      margin-block-end: var(--sp-4);
     }
-    .grid {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: var(--sp-3) var(--sp-4);
-      align-items: end;
+    .scroll {
+      overflow-x: auto;
+    }
+    .next {
+      margin-block-start: var(--sp-4);
     }
     .row {
       display: flex;
@@ -256,17 +284,16 @@ export function shiftProblem(v: { code: string; name: string; start: string; end
       gap: var(--sp-3);
       align-items: end;
     }
-    .chk {
+    .line {
       display: flex;
-      gap: var(--sp-2);
       align-items: center;
+      justify-content: space-between;
+      gap: var(--sp-3);
+      font-weight: 550;
       font-size: 13px;
-      cursor: pointer;
-    }
-    .small {
-      font-size: 12px;
     }
     .err {
+      margin: var(--sp-3) 0 0;
       color: var(--danger);
       font-size: 13px;
     }
@@ -278,6 +305,7 @@ export class HrSetupPage {
   private readonly roster = inject(RosterApi);
   private readonly toast = inject(ToastService);
   private readonly auth = inject(AuthStore);
+  private readonly ctx = inject(ContextStore);
 
   protected readonly tabs = [
     { id: 'departments', label: 'Departments' },
@@ -318,6 +346,12 @@ export class HrSetupPage {
   protected readonly sBreak = signal('60');
   protected readonly sOt = signal(true);
   protected readonly sRate = signal('1.5');
+  protected readonly sRateOff = signal('');
+  protected readonly sRateHoliday = signal('');
+  protected readonly sOtMin = signal('30');
+  protected readonly sOtRound = signal('15');
+  protected readonly sOtMax = signal('0');
+  protected readonly sHalf = signal('');
 
   protected readonly leaveOpen = signal(false);
   protected readonly lCode = signal('');
@@ -333,6 +367,20 @@ export class HrSetupPage {
   protected readonly hDate = signal(today());
   protected readonly hName = signal('');
   protected readonly hRate = signal('');
+  protected readonly hBranch = signal<string | null>(null);
+  protected readonly branchOptions = computed(() => this.ctx.branches().map((b) => ({ value: b.id, label: b.name })));
+  private readonly thisYear = new Date().getFullYear();
+  protected readonly holidayYears = [this.thisYear + 1, this.thisYear, this.thisYear - 1].map((y) => ({ value: y, label: String(y) }));
+  protected readonly holidayYear = signal(this.thisYear);
+  protected readonly yearOpen = signal(false);
+  protected readonly canAdd = computed(() => {
+    const t = this.tab();
+    return this.can(t === 'shifts' ? 'hr.shift.create' : t === 'leave' ? 'hr.leave_type.create' : t === 'holidays' ? 'hr.holiday.create' : 'hr.department.create');
+  });
+  protected readonly addLabel = computed(() => {
+    const t = this.tab();
+    return t === 'shifts' ? 'shift' : t === 'leave' ? 'leave type' : t === 'holidays' ? 'holiday' : ORG_LABEL[t];
+  });
 
   protected readonly month = signal(today().slice(0, 7));
   protected readonly year = signal(String(new Date().getFullYear() - 1));
@@ -346,7 +394,7 @@ export class HrSetupPage {
   }
 
   protected load(): void {
-    const y = new Date().getFullYear();
+    const y = this.holidayYear();
     const soft = <T>(src: Observable<T[]>) => src.pipe(catchError(() => of([] as T[])));
     this.data.run(
       forkJoin({
@@ -366,6 +414,28 @@ export class HrSetupPage {
 
   protected accrualLabel(a: string | undefined): string {
     return ACCRUALS.find((x) => x.value === a)?.label ?? 'No balance kept';
+  }
+
+  protected add(): void {
+    const t = this.tab();
+    if (t === 'shifts') this.openShift();
+    else if (t === 'leave') this.openLeave();
+    else if (t === 'holidays') this.openHoliday();
+    else this.openOrg();
+  }
+
+  protected setHolidayYear(y: number | null): void {
+    this.holidayYear.set(y ?? this.thisYear);
+    this.load();
+  }
+
+  protected branchName(id: string | null | undefined): string {
+    return idOrNone(id) ? (this.ctx.branches().find((b) => b.id === id)?.name ?? 'One branch') : 'All branches';
+  }
+
+  protected overtime(s: Shift): string {
+    const o = s.ot_rules;
+    return o?.allowed ? `x ${o.rate_normal || '1.5'}${o.min_minutes ? ` after ${o.min_minutes} min` : ''}` : 'Not paid';
   }
 
   protected openOrg(): void {
@@ -404,7 +474,18 @@ export class HrSetupPage {
         end_time: this.sEnd(),
         grace_minutes: Number(this.sGrace() || 0),
         break_minutes: Number(this.sBreak() || 0),
-        ot_rules: { allowed: this.sOt(), rate_normal: this.sOt() ? this.sRate() || undefined : undefined },
+        half_day_minutes: Number(this.sHalf() || 0) || undefined,
+        ot_rules: this.sOt()
+          ? {
+              allowed: true,
+              rate_normal: this.sRate() || undefined,
+              rate_weekly_off: this.sRateOff() || undefined,
+              rate_holiday: this.sRateHoliday() || undefined,
+              min_minutes: Number(this.sOtMin() || 0),
+              round_to: Number(this.sOtRound() || 0),
+              max_per_day_minutes: Number(this.sOtMax() || 0),
+            }
+          : { allowed: false },
       })
       .subscribe({ next: () => this.done('Shift added', () => this.shiftOpen.set(false)), error: (e: unknown) => this.fail(e) });
   }
@@ -437,13 +518,14 @@ export class HrSetupPage {
     this.problem.set(null);
     this.hName.set('');
     this.hRate.set('');
+    this.hBranch.set(null);
     this.holidayOpen.set(true);
   }
 
   protected saveHoliday(): void {
     if (!this.hDate() || !this.hName().trim()) return this.problem.set('Enter the date and the name.');
     this.busy.set(true);
-    this.setup.addHoliday(this.hDate(), this.hName().trim(), this.hRate()).subscribe({ next: () => this.done('Holiday added', () => this.holidayOpen.set(false)), error: (e: unknown) => this.fail(e) });
+    this.setup.addHoliday(this.hDate(), this.hName().trim(), this.hRate(), this.hBranch()).subscribe({ next: () => this.done('Holiday added', () => this.holidayOpen.set(false)), error: (e: unknown) => this.fail(e) });
   }
 
   protected accrue(): void {
@@ -453,6 +535,7 @@ export class HrSetupPage {
   }
 
   protected yearEnd(): void {
+    this.yearOpen.set(false);
     const y = Number(this.year());
     if (!y) return;
     this.busy.set(true);

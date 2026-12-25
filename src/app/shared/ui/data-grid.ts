@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, input, output } from '@angular/core';
+import { TranslocoPipe } from '@jsverse/transloco';
 import { TableLazyLoadEvent, TableModule } from 'primeng/table';
 import { ProblemDetails } from '../../core/errors/problem';
 import { formatMoney, formatQty } from '../util/decimal';
@@ -29,7 +30,7 @@ export interface GridSort {
 @Component({
   selector: 'erp-data-grid',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TableModule, BadgeComponent, ButtonComponent, EmptyStateComponent, ErrorStateComponent, SkeletonComponent],
+  imports: [TranslocoPipe, TableModule, BadgeComponent, ButtonComponent, EmptyStateComponent, ErrorStateComponent, SkeletonComponent],
   template: `
     @if (error()) {
       <erp-error-state [problem]="error()" (retry)="retry.emit()" />
@@ -71,7 +72,7 @@ export interface GridSort {
                 @if (c.type === 'badge') {
                   @if (cell(row, c)) {<erp-badge [tone]="c.tone ? c.tone(row) : 'neutral'">{{ cell(row, c) }}</erp-badge>}
                 } @else {
-                  {{ cell(row, c) }}
+                  <bdi>{{ cell(row, c) }}</bdi>
                 }
               </td>
             }
@@ -79,9 +80,9 @@ export interface GridSort {
         </ng-template>
       </p-table>
       <footer>
-        <span>{{ rows().length }} loaded</span>
+        <span>{{ 'common.loadedN' | transloco: { n: rows().length } }}</span>
         @if (hasMore()) {
-          <button erp-button size="sm" type="button" [loading]="loading()" (click)="loadMore.emit()">Load more</button>
+          <button erp-button size="sm" type="button" [loading]="loading()" (click)="loadMore.emit()">{{ 'common.loadMore' | transloco }}</button>
         }
       </footer>
     }

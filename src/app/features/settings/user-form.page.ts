@@ -20,9 +20,11 @@ import {
   ProblemNoteComponent,
   SelectComponent,
   SkeletonComponent,
+  FormActionsComponent,
+  FormSectionComponent,
 } from '../../shared/ui';
 import { loadState } from '../../shared/util/load';
-import { SETTINGS_FORM_STYLES, problemText } from './settings-shared';
+import { RECORD_FORM_STYLES, problemText } from './settings-shared';
 import {
   MIN_PASSWORD,
   PendingGrant,
@@ -56,6 +58,8 @@ type Reset = 'mfa' | 'pin';
     DatePipe,
     TranslocoPipe,
     RouterLink,
+    FormSectionComponent,
+    FormActionsComponent,
     ButtonComponent,
     CardComponent,
     DialogComponent,
@@ -68,11 +72,7 @@ type Reset = 'mfa' | 'pin';
     SkeletonComponent,
   ],
   template: `
-    <erp-page-header [title]="(id() ? 'settings.users.edit' : 'settings.users.new') | transloco" [subtitle]="before()?.email ?? ''">
-      <a erp-button routerLink="/settings/users">{{ 'common.cancel' | transloco }}</a>
-      @if (!locked()) {
-        <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">{{ 'common.save' | transloco }} <kbd>Ctrl S</kbd></button>
-      }
+    <erp-page-header [title]="before()?.full_name ?? ((id() ? 'settings.users.edit' : 'settings.users.new') | transloco)" [subtitle]="before()?.email ?? ''" back="/settings/users" [backLabel]="'settings.users.title' | transloco">
     </erp-page-header>
 
     @if (loadError(); as err) {
@@ -85,8 +85,8 @@ type Reset = 'mfa' | 'pin';
         @if (locked()) {
           <div class="note note-info">{{ 'settings.viewOnly' | transloco }}</div>
         }
-        <erp-card>
-          <div class="doc-head">
+        <erp-card [flush]="true">
+          <erp-form-section [title]="'settings.sec.person' | transloco" [help]="'settings.sec.personHelp' | transloco">
             <erp-form-field [label]="'settings.field.email' | transloco" [required]="!id()" [hint]="id() ? '' : ('settings.users.emailHint' | transloco)" [error]="errors()['email']">
               @if (id()) {
                 <span class="readonly">{{ v().email }}</span>
@@ -115,17 +115,12 @@ type Reset = 'mfa' | 'pin';
                 </span>
               </erp-form-field>
             }
-          </div>
-          @if (id()) {
-            <label class="check">
-              <input type="checkbox" [checked]="v().is_active" (change)="set('is_active', $any($event.target).checked)" [disabled]="locked()" />
-              {{ 'settings.users.canSignIn' | transloco }}
-            </label>
-          }
-        </erp-card>
-
-        <erp-card [title]="'settings.users.rolesTitle' | transloco">
-          <p class="muted">{{ 'settings.users.rolesHint' | transloco }}</p>
+            @if (id()) {
+              <div class="switch full"><button class="sw" type="button" role="switch" aria-labelledby="is-active" [attr.aria-checked]="v().is_active" [disabled]="locked()" (click)="set('is_active', !v().is_active)"><i></i></button><span id="is-active">{{ 'settings.users.canSignIn' | transloco }}</span></div>
+            }
+          </erp-form-section>
+          <erp-form-section [title]="'settings.users.rolesTitle' | transloco" [help]="'settings.users.rolesHint' | transloco" [wide]="true">
+            <div class="full">
           @if (errors()['roles']; as msg) {
             <p class="field-error" role="alert">{{ msg }}</p>
           }
@@ -160,10 +155,11 @@ type Reset = 'mfa' | 'pin';
               </div>
             }
           }
-        </erp-card>
-
-        @if (before() && canReset()) {
-          <erp-card [title]="'settings.users.securityTitle' | transloco">
+            </div>
+          </erp-form-section>
+          @if (before() && canReset()) {
+          <erp-form-section [title]="'settings.users.securityTitle' | transloco" [wide]="true">
+            <div class="full">
             <erp-problem-note [problem]="securityError()" />
             <div class="resets">
               <div>
@@ -181,7 +177,15 @@ type Reset = 'mfa' | 'pin';
                 </div>
               }
             </div>
-          </erp-card>
+            </div>
+          </erp-form-section>
+          }
+        </erp-card>
+        @if (!locked()) {
+          <erp-form-actions>
+            <a erp-button routerLink="/settings/users">{{ 'common.cancel' | transloco }}</a>
+            <button erp-button variant="primary" type="submit" [loading]="saving()">{{ 'common.save' | transloco }} <kbd>Ctrl S</kbd></button>
+          </erp-form-actions>
         }
       </form>
     }
@@ -198,22 +202,22 @@ type Reset = 'mfa' | 'pin';
           [ariaLabel]="'settings.users.newPassword' | transloco"
         />
       </erp-form-field>
-      <div dialog-footer>
+      <ng-container dialog-footer>
         <button erp-button type="button" (click)="passwordOpen.set(false)">{{ 'common.cancel' | transloco }}</button>
         <button erp-button variant="primary" type="button" [loading]="resetting()" (click)="resetPassword()">{{ 'settings.users.setPassword' | transloco }}</button>
-      </div>
+      </ng-container>
     </erp-dialog>
 
     <erp-dialog [title]="(confirm() === 'pin' ? 'settings.users.resetPin' : 'settings.users.resetMfa') | transloco" [visible]="confirm() !== null" (visibleChange)="$event || confirm.set(null)">
       <p>{{ (confirm() === 'pin' ? 'settings.users.resetPinText' : 'settings.users.resetMfaText') | transloco: { name: before()?.full_name ?? '' } }}</p>
-      <div dialog-footer>
+      <ng-container dialog-footer>
         <button erp-button type="button" (click)="confirm.set(null)">{{ 'common.cancel' | transloco }}</button>
         <button erp-button variant="danger" type="button" [loading]="resetting()" (click)="resetFactor()">{{ 'settings.users.reset' | transloco }}</button>
-      </div>
+      </ng-container>
     </erp-dialog>
   `,
   styles: [
-    SETTINGS_FORM_STYLES,
+    RECORD_FORM_STYLES,
     `
       .muted {
         color: var(--text-muted);
@@ -226,7 +230,7 @@ type Reset = 'mfa' | 'pin';
       }
       .roles {
         list-style: none;
-        margin: var(--sp-3) 0;
+        margin: 0 0 var(--sp-4);
         padding: 0;
         display: grid;
         gap: var(--sp-1);
@@ -244,6 +248,11 @@ type Reset = 'mfa' | 'pin';
         grid-template-columns: minmax(180px, 1fr) minmax(180px, 1fr) auto;
         gap: var(--sp-3);
         align-items: start;
+      }
+      @media (max-width: 720px) {
+        .add-role {
+          grid-template-columns: 1fr;
+        }
       }
       .add-role > button {
         margin-top: 22px;

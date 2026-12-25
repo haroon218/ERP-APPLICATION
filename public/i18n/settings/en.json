@@ -217,7 +217,52 @@
     "deleted": "Role {{ name }} deleted",
     "delete": "Delete role",
     "deleteConfirm": "Delete the role {{ name }}? It can only be deleted when nobody holds it.",
-    "notFound": "This role does not exist."
+    "notFound": "This role does not exist.",
+    "accessTitle": "What this role can do",
+    "accessHint": "Choose a level for each module. Open a module to set single permissions.",
+    "copyFrom": "Start from",
+    "copyHint": "Copies the permissions of another role; you can change them after.",
+    "blank": "Nothing (empty role)",
+    "find": "Find a permission",
+    "noFind": "No permission matches your search",
+    "level": {
+      "none": "No access",
+      "view": "View only",
+      "all": "Everything"
+    },
+    "levelOf": "Access to {{ module }}",
+    "held": "{{ n }} of {{ total }}",
+    "opens": "Opens in the menu",
+    "opensNone": "No screen of this module yet.",
+    "record": "Record",
+    "special": "Special",
+    "hiddenModules": "Modules your company does not use are not listed.",
+    "mod": {
+      "sales": "Selling",
+      "pos": "Point of sale and restaurant",
+      "purchase": "Buying",
+      "inventory": "Items and stock",
+      "wms": "Warehouse work",
+      "mfg": "Manufacturing",
+      "projects": "Projects",
+      "acct": "Accounts",
+      "hr": "People",
+      "payroll": "Payroll",
+      "reports": "Reports",
+      "core": "Customers, vendors and settings",
+      "audit": "Audit log"
+    },
+    "act": {
+      "view": "View",
+      "create": "Add",
+      "edit": "Change",
+      "delete": "Delete",
+      "approve": "Approve",
+      "post": "Post",
+      "cancel": "Cancel",
+      "print": "Print",
+      "export": "Export"
+    }
   },
   "valuation": {
     "wavg": "Weighted average",
@@ -239,7 +284,10 @@
     "saved": "Table {{ code }} saved.",
     "empty": "No tables yet. Add the first one.",
     "codeHint": "Number or name on the table, e.g. T1.",
-    "areaHint": "Hall, family room, terrace…"
+    "areaHint": "Hall, family room, terrace…",
+    "inUse": "Tables in use",
+    "noArea": "No area",
+    "seatsN": "{{ n }} seats"
   },
   "delivery": {
     "title": "Delivery",
@@ -262,7 +310,9 @@
     "cashDue": "Cash to hand in",
     "noRiders": "No riders yet.",
     "zoneSaved": "Area {{ name }} saved.",
-    "riderSaved": "Rider {{ name }} saved."
+    "riderSaved": "Rider {{ name }} saved.",
+    "zones": "Delivery areas",
+    "riders": "Riders"
   },
   "kitchens": {
     "title": "Kitchens",
@@ -301,7 +351,8 @@
     "active": "In use",
     "uses": "Used",
     "empty": "No coupons yet.",
-    "saved": "Coupon {{ code }} saved."
+    "saved": "Coupon {{ code }} saved.",
+    "search": "Search coupons"
   },
   "modules": {
     "title": "Modules",
@@ -395,7 +446,12 @@
       "dates": "The end date is before the start date."
     },
     "groups": "Only for customer groups (a trade scheme: given on sales to these groups, not at the till)",
-    "onlyFor": "only {{groups}}"
+    "onlyFor": "only {{groups}}",
+    "search": "Search promotions",
+    "on2": "On",
+    "all": "All",
+    "none": "No promotions match",
+    "oneItem": "1 item"
   },
   "loyalty": {
     "title": "Loyalty and gift cards",
@@ -423,6 +479,74 @@
       "perUnit": "Give the points per 1 of sales.",
       "value": "Give what one point is worth.",
       "minRedeem": "The fewest points cannot be negative."
+    },
+    "customer": "A customer's points",
+    "customerName": "Customer",
+    "pointsNow": "Points now",
+    "worth": "Worth",
+    "balance": "Balance",
+    "issued": "Sold for",
+    "expires": "Expires",
+    "never": "Never"
+  },
+  "review": {
+    "title": "Offline receipts to review",
+    "subtitle": "Receipts rung up while a till was offline that broke a rule when they arrived",
+    "open": "To review",
+    "resolved": "Reviewed",
+    "empty": "Nothing to review",
+    "emptyHint": "Receipts from offline tills that break a rule show up here.",
+    "when": "Arrived",
+    "receipt": "Receipt",
+    "problem": "What happened",
+    "status": "Status",
+    "held": "Waiting, not posted",
+    "posted": "Posted",
+    "note": "Note",
+    "noteNeeded": "A note is required to throw a receipt away.",
+    "accept": "Accept as posted",
+    "post": "Post it now",
+    "dismiss": "Do not post",
+    "saved": "Review saved",
+    "noPermission": "Only a user who may approve overrides can close this.",
+    "failed": "Receipts that could not be posted",
+    "failedHint": "Fix the cause, then press Retry on the till that sent them.",
+    "error": "Reason",
+    "detail": "Details",
+    "result": "Result",
+    "accepted": "Accepted",
+    "dismissed": "Not posted",
+    "total": "Amount",
+    "code": {
+      "PRICE_CHANGED": "Price differs from the price list",
+      "ITEM_BLOCKED": "Item is no longer active",
+      "NEGATIVE_STOCK": "Not enough stock",
+      "CREDIT_LIMIT": "Customer over the credit limit",
+      "DISCOUNT_LIMIT": "Discount over the limit",
+      "PERIOD_CLOSED": "Period closed, posted on the next open date",
+      "SHIFT_CLOSED": "Shift was already closed"
     }
+  },
+  "sec": {
+    "company": "Company",
+    "companyHelp": "The names and numbers printed on invoices and reports.",
+    "money": "Money and time",
+    "moneyHelp": "Currency, financial year and how stock is valued.",
+    "template": "Business type",
+    "templateHelp": "Decides which modules and item features are switched on at the start.",
+    "brand": "Brand",
+    "brandHelp": "The colour used on printouts.",
+    "branch": "Branch",
+    "branchHelp": "A shop, office or outlet. Sales, stock and cash are kept per branch.",
+    "addressHelp": "Printed on receipts and invoices of this branch.",
+    "statusHelp": "A closed one keeps its history and takes no new documents.",
+    "warehouse": "Warehouse",
+    "warehouseHelp": "A place where stock is kept and counted.",
+    "bins": "Type and bins",
+    "binsHelp": "Bins say on which aisle, rack or shelf stock lies.",
+    "person": "Person",
+    "personHelp": "Who signs in, and with which email.",
+    "role": "Role",
+    "roleHelp": "Give it a name people know, like Shop manager or Stock clerk."
   }
 }

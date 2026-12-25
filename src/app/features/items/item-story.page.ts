@@ -70,9 +70,8 @@ export function storyTiles(st: ItemStory, seeCost: boolean, seeProfit: boolean):
     DataGridComponent,
   ],
   template: `
-    <erp-page-header [title]="story.data()?.item?.name ?? item.data()?.name ?? 'Item story'" subtitle="Where it came from, where it went, what it earned and what is left">
-      <a erp-button routerLink="/items">All items</a>
-      <a erp-button [routerLink]="['/items', id()]">Edit item <kbd>F2</kbd></a>
+    <erp-page-header [title]="story.data()?.item?.name ?? item.data()?.name ?? 'Item story'" subtitle="Where it came from, where it went, what it earned and what is left" [back]="['/items', id()]" backLabel="Item">
+      <a erp-button [routerLink]="['/items', id()]">Open item <kbd>F2</kbd></a>
     </erp-page-header>
 
     <div class="doc-stack">

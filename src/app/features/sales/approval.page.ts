@@ -1,43 +1,18 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
-import { ProblemDetails, fieldErrors, toProblem } from '../../core/errors/problem';
+import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { newIdempotencyKey } from '../../core/http/interceptors';
 import { ToastService } from '../../core/notify/toast.service';
 import { ShortcutService } from '../../core/shortcuts/shortcut.service';
-import {
-  LookupApi,
-  PAYMENT_METHODS,
-  PartyRef,
-  PaymentMethod,
-  Warehouse,
-  itemDetail,
-  itemLabel,
-  partyDetail,
-  partyLabel,
-  warehouseOptionsFor,
-} from '../../shared/data/lookup.api';
+import { PAYMENT_METHODS, PaymentMethod } from '../../shared/data/lookup.api';
 import { MoneyPipe } from '../../shared/pipes/format.pipes';
-import {
-  AutocompleteComponent,
-  BadgeComponent,
-  ButtonComponent,
-  CardComponent,
-  DecimalInputComponent,
-  ErrorStateComponent,
-  FormFieldComponent,
-  InputComponent,
-  LineColumn,
-  LineGridComponent,
-  PageHeaderComponent,
-  SelectComponent,
-  SkeletonComponent,
-} from '../../shared/ui';
+import { ButtonComponent, CardComponent, DecimalInputComponent, DialogComponent, FormFieldComponent, IconComponent, InputComponent, PageHeaderComponent, SelectComponent } from '../../shared/ui';
+import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
 import { dec, formatMoney, sum, toFixed } from '../../shared/util/decimal';
-import { ItemLine, blankItemLine, defaultsFor, linePrecision, priceIn, reconcileLines, uomOf, uomOptions } from '../../shared/util/doc-lines';
-import { addDays, dateOnly } from '../../shared/util/dates';
 import { today } from '../../shared/util/load';
-import { ApprovalApi, OutNote, SettleRow, approvalBody, keptValue, outNotes, overdue, settleBody, settleProblem, settleRows, stillOut } from './approval.api';
+import { ApprovalApi, OutNote, SettleRow, keptValue, outNotes, overdue, settleBody, settleProblem, settleRows, stillOut } from './approval.api';
 import { CREDIT_BLOCK_CODES } from './sales.api';
 
 /** The note being settled. */
@@ -53,304 +28,143 @@ interface Settling {
 @Component({
   selector: 'erp-approval-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    MoneyPipe,
-    AutocompleteComponent,
-    BadgeComponent,
-    ButtonComponent,
-    CardComponent,
-    DecimalInputComponent,
-    ErrorStateComponent,
-    FormFieldComponent,
-    InputComponent,
-    LineGridComponent,
-    PageHeaderComponent,
-    SelectComponent,
-    SkeletonComponent,
-  ],
+  imports: [RouterLink, MoneyPipe, ButtonComponent, CardComponent, DecimalInputComponent, DialogComponent, FormFieldComponent, IconComponent, InputComponent, PageHeaderComponent, SelectComponent, DataGridComponent],
   template: `
-    <erp-page-header title="On Approval" subtitle="A customer takes goods home to decide. Nothing is owed until they keep something.">
+    <erp-page-header title="On approval" subtitle="Goods customers took home to decide. Nothing is owed until they keep something.">
       @if (canPost()) {
-        <button erp-button type="button" (click)="reset()">New <kbd>Alt N</kbd></button>
-        <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">Give on approval <kbd>Ctrl S</kbd></button>
+        <a erp-button variant="primary" routerLink="/sales/approval/new"><erp-icon name="plus" [size]="16" />Give on approval <kbd>Alt N</kbd></a>
       }
     </erp-page-header>
+    <div class="kpis">
+      <div><b>{{ out().length }}</b><span>With customers</span></div>
+      <div><b>{{ outTotal() | money }}</b><span>Worth at sale price</span></div>
+      <div [class.bad]="lateCount() > 0"><b>{{ lateCount() }}</b><span>Past the return date</span></div>
+    </div>
+    <erp-card [flush]="true">
+      <div class="toolbar">
+        <erp-input class="search" type="search" [(value)]="query" placeholder="Customer, item or number" ariaLabel="Search" />
+        <div class="end seg" role="group" aria-label="Show">
+          <button type="button" [attr.aria-pressed]="!lateOnly()" (click)="lateOnly.set(false)">All</button>
+          <button type="button" [attr.aria-pressed]="lateOnly()" (click)="lateOnly.set(true)">Late</button>
+        </div>
+      </div>
+      <erp-data-grid
+        [columns]="columns"
+        [rows]="shown()"
+        [loading]="outLoading()"
+        [error]="outError()"
+        dataKey="noteId"
+        scrollHeight="calc(100vh - 380px)"
+        emptyTitle="Nothing is out on approval"
+        emptyMessage="Goods you give show here until the customer keeps or returns them."
+        (retry)="loadOut()"
+        (rowClick)="open($event)"
+      >
+        @if (canPost()) {<a grid-empty-action erp-button variant="primary" routerLink="/sales/approval/new">Give on approval</a>}
+      </erp-data-grid>
+    </erp-card>
 
-    @if (mastersError(); as err) {
-      <erp-error-state [problem]="err" (retry)="loadMasters()" />
-    } @else if (!ready()) {
-      <erp-card><erp-skeleton [lines]="6" height="36px" /></erp-card>
-    } @else {
-      <div class="doc-stack">
-        @if (canPost()) {
-          @if (saveError(); as p) {
+    <erp-dialog [title]="(settling()?.note?.docNo ?? '') + ', ' + (settling()?.note?.customer ?? '')" [side]="true" width="640px" [visible]="!!settling()" (visibleChange)="$event || settling.set(null)">
+      @if (settling(); as s) {
+        <div class="doc-stack">
+          @if (settleError(); as p) {
             <div class="note note-danger" role="alert">
               <strong>{{ p.title }}</strong>
-              @if (p.detail) {
-                <span>{{ p.detail }}</span>
+              @if (p.detail) {<span>{{ p.detail }}</span>}
+              @if (canOverride() && creditBlocked()) {
+                <button erp-button size="sm" type="button" (click)="settle(true)">Settle anyway</button>
               }
             </div>
           }
-          <erp-card title="Give goods on approval">
-            <div class="doc-head">
-              <erp-form-field label="Customer" [required]="true" [error]="errors()['customer_id']">
-                <erp-autocomplete #customerBox [search]="lookups.searchCustomers" [display]="partyLabel" [detail]="partyDetail" [(selected)]="customer" [invalid]="!!errors()['customer_id']" placeholder="Type the customer's name or phone" ariaLabel="Customer" />
-              </erp-form-field>
-              <erp-form-field label="Warehouse" [required]="true" [error]="errors()['warehouse_id']">
-                <erp-select [options]="warehouseOptions()" [(value)]="warehouseId" ariaLabel="Warehouse" />
-              </erp-form-field>
-              <erp-form-field label="Date" [required]="true">
-                <erp-input type="date" [(value)]="docDate" ariaLabel="Date" />
-              </erp-form-field>
-              <erp-form-field label="Return by" hint="The list shows it as late after this date.">
-                <erp-input type="date" [(value)]="returnBy" ariaLabel="Return by" />
-              </erp-form-field>
-              <erp-form-field label="Note">
-                <erp-input [(value)]="notes" ariaLabel="Note" />
-              </erp-form-field>
+          <p class="muted lead">Say what the customer kept and what came back. What they keep becomes a credit invoice; the rest goes back into stock.</p>
+          @if (canPost()) {
+            <div class="quick">
+              <button erp-button size="sm" type="button" (click)="fillAll('returned')">All came back</button>
+              <button erp-button size="sm" type="button" (click)="fillAll('kept')">Kept everything</button>
             </div>
-          </erp-card>
-
-          <erp-card title="Items" [flush]="true">
-            <erp-line-grid [columns]="columns" [rows]="rows()" (rowsChange)="setRows($event)" [newRow]="newRow" (lookupPicked)="onItemPicked($event)" />
-            @if (errors()['lines']; as msg) {
-              <p class="line-error" role="alert">{{ msg }}</p>
-            }
-            <div class="foot">
-              <span class="muted">The price is what the customer pays for anything they keep.</span>
-              <span>Value at sale price <strong>{{ giveValue() | money }}</strong></span>
-            </div>
-          </erp-card>
-        }
-
-        @if (settling(); as s) {
-          <erp-card id="settle-card" [title]="'Settle ' + s.note.docNo + ' · ' + s.note.customer" [flush]="true">
-            <table class="erp-table">
+          }
+          <div class="scroll">
+            <table class="erp-table" aria-label="Goods with the customer">
               <thead>
-                <tr>
-                  <th>Item</th>
-                  <th class="num">With customer</th>
-                  <th class="num w">Kept</th>
-                  <th class="num w">Returned</th>
-                  <th class="num">Still out</th>
-                  <th class="num">Price</th>
-                  <th class="num">Kept value</th>
-                </tr>
+                <tr><th>Item</th><th class="num">Has</th><th class="num w">Kept</th><th class="num w">Returned</th><th class="num">Still out</th><th class="num">Kept value</th></tr>
               </thead>
               <tbody>
                 @for (r of s.rows; track r.lineId; let i = $index) {
                   <tr>
-                    <td>{{ r.name }}</td>
+                    <td>{{ r.name }}<div class="muted">{{ r.price | money }}</div></td>
                     <td class="num">{{ r.out }}</td>
-                    <td class="num"><erp-decimal-input [value]="r.kept" (valueChange)="setSettle(i, { kept: $event })" [precision]="6" [compact]="true" [ariaLabel]="'Kept ' + r.name" /></td>
-                    <td class="num"><erp-decimal-input [value]="r.returned" (valueChange)="setSettle(i, { returned: $event })" [precision]="6" [compact]="true" [ariaLabel]="'Returned ' + r.name" /></td>
+                    <td class="num"><erp-decimal-input [value]="r.kept" (valueChange)="setSettle(i, { kept: $event })" [precision]="6" [compact]="true" [disabled]="!canPost()" [ariaLabel]="'Kept ' + r.name" /></td>
+                    <td class="num"><erp-decimal-input [value]="r.returned" (valueChange)="setSettle(i, { returned: $event })" [precision]="6" [compact]="true" [disabled]="!canPost()" [ariaLabel]="'Returned ' + r.name" /></td>
                     <td class="num" [class.bad]="isOver(r)">{{ still(r) }}</td>
-                    <td class="num">{{ r.price | money }}</td>
                     <td class="num">{{ rowKept(r) | money }}</td>
                   </tr>
                 }
               </tbody>
             </table>
-            <div class="settle">
-              <div class="quick">
-                <button erp-button size="sm" type="button" (click)="fillAll('returned')">All came back</button>
-                <button erp-button size="sm" type="button" (click)="fillAll('kept')">Kept everything</button>
-              </div>
-              <erp-form-field label="Date">
-                <erp-input type="date" [(value)]="settleDate" ariaLabel="Settle date" />
-              </erp-form-field>
-              <erp-form-field label="Paid now">
-                <erp-decimal-input [(value)]="paid" [precision]="2" [disabled]="!keptAny()" ariaLabel="Paid now" />
-              </erp-form-field>
-              <erp-form-field label="Paid by">
-                <erp-select [options]="methods" [(value)]="method" [disabled]="!keptAny()" ariaLabel="Paid by" />
-              </erp-form-field>
-              <dl class="totals">
-                <dt>Kept</dt>
-                <dd>{{ kept() | money }}</dd>
-                <dt class="grand">On {{ s.note.customer }}'s account</dt>
-                <dd class="grand">{{ onAccount() | money }}</dd>
-              </dl>
+          </div>
+          @if (settleMsg()) {<p class="line-error" role="alert">{{ settleMsg() }}</p>}
+          @if (canPost()) {
+            <div class="doc-head">
+              <erp-form-field label="Date"><erp-input type="date" [(value)]="settleDate" ariaLabel="Settle date" /></erp-form-field>
+              @if (keptAny()) {
+                <erp-form-field label="Paid now"><erp-decimal-input [(value)]="paid" [precision]="2" ariaLabel="Paid now" /></erp-form-field>
+                <erp-form-field label="Paid by"><erp-select [options]="methods" [(value)]="method" ariaLabel="Paid by" /></erp-form-field>
+              }
             </div>
-            @if (settleError(); as p) {
-              <div class="pad">
-                <div class="note note-danger" role="alert">
-                  <strong>{{ p.title }}</strong>
-                  @if (p.detail) {
-                    <span>{{ p.detail }}</span>
-                  }
-                  @if (canOverride() && creditBlocked()) {
-                    <button erp-button size="sm" type="button" (click)="settle(true)">Settle anyway</button>
-                  }
-                </div>
-              </div>
-            } @else if (settleMsg()) {
-              <p class="line-error" role="alert">{{ settleMsg() }}</p>
-            }
-            <div class="actions">
-              <button erp-button type="button" (click)="settling.set(null)">Close</button>
-              <button erp-button variant="primary" type="button" [loading]="settleSaving()" (click)="settle()">Settle</button>
-            </div>
-          </erp-card>
-        }
-
-        <erp-card title="Out on approval" [flush]="true">
-          @if (outError(); as p) {
-            <div class="pad">
-              <div class="note note-danger" role="alert">
-                <strong>{{ p.title }}</strong>
-                <button erp-button size="sm" type="button" (click)="loadOut()">Try again</button>
-              </div>
-            </div>
-          } @else if (outLoading() && !out().length) {
-            <div class="pad"><erp-skeleton [lines]="3" height="32px" /></div>
-          } @else if (!out().length) {
-            <p class="muted pad">Nothing is out on approval. Goods you give show here until the customer keeps or returns them.</p>
-          } @else {
-            <table class="erp-table">
-              <thead>
-                <tr>
-                  <th>Customer</th>
-                  <th>No.</th>
-                  <th>Given</th>
-                  <th>Return by</th>
-                  <th>Items</th>
-                  <th class="num">Value</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                @for (n of out(); track n.noteId) {
-                  <tr [class.on]="settling()?.note?.noteId === n.noteId">
-                    <td>{{ n.customer }}</td>
-                    <td>{{ n.docNo }}</td>
-                    <td>{{ day(n.docDate) }}</td>
-                    <td>
-                      @if (n.returnBy) {
-                        {{ day(n.returnBy) }}
-                        @if (late(n)) {
-                          <erp-badge tone="danger">Late</erp-badge>
-                        }
-                      } @else {
-                        <span class="muted">–</span>
-                      }
-                    </td>
-                    <td>
-                      @for (it of n.items; track it.itemId; let last = $last) {
-                        <span>{{ it.qty }} × {{ it.name }}@if (!last) {, }</span>
-                      }
-                    </td>
-                    <td class="num">{{ n.value | money }}</td>
-                    <td class="num">
-                      @if (canPost()) {
-                        <button erp-button size="sm" type="button" [loading]="opening() === n.noteId" (click)="open(n)">Settle</button>
-                      }
-                    </td>
-                  </tr>
-                }
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td colspan="5">Total out</td>
-                  <td class="num">{{ outTotal() | money }}</td>
-                  <td></td>
-                </tr>
-              </tfoot>
-            </table>
+            <dl class="totals">
+              <dt>Kept</dt>
+              <dd>{{ kept() | money }}</dd>
+              <dt class="grand">Goes on their account</dt>
+              <dd class="grand">{{ onAccount() | money }}</dd>
+            </dl>
           }
-        </erp-card>
+        </div>
+      }
+      <div dialog-footer class="actions">
+        <button erp-button type="button" (click)="settling.set(null)">Close</button>
+        @if (canPost()) {<button erp-button variant="primary" type="button" [loading]="settleSaving()" (click)="settle()">Settle</button>}
       </div>
-    }
+    </erp-dialog>
   `,
   styles: `
-    .pad {
-      padding: var(--sp-3);
-    }
-    .foot {
-      display: flex;
-      justify-content: space-between;
-      gap: var(--sp-3);
-      padding: var(--sp-3);
-      border-top: 1px solid var(--border);
-      font-size: 13px;
-    }
+    .lead,
     .line-error {
       margin: 0;
-      padding: var(--sp-2) var(--sp-3);
-      color: var(--danger);
-      font-size: 13px;
     }
-    .w {
-      width: 130px;
-    }
+    .line-error,
     .bad {
       color: var(--danger);
     }
-    tr.on td {
-      background: var(--surface-2);
+    .line-error {
+      font-size: 13px;
     }
-    tfoot td {
-      font-weight: 600;
+    .w {
+      width: 100px;
     }
-    .settle {
-      display: grid;
-      grid-template-columns: auto 160px 160px 160px minmax(0, 1fr);
-      gap: var(--sp-3);
-      align-items: end;
-      padding: var(--sp-3);
-      border-top: 1px solid var(--border);
+    .scroll {
+      overflow-x: auto;
     }
-    .quick {
-      display: flex;
-      gap: var(--sp-2);
-      align-self: center;
-    }
-    .totals {
-      max-width: 320px;
-      margin: 0 0 0 auto;
-    }
+    .quick,
     .actions {
       display: flex;
-      justify-content: flex-end;
+      flex-wrap: wrap;
       gap: var(--sp-2);
-      padding: 0 var(--sp-3) var(--sp-3);
     }
-    @media (max-width: 1000px) {
-      .settle {
-        grid-template-columns: minmax(0, 1fr);
-      }
+    .actions {
+      justify-content: flex-end;
     }
   `,
 })
 export class ApprovalPage {
   private readonly api = inject(ApprovalApi);
-  protected readonly lookups = inject(LookupApi);
+  private readonly router = inject(Router);
   private readonly auth = inject(AuthStore);
   private readonly ctx = inject(ContextStore);
   private readonly toast = inject(ToastService);
 
-  protected readonly partyLabel = partyLabel;
-  protected readonly partyDetail = partyDetail;
-  protected readonly newRow = blankItemLine;
   protected readonly methods = PAYMENT_METHODS;
   protected readonly canPost = computed(() => this.auth.can('sales.approval_note.post'));
   protected readonly canOverride = computed(() => this.auth.can('sales.credit.override_limit'));
-
-  private readonly warehouses = signal<Warehouse[]>([]);
-  protected readonly ready = signal(false);
-  protected readonly mastersError = signal<ProblemDetails | null>(null);
-
-  protected readonly customer = signal<PartyRef | null>(null);
-  protected readonly warehouseId = signal<string | null>(null);
-  protected readonly docDate = signal(today());
-  protected readonly returnBy = signal(addDays(today(), 7));
-  protected readonly notes = signal('');
-  protected readonly rows = signal<ItemLine[]>([blankItemLine()]);
-  protected readonly saving = signal(false);
-  protected readonly saveError = signal<ProblemDetails | null>(null);
-  protected readonly errors = signal<Record<string, string>>({});
-  private idempotencyKey = newIdempotencyKey();
-  private readonly customerBox = viewChild<AutocompleteComponent<PartyRef>>('customerBox');
 
   protected readonly out = signal<OutNote[]>([]);
   protected readonly outLoading = signal(false);
@@ -366,10 +180,6 @@ export class ApprovalPage {
   protected readonly settleMsg = signal('');
   private settleKey = newIdempotencyKey();
 
-  protected readonly warehouseOptions = computed(() => warehouseOptionsFor(this.warehouses(), this.ctx.branchId()));
-  protected readonly giveValue = computed(() =>
-    toFixed(sum(this.rows().filter((l) => l.item && l.qty && l.price).map((l) => dec(l.qty).times(l.price).toFixed(2))), 2),
-  );
   protected readonly outTotal = computed(() => toFixed(sum(this.out().map((n) => n.value)), 2));
   protected readonly kept = computed(() => keptValue(this.settling()?.rows ?? []));
   protected readonly keptAny = computed(() => dec(this.kept()).gt(0));
@@ -380,37 +190,30 @@ export class ApprovalPage {
   });
   protected readonly creditBlocked = computed(() => CREDIT_BLOCK_CODES.includes(this.settleError()?.code ?? ''));
 
-  protected readonly columns: LineColumn<ItemLine>[] = [
-    { key: 'item', header: 'Item', type: 'lookup', search: this.lookups.searchItems, display: itemLabel, detail: itemDetail, placeholder: 'Type name, code or scan', error: (_, i) => this.errors()[`lines[${i}].item_id`] },
-    { key: 'uom_id', header: 'Unit', type: 'select', width: '110px', options: (r) => uomOptions(r.item) },
-    { key: 'qty', header: 'Qty', type: 'decimal', width: '120px', precision: linePrecision, error: (_, i) => this.errors()[`lines[${i}].qty`] },
-    { key: 'price', header: 'Price', type: 'decimal', width: '130px', precision: 2 },
-    { key: 'value', header: 'Value', type: 'readonly', width: '130px', numeric: true, format: (r) => (r.item && r.qty && r.price ? formatMoney(dec(r.qty).times(r.price)) : '') },
-    { key: 'stock', header: 'In stock', type: 'readonly', width: '110px', numeric: true, format: (r) => (r.item?.on_hand != null ? `${r.item.on_hand} ${r.item.base_uom_code}` : '') },
+  protected readonly query = signal('');
+  protected readonly lateOnly = signal(false);
+  protected readonly lateCount = computed(() => this.out().filter((n) => overdue(n.returnBy, today())).length);
+  protected readonly shown = computed(() => {
+    const q = this.query().trim().toLowerCase();
+    return this.out().filter((n) => (!this.lateOnly() || overdue(n.returnBy, today())) && (!q || [n.customer, n.docNo, ...n.items.map((i) => i.name)].some((t) => t.toLowerCase().includes(q))));
+  });
+  protected readonly columns: GridColumn<OutNote>[] = [
+    { field: 'customer', header: 'Customer' },
+    { field: 'docNo', header: 'No.', width: '130px' },
+    { field: 'docDate', header: 'Given', type: 'date', width: '120px' },
+    { field: 'returnBy', header: 'Return by', type: 'date', width: '120px' },
+    { field: 'items', header: 'Items', format: (n) => n.items.map((i) => `${i.qty} × ${i.name}`).join(', ') },
+    { field: 'value', header: 'Value', type: 'money', width: '130px' },
+    { field: 'late', header: 'Status', type: 'badge', width: '110px', format: (n) => (overdue(n.returnBy, today()) ? 'Late' : 'Deciding'), tone: (n) => (overdue(n.returnBy, today()) ? 'danger' : 'info') },
   ];
 
   constructor() {
     inject(ShortcutService).registerFor(inject(DestroyRef), [
-      { combo: 'ctrl+s', description: 'Give the goods on approval', handler: () => this.save() },
-      { combo: 'alt+n', description: 'New approval note', handler: () => this.reset() },
+      { combo: 'alt+n', description: 'Give on approval', handler: () => void (this.canPost() && this.router.navigateByUrl('/sales/approval/new')) },
     ]);
-    this.loadMasters();
-  }
-
-  protected loadMasters(): void {
-    this.mastersError.set(null);
-    this.lookups.warehouses().subscribe({
-      next: (w) => {
-        this.warehouses.set(w);
-        this.ready.set(true);
-        if (!this.warehouseId()) this.warehouseId.set(this.warehouseOptions()[0]?.value ?? null);
-        this.loadOut();
-        setTimeout(() => this.customerBox()?.focus());
-      },
-      error: (e: unknown) => {
-        this.lookups.reset();
-        this.mastersError.set(toProblem(e));
-      },
+    effect(() => {
+      this.ctx.companyId();
+      untracked(() => this.loadOut());
     });
   }
 
@@ -429,84 +232,7 @@ export class ApprovalPage {
     });
   }
 
-  protected day(v: string): string {
-    return dateOnly(v);
-  }
-
-  protected late(n: OutNote): boolean {
-    return overdue(n.returnBy, today());
-  }
-
-  protected setRows(next: ItemLine[]): void {
-    const prev = this.rows();
-    const repriced = next.map((l) => {
-      const p = prev.find((x) => x._id === l._id);
-      const uom = uomOf(l.item, l.uom_id);
-      return p && l.item && uom && p.item === l.item && p.uom_id !== l.uom_id ? { ...l, price: priceIn(l.item, uom, 'sales') } : l;
-    });
-    this.rows.set(reconcileLines(prev, repriced, false));
-  }
-
-  protected onItemPicked(e: { index: number; key: string; option: unknown }): void {
-    const row = this.rows()[e.index];
-    if (!row?.item) return;
-    const d = defaultsFor(row.item, 'sales');
-    this.setRows(this.rows().map((l, i) => (i === e.index ? { ...l, uom_id: d.uom_id, price: d.price === '0' ? '' : d.price } : l)));
-  }
-
-  private validate(): Record<string, string> {
-    const errors: Record<string, string> = {};
-    if (!this.customer()) errors['customer_id'] = 'Choose who takes the goods.';
-    if (!this.warehouseId()) errors['warehouse_id'] = 'Choose the warehouse.';
-    if (!this.rows().some((l) => l.item)) errors['lines'] = 'Add the items the customer takes.';
-    this.rows().forEach((l, i) => {
-      if (l.item && (l.qty === '' || dec(l.qty).lte(0))) errors[`lines[${i}].qty`] = 'Enter how many.';
-    });
-    return errors;
-  }
-
-  protected save(): void {
-    if (this.saving() || !this.ready() || !this.canPost()) return;
-    const errors = this.validate();
-    this.errors.set(errors);
-    this.saveError.set(null);
-    if (Object.keys(errors).length) {
-      this.toast.warning('Cannot give on approval yet', Object.values(errors)[0]);
-      return;
-    }
-    const who = this.customer()!.name;
-    const body = approvalBody({ customerId: this.customer()!.id, warehouseId: this.warehouseId()!, date: this.docDate(), returnBy: this.returnBy(), notes: this.notes(), lines: this.rows() });
-    this.saving.set(true);
-    this.api.issue(body, this.idempotencyKey).subscribe({
-      next: (note) => {
-        this.toast.success(`${note.doc_no}: goods out on approval`, `${who} has them until ${this.returnBy() ? dateOnly(this.returnBy()) : 'they decide'}. Nothing is owed yet.`);
-        this.reset();
-        this.loadOut();
-      },
-      error: (e: unknown) => {
-        const p = toProblem(e);
-        if (p.status >= 400 && p.status < 500) this.idempotencyKey = newIdempotencyKey();
-        this.saveError.set(p);
-        this.errors.set(fieldErrors(p));
-        this.saving.set(false);
-      },
-    });
-  }
-
-  protected reset(): void {
-    this.idempotencyKey = newIdempotencyKey();
-    this.customer.set(null);
-    this.notes.set('');
-    this.docDate.set(today());
-    this.returnBy.set(addDays(today(), 7));
-    this.rows.set([blankItemLine()]);
-    this.errors.set({});
-    this.saveError.set(null);
-    this.saving.set(false);
-    setTimeout(() => this.customerBox()?.focus());
-  }
-
-  /** Loads the note's lines (ids and per-lot quantities) for the settle card. */
+  /** Loads the note's lines (ids and per-lot quantities) for the settle panel. */
   protected open(n: OutNote): void {
     this.opening.set(n.noteId);
     this.api.get(n.noteId).subscribe({
@@ -519,7 +245,6 @@ export class ApprovalPage {
         this.paid.set('');
         this.settleError.set(null);
         this.settleMsg.set('');
-        setTimeout(() => document.getElementById('settle-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
       },
       error: (e: unknown) => {
         this.opening.set(null);

@@ -171,7 +171,7 @@ describe('settings pages', () => {
     );
     await f.whenStable();
     expect(text(f)).toContain('A Head Office branch, a Main warehouse');
-    expect(text(f)).toContain('Industry template');
+    expect(text(f)).toContain('Business type');
 
     // Empty code and name: nothing is sent, both fields say what is wrong.
     call(f, 'save');

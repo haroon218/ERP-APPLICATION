@@ -8,12 +8,15 @@ import { ToastService } from '../../core/notify/toast.service';
 import { LookupApi, itemDetail, itemLabel } from '../../shared/data/lookup.api';
 import { QtyPipe } from '../../shared/pipes/format.pipes';
 import {
+  BadgeComponent,
   ButtonComponent,
   CardComponent,
   DialogComponent,
   ErrorStateComponent,
   FactsComponent,
+  FormActionsComponent,
   FormFieldComponent,
+  IconComponent,
   InputComponent,
   LineColumn,
   LineGridComponent,
@@ -25,12 +28,13 @@ import {
 } from '../../shared/ui';
 import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
 import { opt } from '../../shared/util/body';
-import { dateOnly } from '../../shared/util/dates';
+import { addDays, dateOnly } from '../../shared/util/dates';
 import { dec } from '../../shared/util/decimal';
 import { ItemLine, blankItemLine, defaultsFor, linePrecision, lineUnit, reconcileLines, uomOptions } from '../../shared/util/doc-lines';
 import { listState, loadState, today } from '../../shared/util/load';
 import { statusLabel, statusTone } from '../../shared/util/status';
 import { submitState } from '../../shared/util/submit';
+import { unitCodes } from './doc-bits';
 import { ProcureApi, RequestLine, Requisition, RequisitionAction, requisitionActions } from './procure.api';
 
 /** Requested lines from the grid (items with a quantity). */
@@ -54,24 +58,23 @@ const ACTION_LABELS: Record<RequisitionAction, string> = {
 @Component({
   selector: 'erp-requisition-list-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, ButtonComponent, CardComponent, InputComponent, PageHeaderComponent, SelectComponent, DataGridComponent],
+  imports: [RouterLink, ButtonComponent, CardComponent, IconComponent, InputComponent, PageHeaderComponent, SelectComponent, DataGridComponent],
   template: `
     <erp-page-header title="Requisitions" subtitle="Goods staff have asked to buy">
       <a erp-button routerLink="/purchase/rfqs">Price requests</a>
-      @if (canCreate) {<a erp-button variant="primary" routerLink="/purchase/requisitions/new">New requisition</a>}
+      @if (canCreate) {<a erp-button variant="primary" routerLink="/purchase/requisitions/new"><erp-icon name="plus" [size]="16" />New requisition</a>}
     </erp-page-header>
     <erp-card [flush]="true">
-      <div class="bar">
-        <erp-select [options]="statuses" [value]="status()" (valueChange)="status.set($event ?? '')" ariaLabel="Status" />
-        <erp-input type="date" [(value)]="from" ariaLabel="From date" />
-        <erp-input type="date" [(value)]="to" ariaLabel="To date" />
+      <div class="toolbar">
+        <erp-select class="filter" [options]="statuses" [value]="status()" (valueChange)="status.set($event ?? '')" ariaLabel="Status" />
+        <erp-input class="filter" type="date" [(value)]="from" ariaLabel="From date" />
+        <erp-input class="filter" type="date" [(value)]="to" ariaLabel="To date" />
       </div>
       <erp-data-grid [columns]="columns" [rows]="list.rows()" [loading]="list.loading()" [error]="list.error()" [hasMore]="list.hasMore()"
         emptyTitle="No requisitions in these dates" emptyMessage="Anyone who needs goods bought writes a requisition; a manager approves it."
         (loadMore)="list.more()" (retry)="list.reload()" (rowClick)="open($event)" />
     </erp-card>
   `,
-  styles: `.bar { display: grid; grid-template-columns: 180px 160px 160px; gap: var(--sp-3); padding: var(--sp-3); }`,
 })
 export class RequisitionListPage {
   private readonly api = inject(ProcureApi);
@@ -80,14 +83,13 @@ export class RequisitionListPage {
   protected readonly canCreate = inject(AuthStore).can('purchase.requisition.create');
   protected readonly statuses = [{ value: '', label: 'Any status' }, ...['draft', 'submitted', 'approved', 'closed', 'cancelled'].map((s) => ({ value: s, label: statusLabel(s) }))];
   protected readonly status = signal('');
-  protected readonly from = signal(`${today().slice(0, 8)}01`);
+  protected readonly from = signal(addDays(today(), -30));
   protected readonly to = signal(today());
-  protected readonly list = listState<Requisition>(() => this.api.requisitions({ status: this.status() || null, from: this.from(), to: this.to() }));
+  protected readonly list = listState<Requisition>((cursor) => this.api.requisitions({ status: this.status() || null, from: this.from(), to: this.to(), cursor }));
   protected readonly columns: GridColumn<Requisition>[] = [
     { field: 'doc_no', header: 'Requisition', width: '130px' },
     { field: 'doc_date', header: 'Date', type: 'date', width: '110px' },
     { field: 'needed_by', header: 'Needed by', type: 'date', width: '110px' },
-    { field: 'lines', header: 'Items', format: (r) => (r.lines ?? []).map((l) => l.item_name).join(', ') },
     { field: 'notes', header: 'Notes' },
     { field: 'status', header: 'Status', type: 'badge', width: '120px', format: (r) => statusLabel(r.status), tone: (r) => statusTone(r.status) },
   ];
@@ -111,18 +113,15 @@ export class RequisitionListPage {
 @Component({
   selector: 'erp-requisition-form-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, ButtonComponent, CardComponent, FormFieldComponent, InputComponent, LineGridComponent, PageHeaderComponent, ProblemNoteComponent],
+  imports: [RouterLink, ButtonComponent, CardComponent, FormActionsComponent, FormFieldComponent, InputComponent, LineGridComponent, PageHeaderComponent, ProblemNoteComponent],
   template: `
-    <erp-page-header title="New requisition" subtitle="What is needed and by when. Prices come later from vendors.">
-      <a erp-button routerLink="/purchase/requisitions">Cancel</a>
-      <button erp-button variant="primary" type="button" [loading]="submit.saving()" (click)="save()">Save</button>
-    </erp-page-header>
+    <erp-page-header [title]="rfq() ? 'New price request' : 'New requisition'" [subtitle]="rfq() ? 'The items vendors are asked to quote for' : 'What is needed and by when. Prices come later from vendors.'" [back]="home()" [backLabel]="rfq() ? 'Price requests' : 'Requisitions'" />
     <div class="doc-stack">
       <erp-problem-note [problem]="submit.problem()" />
       <erp-card>
         <div class="doc-head">
           <erp-form-field label="Date" [required]="true"><erp-input type="date" [(value)]="date" ariaLabel="Date" /></erp-form-field>
-          <erp-form-field label="Needed by" [error]="errors()['needed_by']"><erp-input type="date" [(value)]="neededBy" ariaLabel="Needed by" /></erp-form-field>
+          @if (!rfq()) {<erp-form-field label="Needed by" [error]="errors()['needed_by']"><erp-input type="date" [(value)]="neededBy" ariaLabel="Needed by" /></erp-form-field>}
           <erp-form-field label="Why / notes"><erp-input [(value)]="notes" ariaLabel="Notes" /></erp-form-field>
         </div>
       </erp-card>
@@ -130,6 +129,10 @@ export class RequisitionListPage {
         <erp-line-grid [columns]="columns" [rows]="rows()" (rowsChange)="rows.set(reconcile($event))" [newRow]="newRow" (lookupPicked)="onItemPicked($event)" />
         @if (errors()['lines']; as msg) {<p class="err" role="alert">{{ msg }}</p>}
       </erp-card>
+      <erp-form-actions>
+        <a erp-button [routerLink]="home()">Cancel</a>
+        <button erp-button variant="primary" type="button" data-save-request [loading]="submit.saving()" (click)="save()">Save {{ rfq() ? 'price request' : 'requisition' }}</button>
+      </erp-form-actions>
     </div>
   `,
   styles: `.err { margin: 0; padding: var(--sp-2) var(--sp-3); color: var(--danger); font-size: 13px; }`,
@@ -138,6 +141,9 @@ export class RequisitionFormPage {
   private readonly api = inject(ProcureApi);
   private readonly router = inject(Router);
   private readonly toast = inject(ToastService);
+  /** Set by the route: the same form asks vendors for prices without a requisition. */
+  readonly rfq = input(false);
+  protected readonly home = computed(() => (this.rfq() ? '/purchase/rfqs' : '/purchase/requisitions'));
   protected readonly lookups = inject(LookupApi);
   protected readonly submit = submitState();
   protected readonly errors = this.submit.errors;
@@ -171,6 +177,16 @@ export class RequisitionFormPage {
     });
     if (this.neededBy() && this.neededBy() < this.date()) errors['needed_by'] = 'This is before the date.';
     if (!this.submit.check(errors)) return;
+    if (this.rfq()) {
+      this.submit.run(
+        (key) => this.api.createRfq({ doc_date: this.date(), notes: opt(this.notes()), lines: requestLines(this.rows()) }, key),
+        (r) => {
+          this.toast.success(`Price request ${r.doc_no} saved`, 'Now enter what each vendor asks.');
+          void this.router.navigate(['/purchase/rfqs', r.id]);
+        },
+      );
+      return;
+    }
     this.submit.run(
       (key) => this.api.createRequisition({ doc_date: this.date(), needed_by: opt(this.neededBy()), notes: opt(this.notes()), lines: requestLines(this.rows()) }, key),
       (r) => {
@@ -185,23 +201,23 @@ export class RequisitionFormPage {
 @Component({
   selector: 'erp-requisition-detail-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, QtyPipe, ButtonComponent, CardComponent, DialogComponent, ErrorStateComponent, FactsComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent, SkeletonComponent, StatusStepperComponent],
+  imports: [QtyPipe, BadgeComponent, ButtonComponent, CardComponent, DialogComponent, ErrorStateComponent, FactsComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent, SkeletonComponent, StatusStepperComponent],
   template: `
     @if (state.error(); as err) {
-      <erp-page-header title="Requisition" />
+      <erp-page-header title="Requisition" back="/purchase/requisitions" backLabel="Requisitions" />
       <erp-error-state [problem]="err" (retry)="load()" />
     } @else if (!state.data()) {
-      <erp-page-header title="Requisition" />
+      <erp-page-header title="Requisition" back="/purchase/requisitions" backLabel="Requisitions" />
       <erp-card><erp-skeleton [lines]="5" height="24px" /></erp-card>
     } @else {
       @let r = state.data()!;
-      <erp-page-header [title]="'Requisition ' + r.doc_no" [subtitle]="r.notes">
-        <a erp-button routerLink="/purchase/requisitions">All requisitions</a>
+      <erp-page-header [title]="r.doc_no" [subtitle]="r.notes" back="/purchase/requisitions" backLabel="Requisitions">
+        <erp-badge header-badge [tone]="tone(r.status)">{{ name(r.status) }}</erp-badge>
         @for (a of actions(); track a) {
-          <button erp-button [variant]="a === 'cancel' ? 'danger' : 'secondary'" type="button" [loading]="busy() === a" (click)="ask(a)">{{ label(a) }}</button>
+          <button erp-button [attr.data-action]="a" [variant]="a === 'cancel' ? 'danger' : a === 'approve' || (a === 'submit' && !actions().includes('approve')) ? 'primary' : 'secondary'" type="button" [loading]="busy() === a" (click)="ask(a)">{{ label(a) }}</button>
         }
         @if (r.status === 'approved' && canRfq) {
-          <button erp-button variant="primary" type="button" [loading]="busy() === 'rfq'" (click)="makeRfq()">Ask vendors for prices</button>
+          <button erp-button variant="primary" type="button" data-make-rfq [loading]="busy() === 'rfq'" (click)="makeRfq()">Ask vendors for prices</button>
         }
       </erp-page-header>
       <div class="doc-stack">
@@ -211,14 +227,14 @@ export class RequisitionFormPage {
           <erp-facts [facts]="facts()" />
         </erp-card>
         <erp-card title="Items" [flush]="true">
-          <table class="erp-table">
+          <div class="scroll"><table class="erp-table">
             <thead><tr><th>Item</th><th class="num">Qty</th></tr></thead>
             <tbody>
               @for (l of r.lines ?? []; track l.id) {
-                <tr><td>{{ l.item_name }}</td><td class="num">{{ l.entered_qty | qty }}</td></tr>
+                <tr><td>{{ l.item_name }}</td><td class="num">{{ l.entered_qty | qty }} {{ codes()[l.entered_uom_id] }}</td></tr>
               }
             </tbody>
-          </table>
+          </table></div>
         </erp-card>
       </div>
     }
@@ -230,7 +246,7 @@ export class RequisitionFormPage {
       }
       <div dialog-footer>
         <button erp-button type="button" (click)="confirmOpen.set(false)">Go back</button>
-        <button erp-button [variant]="confirm() === 'cancel' ? 'danger' : 'primary'" type="button" [disabled]="confirm() === 'cancel' && !reason().trim()" (click)="run()">{{ confirm() ? label(confirm()!) : '' }}</button>
+        <button erp-button [variant]="confirm() === 'cancel' ? 'danger' : 'primary'" type="button" [disabled]="confirm() === 'cancel' && !reason().trim()" data-confirm (click)="run()">{{ confirm() ? label(confirm()!) : '' }}</button>
       </div>
     </erp-dialog>
   `,
@@ -245,6 +261,9 @@ export class RequisitionDetailPage {
   protected readonly canRfq = this.auth.can('purchase.rfq.create');
   protected readonly state = loadState<Requisition>();
   protected readonly steps = ['draft', 'submitted', 'approved', 'closed'];
+  protected readonly tone = statusTone;
+  protected readonly name = statusLabel;
+  protected readonly codes = unitCodes();
   protected readonly busy = signal<string | null>(null);
   protected readonly actionError = signal<ProblemDetails | null>(null);
   protected readonly confirm = signal<RequisitionAction | null>(null);
@@ -255,7 +274,7 @@ export class RequisitionDetailPage {
   );
   protected readonly facts = computed<[string, string][]>(() => {
     const r = this.state.data();
-    return r ? [['Status', statusLabel(r.status)], ['Date', dateOnly(r.doc_date)], ['Needed by', dateOnly(r.needed_by)], ['Notes', r.notes]] : [];
+    return r ? [['Date', dateOnly(r.doc_date)], ['Needed by', dateOnly(r.needed_by)]] : [];
   });
 
   constructor() {

@@ -316,6 +316,12 @@ export function toDeliver(l: Pick<OrderDetailLine, 'qty' | 'qty_delivered'>): st
   return left.gt(0) ? left.toString() : '0';
 }
 
+/** Share of `part` in `whole`, whole percent. */
+export function pct(part: string, whole: string): string {
+  const w = dec(whole || 0);
+  return w.gt(0) ? dec(part || 0).times(100).div(w).round(0, 1).toString() : '0';
+}
+
 @Injectable({ providedIn: 'root' })
 export class SalesDocsApi {
   private readonly api = inject(ApiClient);
@@ -417,6 +423,11 @@ export class SalesDocsApi {
 
   createPlan(invoiceId: string, body: InstallmentRequest): Observable<Plan> {
     return this.api.post<Plan>(`/sales/invoices/${invoiceId}/installments`, clean(body), { silent: true });
+  }
+
+  /** The plan's late fee on one late installment, once. */
+  chargeLateFee(installmentId: string, date: string): Observable<LateFeeResult> {
+    return this.api.post<LateFeeResult>(`/sales/installments/${installmentId}/late-fee`, { date }, { silent: true });
   }
 
   runLateFees(asOf: string): Observable<LateFeeResult[]> {

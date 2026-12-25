@@ -96,6 +96,39 @@ export interface StructureBody {
   lines: { component: string; default_value?: string; formula_override?: string }[];
 }
 
+/** POST /payroll/structures/preview: a salary worked out without saving anything. */
+export interface PreviewBody {
+  structure_id: string;
+  /** Takes the employee's attendance, salary, loans and tax so far, as a run would. */
+  employee_id?: string;
+  period_start?: string;
+  values?: Record<string, string>;
+  vars?: Record<string, string>;
+  inputs?: Record<string, string>;
+}
+export interface PreviewLine {
+  code: string;
+  name: string;
+  kind: string;
+  amount: string;
+  formula?: string;
+}
+export interface PreviewResult {
+  valid: boolean;
+  errors: { component?: string; code?: string; message: string; formula?: string }[] | null;
+  period_start?: string | null;
+  period_end?: string | null;
+  vars: Record<string, string> | null;
+  slip?: { lines: PreviewLine[] | null; gross: string; deductions: string; employer_contributions: string; net: string; taxable_gross: string; tax: string } | null;
+}
+/** When a pay group's periods start, close and are paid (payroll.Calendar). */
+export interface PayCalendar {
+  anchor_date?: string;
+  start_day?: number;
+  split_day?: number;
+  cutoff_days?: number;
+  pay_day_offset?: number;
+}
 export interface PayGroupBody {
   code: string;
   name: string;
@@ -105,6 +138,7 @@ export interface PayGroupBody {
   net_rounding: string;
   /** No attendance kept: only days marked absent or unpaid leave cut pay. */
   pay_without_attendance: boolean;
+  calendar?: PayCalendar;
 }
 
 /** A tax slab: tax = fixed + rate × (income − from). rate is a fraction (0.11 = 11%). */
@@ -129,6 +163,8 @@ export interface SalaryRevision {
   proposed_at: string;
   decided_at: string | null;
   decision_comment: string;
+  arrears_pay_date?: string | null;
+  arrears?: string | null;
 }
 
 export interface SalaryRecord {
@@ -148,6 +184,8 @@ export interface SalaryBody {
   values: Record<string, string>;
   rate?: string;
   reason?: string;
+  /** Needed when the change starts in a period already paid: the difference goes in the run of this date. */
+  arrears_pay_date?: string;
 }
 
 export interface LoanRow {
@@ -290,6 +328,9 @@ export function missingPayroll(components: PayComponent[], structures: Structure
   };
 }
 
+const salaryBody = (b: SalaryBody) =>
+  clean({ ...b, effective_from: rfc3339(b.effective_from), arrears_pay_date: b.arrears_pay_date ? rfc3339(b.arrears_pay_date) : undefined });
+
 @Injectable({ providedIn: 'root' })
 export class PaySetupApi {
   private readonly api = inject(ApiClient);
@@ -314,6 +355,9 @@ export class PaySetupApi {
     return this.api.post<{ id: string }>('/payroll/structures', clean(body), { silent: true });
   }
 
+  preview(body: PreviewBody): Observable<PreviewResult> {
+    return this.api.post<PreviewResult>('/payroll/structures/preview', clean({ ...body, period_start: body.period_start ? rfc3339(body.period_start) : undefined }), { silent: true });
+  }
   addPayGroup(body: PayGroupBody): Observable<{ id: string }> {
     return this.api.post<{ id: string }>('/payroll/pay-groups', body, { silent: true });
   }
@@ -337,12 +381,12 @@ export class PaySetupApi {
     return steps.length ? concat(...steps).pipe(toArray(), map((r) => r.length)) : of(0);
   }
 
-  revisions(status: string | null, cursor: string | null): Observable<Page<SalaryRevision>> {
-    return this.api.list<SalaryRevision>('/payroll/salary-revisions', { status: status || null, cursor, limit: 50 }, { silent: true });
+  revisions(status: string | null, cursor: string | null, employeeId: string | null = null): Observable<Page<SalaryRevision>> {
+    return this.api.list<SalaryRevision>('/payroll/salary-revisions', { status: status || null, employee_id: employeeId, cursor, limit: 50 }, { silent: true });
   }
 
   proposeRevision(body: SalaryBody): Observable<SalaryRevision> {
-    return this.api.post<SalaryRevision>('/payroll/salary-revisions', clean({ ...body, effective_from: rfc3339(body.effective_from) }), { silent: true });
+    return this.api.post<SalaryRevision>('/payroll/salary-revisions', salaryBody(body), { silent: true });
   }
 
   decideRevision(id: string, approve: boolean, comment: string): Observable<SalaryRevision> {
@@ -354,7 +398,7 @@ export class PaySetupApi {
   }
 
   setSalary(body: SalaryBody): Observable<{ arrears: string }> {
-    return this.api.post<{ arrears: string }>('/payroll/salaries', clean({ ...body, effective_from: rfc3339(body.effective_from) }), { silent: true });
+    return this.api.post<{ arrears: string }>('/payroll/salaries', salaryBody(body), { silent: true });
   }
 
   loans(status: string | null, cursor: string | null): Observable<Page<LoanRow>> {

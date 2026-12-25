@@ -43,12 +43,15 @@ import { Terminal } from './pos.api';
       max-inline-size: 760px;
       margin: 8vh auto;
       padding: var(--sp-6);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-lg);
       display: grid;
       gap: var(--sp-3);
     }
     h1 {
       margin: 0;
-      font-size: 24px;
+      font-size: 20px;
     }
     .grid {
       display: grid;
@@ -112,12 +115,15 @@ export class PosTerminalPickComponent {
       max-inline-size: 480px;
       margin: 8vh auto;
       padding: var(--sp-6);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-lg);
       display: grid;
       gap: var(--sp-3);
     }
     h1 {
       margin: 0;
-      font-size: 24px;
+      font-size: 20px;
     }
   `,
 })

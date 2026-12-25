@@ -1,13 +1,15 @@
-import { ChangeDetectionStrategy, Component, effect, inject, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { TranslocoPipe } from '@jsverse/transloco';
+import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
 import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { translator } from '../../core/i18n/translator';
 import { ToastService } from '../../core/notify/toast.service';
-import { GiftCard, PosApi } from '../../pos/pos.api';
-import { ButtonComponent, CardComponent, DecimalInputComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent } from '../../shared/ui';
+import { GiftCard, LoyaltyAccount, PosApi } from '../../pos/pos.api';
+import { AutocompleteComponent, ButtonComponent, CardComponent, DecimalInputComponent, FactsComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent } from '../../shared/ui';
+import { LookupApi, PartyRef, partyDetail, partyLabel } from '../../shared/data/lookup.api';
+import { trimZeros } from '../../shared/util/doc-lines';
 import { dec, formatMoney } from '../../shared/util/decimal';
-import { SETTINGS_FORM_STYLES } from './settings-shared';
 
 /** What the programme form holds; numbers as typed. */
 export interface ProgramDraft {
@@ -40,13 +42,22 @@ export function pointsFor(p: ProgramDraft, amount: string): string {
 @Component({
   selector: 'erp-loyalty-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoPipe, ButtonComponent, CardComponent, DecimalInputComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent],
-  styles: [SETTINGS_FORM_STYLES, `.table-actions { display: flex; gap: var(--sp-2); justify-content: flex-end; margin-top: var(--sp-3); }`],
+  imports: [TranslocoPipe, AutocompleteComponent, ButtonComponent, CardComponent, DecimalInputComponent, FactsComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent],
+  styles: `
+    .two { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: var(--sp-4); align-items: start; }
+    .fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: var(--sp-4); }
+    .check { display: flex; gap: var(--sp-2); align-items: center; margin-top: var(--sp-4); }
+    .note { margin-top: var(--sp-4); }
+    .foot { display: flex; justify-content: flex-end; gap: var(--sp-2); margin-top: var(--sp-4); }
+    .find { display: flex; gap: var(--sp-2); align-items: flex-end; }
+    .find > :first-child { flex: 1; min-width: 0; }
+    .found { margin-top: var(--sp-4); }
+  `,
   template: `
     <erp-page-header [title]="'settings.loyalty.title' | transloco" [subtitle]="'settings.loyalty.subtitle' | transloco" />
-    <div class="doc-stack">
+    <div class="two">
       <erp-card [title]="'settings.loyalty.program' | transloco">
-        <div class="doc-head">
+        <div class="fields">
           <erp-form-field [label]="'settings.loyalty.perUnit' | transloco" [required]="true" [hint]="'settings.loyalty.perUnitHint' | transloco">
             <erp-decimal-input [precision]="4" [value]="p().points_per_unit" (valueChange)="set({ points_per_unit: $event })" [ariaLabel]="'settings.loyalty.perUnit' | transloco" />
           </erp-form-field>
@@ -56,39 +67,48 @@ export function pointsFor(p: ProgramDraft, amount: string): string {
           <erp-form-field [label]="'settings.loyalty.minRedeem' | transloco">
             <erp-decimal-input [precision]="0" [value]="p().min_redeem_points" (valueChange)="set({ min_redeem_points: $event })" [ariaLabel]="'settings.loyalty.minRedeem' | transloco" />
           </erp-form-field>
-          <label class="check">
-            <input type="checkbox" [checked]="p().is_active" (change)="set({ is_active: $any($event.target).checked })" />
-            {{ 'settings.loyalty.active' | transloco }}
-          </label>
         </div>
-        <p class="muted">{{ 'settings.loyalty.example' | transloco: { points: example(), value: exampleValue() } }}</p>
+        <label class="check"><input type="checkbox" [checked]="p().is_active" (change)="set({ is_active: $any($event.target).checked })" /> {{ 'settings.loyalty.active' | transloco }}</label>
         @if (problem(); as k) {
-          <p class="muted">{{ 'settings.loyalty.problems.' + k | transloco }}</p>
+          <div class="note note-warning">{{ 'settings.loyalty.problems.' + k | transloco }}</div>
+        } @else {
+          <div class="note note-info">{{ 'settings.loyalty.example' | transloco: { points: example(), value: exampleValue() } }}</div>
         }
         <erp-problem-note [problem]="saveError()" />
-        <div class="table-actions">
-          <button erp-button variant="primary" type="button" [disabled]="saving() || !!problem()" (click)="save()">{{ 'common.save' | transloco }}</button>
+        <div class="foot">
+          <button erp-button variant="primary" type="button" data-save-loyalty [loading]="saving()" [disabled]="!!problem()" (click)="save()">{{ 'common.save' | transloco }}</button>
         </div>
       </erp-card>
-      <erp-card [title]="'settings.loyalty.cards' | transloco">
-        <div class="doc-head">
-          <erp-form-field [label]="'settings.loyalty.cardNumber' | transloco">
-            <erp-input [value]="code()" (valueChange)="code.set($event)" [ariaLabel]="'settings.loyalty.cardNumber' | transloco" />
-          </erp-form-field>
-        </div>
-        @if (card(); as c) {
-          <p data-card>{{ 'settings.loyalty.cardLine' | transloco: { code: c.code, issued: money(c.issued_amount), balance: money(c.balance), status: ('settings.loyalty.status.' + c.status | transloco) } }}</p>
-        }
-        <erp-problem-note [problem]="cardError()" />
-        <div class="table-actions">
-          <button erp-button type="button" [disabled]="!code().trim()" (click)="find()">{{ 'settings.loyalty.find' | transloco }}</button>
+      <div class="doc-stack">
+        <erp-card [title]="'settings.loyalty.cards' | transloco">
+          <div class="find">
+            <erp-form-field [label]="'settings.loyalty.cardNumber' | transloco">
+              <erp-input [value]="code()" (valueChange)="code.set($event)" (enter)="find()" [ariaLabel]="'settings.loyalty.cardNumber' | transloco" />
+            </erp-form-field>
+            <button erp-button type="button" [disabled]="!code().trim()" (click)="find()">{{ 'settings.loyalty.find' | transloco }}</button>
+          </div>
           @if (card(); as c) {
-            <button erp-button [variant]="c.status === 'active' ? 'danger' : 'secondary'" type="button" (click)="toggleCard(c)">
-              {{ (c.status === 'active' ? 'settings.loyalty.block' : 'settings.loyalty.unblock') | transloco }}
-            </button>
+            <div class="found" data-card><erp-facts [facts]="cardFacts()" /></div>
+            <div class="foot">
+              <button erp-button [variant]="c.status === 'active' ? 'danger' : 'secondary'" type="button" (click)="toggleCard(c)">
+                {{ (c.status === 'active' ? 'settings.loyalty.block' : 'settings.loyalty.unblock') | transloco }}
+              </button>
+            </div>
           }
-        </div>
-      </erp-card>
+          <erp-problem-note [problem]="cardError()" />
+        </erp-card>
+        @if (canFindCustomer) {
+          <erp-card [title]="'settings.loyalty.customer' | transloco">
+            <erp-form-field [label]="'settings.loyalty.customerName' | transloco">
+              <erp-autocomplete [search]="lookups.searchCustomers" [display]="partyLabel" [detail]="partyDetail" [selected]="customer()" (selectedChange)="points($any($event))" [ariaLabel]="'settings.loyalty.customerName' | transloco" />
+            </erp-form-field>
+            @if (account(); as a) {
+              <div class="found" data-points><erp-facts [facts]="pointFacts()" /></div>
+            }
+            <erp-problem-note [problem]="pointsError()" />
+          </erp-card>
+        }
+      </div>
     </div>
   `,
 })
@@ -105,6 +125,42 @@ export class LoyaltyPage {
   protected readonly card = signal<GiftCard | null>(null);
   protected readonly cardError = signal<ProblemDetails | null>(null);
 
+  protected readonly lookups = inject(LookupApi);
+  protected readonly partyLabel = partyLabel;
+  protected readonly partyDetail = partyDetail;
+  protected readonly canFindCustomer = inject(AuthStore).can('core.customer.view');
+  protected readonly customer = signal<PartyRef | null>(null);
+  protected readonly account = signal<LoyaltyAccount | null>(null);
+  protected readonly pointsError = signal<ProblemDetails | null>(null);
+  protected readonly cardFacts = computed<[string, string][]>(() => {
+    const c = this.card();
+    const t = this.t();
+    if (!c) return [];
+    return [
+      [t('settings.loyalty.balance'), formatMoney(c.balance)],
+      [t('settings.loyalty.issued'), formatMoney(c.issued_amount)],
+      [t('settings.field.status'), t('settings.loyalty.status.' + c.status)],
+      [t('settings.loyalty.expires'), c.expires_on?.slice(0, 10) ?? t('settings.loyalty.never')],
+    ];
+  });
+  protected readonly pointFacts = computed<[string, string][]>(() => {
+    const a = this.account();
+    const t = this.t();
+    if (!a) return [];
+    return [
+      [t('settings.loyalty.pointsNow'), trimZeros(a.points)],
+      [t('settings.loyalty.worth'), formatMoney(a.value)],
+    ];
+  });
+
+  protected points(p: PartyRef | null): void {
+    this.customer.set(p);
+    this.account.set(null);
+    this.pointsError.set(null);
+    if (!p) return;
+    this.api.loyaltyAccount(p.id).subscribe({ next: (a) => this.account.set(a), error: (e: unknown) => this.pointsError.set(toProblem(e)) });
+  }
+
   protected problem(): string | null {
     return programProblem(this.p());
   }
@@ -113,9 +169,6 @@ export class LoyaltyPage {
   }
   protected exampleValue(): string {
     return formatMoney(dec(this.example()).times(dec(this.p().point_value || '0')).toFixed(2));
-  }
-  protected money(v: string): string {
-    return formatMoney(v);
   }
 
   constructor() {

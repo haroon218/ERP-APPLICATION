@@ -11,7 +11,9 @@
       "card": "Card",
       "cheque": "Cheque",
       "wallet": "Mobile wallet"
-    }
+    },
+    "loadMore": "Load more",
+    "loadedN": "{{ n }} loaded"
   },
   "lang": {
     "label": "Language"
@@ -58,7 +60,9 @@
     "dark": "Dark",
     "language": "Language",
     "quickActions": "Create",
-    "switchCompany": "Switch company"
+    "switchCompany": "Switch company",
+    "myAccount": "My account",
+    "markAllRead": "Mark all as read"
   },
   "palette": {
     "title": "Command palette",
@@ -134,7 +138,6 @@
       "writeOff": "Write Off",
       "unpack": "Unpack",
       "onApproval": "On Approval",
-      "lendCash": "Lend Cash",
       "invoices": "Invoices",
       "returns": "Returns",
       "expenses": "Expenses",
@@ -199,7 +202,18 @@
       "subcontracting": "Subcontracting",
       "recipes": "Recipes",
       "workCenters": "Work Centers",
-      "routings": "Routings"
+      "routings": "Routings",
+      "offlineReceipts": "Offline Receipts",
+      "signinSecurity": "Sign-in Security",
+      "auditLog": "Audit Log",
+      "backgroundJobs": "Background Jobs",
+      "categoriesAndBrands": "Categories and Brands",
+      "stockAdjustments": "Stock Adjustments",
+      "goodsReceipts": "Goods Receipts",
+      "gate": "Gate",
+      "qualityCheck": "Quality Check",
+      "kits": "Kits",
+      "cashLent": "Cash Lent"
     },
     "sub": {
       "everyday": "Everyday",
@@ -313,5 +327,65 @@
     "needTenant": "Enter your company account name.",
     "needEmail": "Enter a valid email address.",
     "needPassword": "Enter your password."
+  },
+  "mfa": {
+    "title": "Two-factor sign-in",
+    "help": "Asks for a code from your phone as well as the password, so a stolen password is not enough.",
+    "on": "On",
+    "off": "Off",
+    "since": "On since {{ date }}",
+    "left": "{{ n }} recovery codes left",
+    "required": "Your company asks everyone in your role to use it.",
+    "turnOn": "Turn on",
+    "turnOff": "Turn off",
+    "turnOffText": "Only your password will protect your account. Enter a code to confirm.",
+    "newCodes": "New recovery codes",
+    "newCodesText": "Your old recovery codes stop working. Enter a code to confirm.",
+    "setupTitle": "Set up two-factor sign-in",
+    "setupSub": "Your company asks for it. It takes a minute.",
+    "codeTitle": "Enter your code",
+    "codeSub": "Open the authenticator app on your phone and type the code it shows.",
+    "step1": "Install an authenticator app on your phone, such as Google Authenticator or Microsoft Authenticator.",
+    "step2": "Add an account in the app and type this key.",
+    "step3": "Type the 6 digits the app shows.",
+    "openApp": "On this phone: open the app",
+    "recoveryTitle": "Keep these recovery codes",
+    "recoveryHint": "Each one signs you in once if you lose your phone. They are not shown again.",
+    "copyCodes": "Copy codes",
+    "saved": "I have saved them",
+    "code": "Code",
+    "codeHint": "6 digits from the authenticator app.",
+    "codeHintRecovery": "6 digits from the app. Phone lost? Type a recovery code.",
+    "needCode": "Enter the 6 digits from the app.",
+    "verify": "Continue",
+    "restart": "Sign in as someone else",
+    "wrong": "The code is not correct",
+    "wrongDetail": "Wait for the next code and check the time on your phone.",
+    "expired": "That took too long. Sign in again.",
+    "nowOn": "Two-factor sign-in is on",
+    "nowOff": "Two-factor sign-in is off"
+  },
+  "account": {
+    "title": "My account",
+    "sub": "How you sign in and approve",
+    "person": "You",
+    "personHelp": "Your administrator changes these in Settings, Users.",
+    "name": "Name",
+    "passwordHelp": "Ask your administrator to set a new one.",
+    "pin": "Supervisor PIN",
+    "pinHelp": "Typed at a colleague's register to allow a discount, a refund or a void.",
+    "pinSet": "Set",
+    "pinNone": "Not set",
+    "pinAdd": "Set a PIN",
+    "pinChange": "Change PIN",
+    "pinLocked": "Locked until {{ time }} after wrong tries.",
+    "pinCurrent": "Current PIN",
+    "pinNew": "New PIN",
+    "pinAgain": "New PIN again",
+    "pinShape": "4 to 6 digits.",
+    "pinDiffers": "The two PINs are not the same.",
+    "needPin": "Enter your current PIN.",
+    "yourPassword": "Your password",
+    "pinSaved": "Supervisor PIN saved"
   }
 }

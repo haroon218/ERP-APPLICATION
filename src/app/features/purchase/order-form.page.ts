@@ -66,10 +66,7 @@ export function orderBody(vendorId: string, warehouseId: string, docDate: string
     SkeletonComponent,
   ],
   template: `
-    <erp-page-header [title]="id() ? 'Edit purchase order' : 'New purchase order'" subtitle="Saved as a draft. Submit it for approval when it is ready.">
-      <a erp-button [routerLink]="id() ? ['/purchase/orders', id()] : '/purchase/orders'">Cancel</a>
-      <button erp-button variant="primary" type="button" [loading]="submit.saving()" (click)="save()">Save <kbd>Ctrl S</kbd></button>
-    </erp-page-header>
+    <erp-page-header [title]="id() ? 'Edit purchase order' : 'New purchase order'" subtitle="Saved as a draft, then approved and received" [back]="id() ? ['/purchase/orders', id()] : '/purchase/orders'" [backLabel]="id() ? 'Purchase order' : 'Purchase orders'" />
 
     @if (loadError(); as err) {
       <erp-error-state [problem]="err" (retry)="load()" />
@@ -98,7 +95,7 @@ export function orderBody(vendorId: string, warehouseId: string, docDate: string
               </erp-form-field>
             </div>
           </erp-card>
-          <erp-card title="Items" [flush]="true">
+          <erp-card title="Items" subtitle="The price starts at the last cost" [flush]="true">
             <erp-line-grid [columns]="columns" [rows]="rows()" (rowsChange)="setRows($event)" [newRow]="newRow" (lookupPicked)="onItemPicked($event)" />
             @if (errors()['lines']; as msg) {
               <p class="line-error" role="alert">{{ msg }}</p>
@@ -108,12 +105,13 @@ export function orderBody(vendorId: string, warehouseId: string, docDate: string
         <erp-card title="Total">
           <div class="doc-stack">
             <dl class="totals">
-              <dt>Lines</dt>
+              <dt>Items</dt>
               <dd>{{ filled() }}</dd>
-              <dt class="grand">Order total</dt>
+              <dt class="grand">Before tax</dt>
               <dd class="grand">{{ total() | money: 2 : ctx.currency() }}</dd>
             </dl>
-            <button erp-button variant="primary" size="lg" type="button" [loading]="submit.saving()" (click)="save()">Save order</button>
+            <button erp-button variant="primary" size="lg" type="button" data-save-order [loading]="submit.saving()" (click)="save()">Save order <kbd>Ctrl S</kbd></button>
+            <a erp-button [routerLink]="id() ? ['/purchase/orders', id()] : '/purchase/orders'">Cancel</a>
           </div>
         </erp-card>
       </div>

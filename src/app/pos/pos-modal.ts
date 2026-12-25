@@ -1,17 +1,18 @@
 import { ChangeDetectionStrategy, Component, input, output } from '@angular/core';
 import { TranslocoPipe } from '@jsverse/transloco';
+import { IconComponent } from '../shared/ui/icon';
 
 /** A register dialog: no PrimeNG, 48 px targets. Escape is handled by the page's shortcuts. */
 @Component({
   selector: 'pos-modal',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoPipe],
+  imports: [TranslocoPipe, IconComponent],
   template: `
     <div class="scrim" (click)="closed.emit()"></div>
     <section class="modal" role="dialog" aria-modal="true" [attr.aria-label]="heading()" [style.inline-size]="width()">
       <header>
         <h2>{{ heading() }}</h2>
-        <button type="button" class="x" (click)="closed.emit()" [attr.aria-label]="'pos.close' | transloco">×</button>
+        <button type="button" class="x" (click)="closed.emit()" [attr.aria-label]="'pos.close' | transloco"><erp-icon name="x" /></button>
       </header>
       <div class="body"><ng-content /></div>
     </section>
@@ -20,7 +21,7 @@ import { TranslocoPipe } from '@jsverse/transloco';
     .scrim {
       position: fixed;
       inset: 0;
-      background: rgb(0 0 0 / 0.45);
+      background: rgb(10 18 38 / 0.5);
       z-index: 50;
     }
     .modal {
@@ -34,14 +35,15 @@ import { TranslocoPipe } from '@jsverse/transloco';
       background: var(--surface);
       color: var(--text);
       border-radius: var(--r-lg);
-      box-shadow: 0 12px 40px rgb(0 0 0 / 0.3);
+      box-shadow: var(--shadow-3);
       z-index: 51;
     }
     header {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: var(--sp-3) var(--sp-4);
+      padding-block: 6px;
+      padding-inline: 20px 6px;
       border-block-end: 1px solid var(--border);
       position: sticky;
       inset-block-start: 0;
@@ -49,7 +51,8 @@ import { TranslocoPipe } from '@jsverse/transloco';
     }
     h2 {
       margin: 0;
-      font-size: 18px;
+      font-size: 17px;
+      font-weight: 600;
     }
     .x {
       inline-size: 48px;
@@ -57,11 +60,12 @@ import { TranslocoPipe } from '@jsverse/transloco';
       border: 0;
       background: transparent;
       color: var(--text);
-      font-size: 28px;
+      display: grid;
+      place-items: center;
       cursor: pointer;
     }
     .body {
-      padding: var(--sp-4);
+      padding: 16px 20px 20px;
     }
   `,
 })

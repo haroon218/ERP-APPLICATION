@@ -4,7 +4,7 @@ import { ContextStore } from '../../core/context/context.store';
 import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { translator } from '../../core/i18n/translator';
 import { ToastService } from '../../core/notify/toast.service';
-import { ButtonComponent, CardComponent, DecimalInputComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent } from '../../shared/ui';
+import { ButtonComponent, CardComponent, DialogComponent, IconComponent, DecimalInputComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent } from '../../shared/ui';
 import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
 import { formatMoney } from '../../shared/util/decimal';
 import { loadState } from '../../shared/util/load';
@@ -21,13 +21,39 @@ const blankRider = () => ({ id: '', name: '', phone: '', is_active: true });
 @Component({
   selector: 'erp-delivery-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoPipe, ButtonComponent, CardComponent, DecimalInputComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent, DataGridComponent],
-  styles: [SETTINGS_FORM_STYLES, `.table-actions { display: flex; gap: var(--sp-2); justify-content: flex-end; margin-top: var(--sp-3); }`],
+  imports: [TranslocoPipe, ButtonComponent, CardComponent, DialogComponent, IconComponent, DecimalInputComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent, DataGridComponent],
+  styles: [SETTINGS_FORM_STYLES, `.stack { display: grid; gap: var(--sp-4); } .check { margin-top: 0; }`],
   template: `
     <erp-page-header [title]="'settings.delivery.title' | transloco" [subtitle]="'settings.delivery.subtitle' | transloco" />
     <div class="doc-stack">
-      <erp-card [title]="(z().id ? 'settings.delivery.editZone' : 'settings.delivery.addZone') | transloco">
-        <div class="doc-head">
+      <erp-card [flush]="true" [title]="'settings.delivery.zones' | transloco">
+        <button card-actions erp-button size="sm" type="button" (click)="addZone()"><erp-icon name="plus" [size]="14" /> {{ 'settings.delivery.addZone' | transloco }}</button>
+        <erp-data-grid
+          [columns]="zoneColumns()"
+          [rows]="zones.data() ?? []"
+          [loading]="zones.loading()"
+          [error]="zones.error()"
+          [emptyTitle]="'settings.delivery.noZones' | transloco"
+          (retry)="load()"
+          (rowClick)="editZone($event)"
+        />
+      </erp-card>
+
+      <erp-card [flush]="true" [title]="'settings.delivery.riders' | transloco">
+        <button card-actions erp-button size="sm" type="button" (click)="addRider()"><erp-icon name="plus" [size]="14" /> {{ 'settings.delivery.addRider' | transloco }}</button>
+        <erp-data-grid
+          [columns]="riderColumns()"
+          [rows]="riders.data() ?? []"
+          [loading]="riders.loading()"
+          [error]="riders.error()"
+          [emptyTitle]="'settings.delivery.noRiders' | transloco"
+          (retry)="load()"
+          (rowClick)="editRider($event)"
+        />
+      </erp-card>
+    </div>
+    <erp-dialog [side]="true" width="420px" [visible]="open() === 'Zone'" (visibleChange)="!$event && open.set('')" [title]="(z().id ? 'settings.delivery.editZone' : 'settings.delivery.addZone') | transloco">
+        <div class="stack">
           <erp-form-field [label]="'settings.delivery.zone' | transloco" [required]="true" [hint]="'settings.delivery.zoneHint' | transloco">
             <erp-input [value]="z().name" (valueChange)="setZ('name', $event)" [ariaLabel]="'settings.delivery.zone' | transloco" />
           </erp-form-field>
@@ -43,29 +69,13 @@ const blankRider = () => ({ id: '', name: '', phone: '', is_active: true });
           </label>
         </div>
         <erp-problem-note [problem]="zoneError()" />
-        <div class="table-actions">
-          @if (z().id) {
-            <button erp-button type="button" (click)="z.set(blankZone())">{{ 'common.cancel' | transloco }}</button>
-          }
-          <button erp-button variant="primary" type="button" [disabled]="saving() || !z().name.trim()" (click)="saveZone()">
-            {{ (z().id ? 'common.save' : 'settings.delivery.addZone') | transloco }}
-          </button>
-        </div>
-      </erp-card>
-      <erp-card [flush]="true">
-        <erp-data-grid
-          [columns]="zoneColumns()"
-          [rows]="zones.data() ?? []"
-          [loading]="zones.loading()"
-          [error]="zones.error()"
-          [emptyTitle]="'settings.delivery.noZones' | transloco"
-          (retry)="load()"
-          (rowClick)="editZone($event)"
-        />
-      </erp-card>
-
-      <erp-card [title]="(r().id ? 'settings.delivery.editRider' : 'settings.delivery.addRider') | transloco">
-        <div class="doc-head">
+        <ng-container dialog-footer>
+          <button erp-button type="button" (click)="open.set('')">{{ 'common.cancel' | transloco }}</button>
+          <button erp-button variant="primary" type="button" [disabled]="saving() || !z().name.trim()" (click)="saveZone()">{{ 'common.save' | transloco }}</button>
+        </ng-container>
+      </erp-dialog>
+      <erp-dialog [side]="true" width="420px" [visible]="open() === 'Rider'" (visibleChange)="!$event && open.set('')" [title]="(r().id ? 'settings.delivery.editRider' : 'settings.delivery.addRider') | transloco">
+        <div class="stack">
           <erp-form-field [label]="'settings.delivery.rider' | transloco" [required]="true">
             <erp-input [value]="r().name" (valueChange)="setR('name', $event)" [ariaLabel]="'settings.delivery.rider' | transloco" />
           </erp-form-field>
@@ -78,27 +88,11 @@ const blankRider = () => ({ id: '', name: '', phone: '', is_active: true });
           </label>
         </div>
         <erp-problem-note [problem]="riderError()" />
-        <div class="table-actions">
-          @if (r().id) {
-            <button erp-button type="button" (click)="r.set(blankRider())">{{ 'common.cancel' | transloco }}</button>
-          }
-          <button erp-button variant="primary" type="button" [disabled]="saving() || !r().name.trim()" (click)="saveRider()">
-            {{ (r().id ? 'common.save' : 'settings.delivery.addRider') | transloco }}
-          </button>
-        </div>
-      </erp-card>
-      <erp-card [flush]="true">
-        <erp-data-grid
-          [columns]="riderColumns()"
-          [rows]="riders.data() ?? []"
-          [loading]="riders.loading()"
-          [error]="riders.error()"
-          [emptyTitle]="'settings.delivery.noRiders' | transloco"
-          (retry)="load()"
-          (rowClick)="editRider($event)"
-        />
-      </erp-card>
-    </div>
+        <ng-container dialog-footer>
+          <button erp-button type="button" (click)="open.set('')">{{ 'common.cancel' | transloco }}</button>
+          <button erp-button variant="primary" type="button" [disabled]="saving() || !r().name.trim()" (click)="saveRider()">{{ 'common.save' | transloco }}</button>
+        </ng-container>
+      </erp-dialog>
   `,
 })
 export class DeliveryPage {
@@ -107,8 +101,7 @@ export class DeliveryPage {
   private readonly toast = inject(ToastService);
   private readonly t = translator('settings');
 
-  protected readonly blankZone = blankZone;
-  protected readonly blankRider = blankRider;
+  protected readonly open = signal<'' | 'Zone' | 'Rider'>('');
   protected readonly zones = loadState<DeliveryZone[]>();
   protected readonly riders = loadState<Rider[]>();
   protected readonly z = signal(blankZone());
@@ -158,12 +151,26 @@ export class DeliveryPage {
     this.r.update((v) => ({ ...v, [key]: value }));
   }
 
+  protected addZone(): void {
+    this.zoneError.set(null);
+    this.z.set(blankZone());
+    this.open.set('Zone');
+  }
+
+  protected addRider(): void {
+    this.riderError.set(null);
+    this.r.set(blankRider());
+    this.open.set('Rider');
+  }
+
   protected editZone(z: DeliveryZone): void {
+    this.open.set('Zone');
     this.zoneError.set(null);
     this.z.set({ id: z.id, name: z.name, charge: z.charge, free_above: z.free_above ?? '', is_active: z.is_active });
   }
 
   protected editRider(r: Rider): void {
+    this.open.set('Rider');
     this.riderError.set(null);
     this.r.set({ id: r.id, name: r.name, phone: r.phone, is_active: r.is_active });
   }
@@ -176,7 +183,7 @@ export class DeliveryPage {
     this.api.saveZone(id || null, { name: name.trim(), charge: charge || '0', free_above: free_above || null, is_active }).subscribe({
       next: (z) => {
         this.toast.success(this.t()('settings.delivery.zoneSaved', { name: z.name }));
-        this.z.set(blankZone());
+        this.open.set('');
         this.saving.set(false);
         this.load();
       },
@@ -195,7 +202,7 @@ export class DeliveryPage {
     this.api.saveRider(id || null, { name: name.trim(), phone: phone.trim() || undefined, is_active }).subscribe({
       next: (r) => {
         this.toast.success(this.t()('settings.delivery.riderSaved', { name: r.name }));
-        this.r.set(blankRider());
+        this.open.set('');
         this.saving.set(false);
         this.load();
       },
