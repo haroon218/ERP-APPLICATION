@@ -301,9 +301,11 @@ export class BillNewPage {
     this.submit.reset();
     if (!v) return this.open.set(null);
     this.open.run(
-      this.api.grns({ vendor_id: v.id, status: 'posted' }).pipe(
+      // The accepted part of a receipt can be billed while the rest still waits for its check.
+      forkJoin(['posted', 'qc_pending'].map((status) => this.api.grns({ vendor_id: v.id, status }))).pipe(
+        map((pages) => ({ data: pages.flatMap((p) => p.data.slice(0, 40)) })),
         // The list says nothing about billing, so each receipt is read. ponytail: the newest 40 (and the one asked for).
-        map((p) => [...new Set([this.grn(), ...p.data.slice(0, 40).map((g) => g.id)].filter(Boolean))]),
+        map((p) => [...new Set([this.grn(), ...p.data.map((g) => g.id)].filter(Boolean))]),
         switchMap((ids) => (ids.length ? forkJoin(ids.map((id) => this.api.grn(id))) : of([]))),
         map((grns) => grns.filter((g) => g.vendor_id === v.id && billRows(g, null).length > 0)),
         switchMap((grns) => {

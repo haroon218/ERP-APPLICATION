@@ -34,6 +34,15 @@ export interface Run {
 }
 
 /** GET /payroll/pay-groups row. */
+/** When the periods of a pay group start, close and are paid. */
+export interface PayCalendar {
+  anchor_date?: string;
+  start_day?: number;
+  split_day?: number;
+  cutoff_days?: number;
+  pay_day_offset?: number;
+}
+
 export interface PayGroup {
   id: string;
   code: string;
@@ -43,6 +52,8 @@ export interface PayGroup {
   tax_year_start_month: number;
   net_rounding: string;
   pay_without_attendance?: boolean;
+  calendar?: PayCalendar | null;
+  is_active: boolean;
   version: number;
 }
 

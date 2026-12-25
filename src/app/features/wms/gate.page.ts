@@ -8,53 +8,24 @@ import {
   CardComponent,
   DialogComponent,
   EmptyStateComponent,
+  ErrorStateComponent,
   FormFieldComponent,
   IconComponent,
   InputComponent,
   PageHeaderComponent,
   ProblemNoteComponent,
   SelectComponent,
+  SkeletonComponent,
 } from '../../shared/ui';
 import { opt } from '../../shared/util/body';
+import { listState } from '../../shared/util/load';
 import { submitState } from '../../shared/util/submit';
-import { AsnRow, WmsApi, WmsWarehouse } from './wms.api';
-
-/** A vehicle registered at the gate. The server has no list of them, so this device keeps its own. */
-export interface GateRow {
-  id: string;
-  doc_no: string;
-  warehouse_id: string;
-  vehicle_no: string;
-  driver: string;
-  phone: string;
-  delivery: string;
-  notes: string;
-  in: string;
-  out: string;
-}
-
-const KEY = 'erp.wms.gate';
-/** Vehicles that left longer ago than this are dropped from the device. */
-const KEEP_DAYS = 14;
-
-/** The rows worth keeping: every vehicle still inside, and those that left lately. */
-export function keepGate(rows: GateRow[], now: Date): GateRow[] {
-  const oldest = new Date(now.getTime() - KEEP_DAYS * 86_400_000).toISOString();
-  return rows.filter((r) => !r.out || r.out >= oldest);
-}
+import { AsnRow, GateRow, WmsApi, WmsWarehouse } from './wms.api';
 
 /** "2 h 05 min" between two moments. */
 export function stayText(from: string, to: string): string {
   const min = Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 60_000));
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')} min`;
-}
-
-function read(): GateRow[] {
-  try {
-    return JSON.parse(localStorage.getItem(KEY) ?? '[]') as GateRow[];
-  } catch {
-    return [];
-  }
 }
 
 /** The gate: vehicles that came in, and letting them out again. */
@@ -68,12 +39,14 @@ function read(): GateRow[] {
     CardComponent,
     DialogComponent,
     EmptyStateComponent,
+    ErrorStateComponent,
     FormFieldComponent,
     IconComponent,
     InputComponent,
     PageHeaderComponent,
     ProblemNoteComponent,
     SelectComponent,
+    SkeletonComponent,
   ],
   template: `
     <erp-page-header title="Gate" subtitle="Vehicles coming in and going out">
@@ -84,20 +57,24 @@ function read(): GateRow[] {
 
     <div class="doc-stack">
       <erp-problem-note [problem]="outSubmit.problem()" />
-      <erp-card [title]="'Inside now (' + inside().length + ')'" [flush]="true">
-        @if (!inside().length) {
+      <erp-card [title]="'Inside now' + (inside.rows().length ? ' (' + inside.rows().length + (inside.hasMore() ? '+' : '') + ')' : '')" [flush]="true">
+        @if (inside.error(); as err) {
+          <erp-error-state [problem]="err" (retry)="reload()" />
+        } @else if (inside.loading() && !inside.rows().length) {
+          <div class="pad"><erp-skeleton [lines]="3" height="24px" /></div>
+        } @else if (!inside.rows().length) {
           <erp-empty-state title="No vehicle inside" message="Register a vehicle when it arrives. A delivery chosen for it is marked as arrived." />
         } @else {
           <div class="scroll">
             <table class="erp-table" data-inside>
               <thead><tr><th>Vehicle</th><th>Driver</th><th>Delivery</th><th>Came in</th><th>Number</th><th></th></tr></thead>
               <tbody>
-                @for (r of inside(); track r.id) {
+                @for (r of inside.rows(); track r.id) {
                   <tr>
                     <td><b>{{ r.vehicle_no }}</b>@if (r.notes) {<div class="small">{{ r.notes }}</div>}</td>
-                    <td>{{ r.driver }}@if (r.phone) {<div class="small">{{ r.phone }}</div>}</td>
-                    <td>{{ r.delivery }}</td>
-                    <td>{{ time(r.in) }}<div class="small">{{ stay(r.in, now()) }} ago</div></td>
+                    <td>{{ r.driver_name }}@if (r.driver_phone) {<div class="small">{{ r.driver_phone }}</div>}</td>
+                    <td>{{ r.asn_no }}</td>
+                    <td>{{ time(r.time_in) }}<div class="small">{{ stay(r.time_in, now()) }} ago</div></td>
                     <td>{{ r.doc_no }}</td>
                     <td class="end">@if (canOut) {<button erp-button size="sm" type="button" data-gate-out [loading]="leaving() === r.id" (click)="out(r)">Vehicle out</button>}</td>
                   </tr>
@@ -105,23 +82,24 @@ function read(): GateRow[] {
               </tbody>
             </table>
           </div>
+          @if (inside.hasMore()) {<div class="pad"><button erp-button type="button" [loading]="inside.loading()" (click)="inside.more()">Show more</button></div>}
         }
       </erp-card>
-      @if (left().length) {
+      @if (left.rows().length) {
         <erp-card title="Left" [flush]="true">
           <div class="scroll">
             <table class="erp-table" data-left>
               <thead><tr><th>Vehicle</th><th>Driver</th><th>Delivery</th><th>Date</th><th>In</th><th>Out</th><th>Stayed</th></tr></thead>
               <tbody>
-                @for (r of left(); track r.id) {
-                  <tr><td><b>{{ r.vehicle_no }}</b></td><td>{{ r.driver }}</td><td>{{ r.delivery }}</td><td>{{ r.in | day }}</td><td>{{ time(r.in) }}</td><td>{{ time(r.out) }}</td><td>{{ stay(r.in, r.out) }}</td></tr>
+                @for (r of left.rows(); track r.id) {
+                  <tr><td><b>{{ r.vehicle_no }}</b></td><td>{{ r.driver_name }}</td><td>{{ r.asn_no }}</td><td>{{ r.time_in | day }}</td><td>{{ time(r.time_in) }}</td><td>{{ time(r.time_out!) }}</td><td>{{ stay(r.time_in, r.time_out!) }}</td></tr>
                 }
               </tbody>
             </table>
           </div>
+          @if (left.hasMore()) {<div class="pad"><button erp-button type="button" data-more-left [loading]="left.loading()" (click)="left.more()">Show more</button></div>}
         </erp-card>
       }
-      <p class="small flat">This screen lists the vehicles registered on this device in the last 14 days. Use one device at each gate.</p>
     </div>
 
     <erp-dialog [side]="true" width="440px" title="Vehicle in" [(visible)]="open">
@@ -151,8 +129,8 @@ function read(): GateRow[] {
       font-size: 12.5px;
       color: var(--text-muted);
     }
-    .flat {
-      margin: 0;
+    .pad {
+      padding: var(--sp-4);
     }
     .end {
       text-align: end;
@@ -167,11 +145,9 @@ export class GatePage {
   protected readonly canOut = this.auth.can('wms.gate_entry.edit');
   protected readonly stay = stayText;
 
-  private readonly rows = signal<GateRow[]>(keepGate(read(), new Date()));
   protected readonly now = signal(new Date().toISOString());
-  private readonly here = computed(() => this.rows().filter((r) => r.warehouse_id === this.wh.id()));
-  protected readonly inside = computed(() => this.here().filter((r) => !r.out));
-  protected readonly left = computed(() => this.here().filter((r) => r.out));
+  protected readonly inside = listState<GateRow>((cursor) => this.api.gateEntries(this.wh.id()!, 'in', cursor));
+  protected readonly left = listState<GateRow>((cursor) => this.api.gateEntries(this.wh.id()!, 'out', cursor));
 
   protected readonly deliveries = signal<AsnRow[]>([]);
   protected readonly deliveryOptions = computed(() => this.deliveries().map((a) => ({ value: a.id, label: `${a.doc_no}${a.expected_date ? ' · expected ' + a.expected_date.slice(0, 10) : ''}` })));
@@ -188,7 +164,9 @@ export class GatePage {
   constructor() {
     this.wh.load();
     effect(() => {
-      if (this.wh.id()) this.loadDeliveries();
+      if (!this.wh.id()) return;
+      this.reload();
+      this.loadDeliveries();
     });
   }
 
@@ -196,14 +174,10 @@ export class GatePage {
     if (this.auth.can('wms.asn.view')) this.api.asns(this.wh.id(), 'expected', null).subscribe({ next: (p) => this.deliveries.set(p.data), error: () => undefined });
   }
 
-  private keep(rows: GateRow[]): void {
+  protected reload(): void {
     this.now.set(new Date().toISOString());
-    this.rows.set(rows);
-    try {
-      localStorage.setItem(KEY, JSON.stringify(rows));
-    } catch {
-      // Storage full or blocked: the list then lasts until the page is closed.
-    }
+    this.inside.reload();
+    this.left.reload();
   }
 
   protected time(at: string): string {
@@ -230,10 +204,7 @@ export class GatePage {
       (key) =>
         this.api.gateIn({ warehouse_id: wh, asn_id: asn?.id, vehicle_no: vehicle, driver_name: opt(this.driver()), driver_phone: opt(this.phone()), notes: opt(this.notes()) }, key),
       (res) => {
-        this.keep([
-          { id: res.id, doc_no: res.doc_no, warehouse_id: wh, vehicle_no: vehicle, driver: this.driver().trim(), phone: this.phone().trim(), delivery: asn?.doc_no ?? '', notes: this.notes().trim(), in: new Date().toISOString(), out: '' },
-          ...this.rows(),
-        ]);
+        this.reload();
         this.open.set(false);
         this.toast.success(`${vehicle} is in`, res.doc_no);
         this.loadDeliveries();
@@ -247,7 +218,7 @@ export class GatePage {
       () => this.api.gateOut(r.id),
       () => {
         this.leaving.set(null);
-        this.keep(this.rows().map((x) => (x.id === r.id ? { ...x, out: new Date().toISOString() } : x)));
+        this.reload();
         this.toast.success(`${r.vehicle_no} has left`);
       },
       () => this.leaving.set(null),

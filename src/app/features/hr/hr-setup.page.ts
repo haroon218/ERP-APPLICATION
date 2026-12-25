@@ -21,7 +21,7 @@ import {
 } from '../../shared/ui';
 import { dateOnly } from '../../shared/util/dates';
 import { loadState, today } from '../../shared/util/load';
-import { ACCRUALS, Holiday, HrApi, HrSetupApi, LeaveType, OrgKind, OrgUnit, RosterApi, Shift, idOrNone } from './hr.api';
+import { ACCRUALS, Holiday, HrApi, HrSetupApi, LeaveType, OrgKind, OrgUnit, RosterApi, Saved, SetupList, Shift, idOrNone } from './hr.api';
 
 type Tab = OrgKind | 'shifts' | 'leave' | 'holidays';
 
@@ -87,16 +87,20 @@ export function shiftProblem(v: { code: string; name: string; start: string; end
             </div>
             <div class="scroll">
             <table class="erp-table" aria-label="Shifts">
-              <thead><tr><th>Code</th><th>Name</th><th>Hours</th><th class="num">Grace</th><th class="num">Break</th><th>Overtime</th><th><span class="sr-only">Night</span></th></tr></thead>
+              <thead><tr><th>Code</th><th>Name</th><th>Hours</th><th class="num">Grace</th><th class="num">Break</th><th>Overtime</th><th><span class="sr-only">Night</span></th><th><span class="sr-only">Actions</span></th></tr></thead>
               <tbody>
                 @for (s of d().shifts; track s.id) {
                   <tr>
                     <td><strong>{{ s.code }}</strong></td><td>{{ s.name }}</td><td>{{ s.start_time }} to {{ s.end_time }}</td>
                     <td class="num">{{ s.grace_minutes }} min</td><td class="num">{{ s.break_minutes }} min</td><td>{{ overtime(s) }}</td>
                     <td>@if (s.is_night) {<erp-badge tone="info">Night</erp-badge>}</td>
+                    <td class="act">
+                      @if (canEdit()) {<button erp-button size="sm" variant="ghost" type="button" [attr.aria-label]="'Change ' + s.name" (click)="openShift(s)">Change</button>}
+                      @if (canDelete()) {<button erp-button size="sm" variant="ghost" type="button" [attr.aria-label]="'Delete ' + s.name" (click)="ask(s)">Delete</button>}
+                    </td>
                   </tr>
                 } @empty {
-                  <tr><td colspan="7" class="muted">No shifts yet. Add the usual working hours, for example 09:00 to 17:00.</td></tr>
+                  <tr><td colspan="8" class="muted">No shifts yet. Add the usual working hours, for example 09:00 to 17:00.</td></tr>
                 }
               </tbody>
             </table>
@@ -110,16 +114,20 @@ export function shiftProblem(v: { code: string; name: string; start: string; end
             </div>
             <div class="scroll">
             <table class="erp-table" aria-label="Leave types">
-              <thead><tr><th>Code</th><th>Name</th><th>Paid</th><th>Earned</th><th class="num">Days a year</th><th class="num">Carry forward</th><th>Encash</th></tr></thead>
+              <thead><tr><th>Code</th><th>Name</th><th>Paid</th><th>Earned</th><th class="num">Days a year</th><th class="num">Carry forward</th><th>Encash</th><th><span class="sr-only">Actions</span></th></tr></thead>
               <tbody>
                 @for (t of d().leave; track t.id) {
                   <tr>
-                    <td><strong>{{ t.code }}</strong></td><td>{{ t.name }}</td><td>{{ t.is_paid ? 'Paid' : 'Unpaid' }}</td>
+                    <td><strong>{{ t.code }}</strong></td><td>{{ t.name }} @if (!t.is_active) {<erp-badge tone="neutral">Off</erp-badge>}</td><td>{{ t.is_paid ? 'Paid' : 'Unpaid' }}</td>
                     <td>{{ accrualLabel(t.policy?.accrual) }}</td><td class="num">{{ t.policy?.days_per_year ?? '' }}</td>
                     <td class="num">{{ t.policy?.carry_forward_max ?? '' }}</td><td>{{ t.policy?.encashable ? 'Yes' : '' }}</td>
+                    <td class="act">
+                      @if (canEdit()) {<button erp-button size="sm" variant="ghost" type="button" [attr.aria-label]="'Change ' + t.name" (click)="openLeave(t)">Change</button>}
+                      @if (canDelete()) {<button erp-button size="sm" variant="ghost" type="button" [attr.aria-label]="'Delete ' + t.name" (click)="ask(t)">Delete</button>}
+                    </td>
                   </tr>
                 } @empty {
-                  <tr><td colspan="7" class="muted">No leave types yet.</td></tr>
+                  <tr><td colspan="8" class="muted">No leave types yet.</td></tr>
                 }
               </tbody>
             </table>
@@ -145,12 +153,17 @@ export function shiftProblem(v: { code: string; name: string; start: string; end
             </div>
             <div class="scroll">
             <table class="erp-table" aria-label="Holidays">
-              <thead><tr><th>Date</th><th>Name</th><th>Where</th><th class="num">Pay rate</th></tr></thead>
+              <thead><tr><th>Date</th><th>Name</th><th>Where</th><th class="num">Pay rate</th><th><span class="sr-only">Actions</span></th></tr></thead>
               <tbody>
                 @for (h of d().holidays; track h.id) {
-                  <tr><td>{{ day(h.holiday_date) }}</td><td>{{ h.name }}</td><td>{{ branchName(h.branch_id) }}</td><td class="num">{{ h.pay_multiplier ? 'x ' + h.pay_multiplier : '' }}</td></tr>
+                  <tr><td>{{ day(h.holiday_date) }}</td><td>{{ h.name }}</td><td>{{ branchName(h.branch_id) }}</td><td class="num">{{ h.pay_multiplier ? 'x ' + h.pay_multiplier : '' }}</td>
+                    <td class="act">
+                      @if (canEdit()) {<button erp-button size="sm" variant="ghost" type="button" [attr.aria-label]="'Change ' + h.name" (click)="openHoliday(h)">Change</button>}
+                      @if (canDelete()) {<button erp-button size="sm" variant="ghost" type="button" [attr.aria-label]="'Delete ' + h.name" (click)="ask(h)">Delete</button>}
+                    </td>
+                  </tr>
                 } @empty {
-                  <tr><td colspan="4" class="muted">No holidays in {{ holidayYear() }}. Add the public holidays before planning rosters.</td></tr>
+                  <tr><td colspan="5" class="muted">No holidays in {{ holidayYear() }}. Add the public holidays before planning rosters.</td></tr>
                 }
               </tbody>
             </table>
@@ -164,12 +177,17 @@ export function shiftProblem(v: { code: string; name: string; start: string; end
             </div>
             <div class="scroll">
             <table class="erp-table" [attr.aria-label]="tab()">
-              <thead><tr><th>Code</th><th>Name</th>@if (tab() === 'departments') {<th>Under</th>}</tr></thead>
+              <thead><tr><th>Code</th><th>Name</th>@if (tab() === 'departments') {<th>Under</th>}<th><span class="sr-only">Actions</span></th></tr></thead>
               <tbody>
                 @for (u of orgRows(); track u.id) {
-                  <tr><td><strong>{{ u.code }}</strong></td><td>{{ u.name }}</td>@if (tab() === 'departments') {<td>{{ parentName(u.parent_id) }}</td>}</tr>
+                  <tr><td><strong>{{ u.code }}</strong></td><td>{{ u.name }}</td>@if (tab() === 'departments') {<td>{{ parentName(u.parent_id) }}</td>}
+                    <td class="act">
+                      @if (canEdit()) {<button erp-button size="sm" variant="ghost" type="button" [attr.aria-label]="'Change ' + u.name" (click)="openOrg(u)">Change</button>}
+                      @if (canDelete()) {<button erp-button size="sm" variant="ghost" type="button" [attr.aria-label]="'Delete ' + u.name" (click)="ask(u)">Delete</button>}
+                    </td>
+                  </tr>
                 } @empty {
-                  <tr><td colspan="3" class="muted">None yet.</td></tr>
+                  <tr><td colspan="4" class="muted">None yet.</td></tr>
                 }
               </tbody>
             </table>
@@ -179,7 +197,7 @@ export function shiftProblem(v: { code: string; name: string; start: string; end
       }
     }
 
-    <erp-dialog [title]="'New ' + orgLabel()" [side]="true" [(visible)]="orgOpen" width="480px">
+    <erp-dialog [title]="(editing() ? 'Change ' : 'New ') + orgLabel()" [side]="true" [(visible)]="orgOpen" width="480px">
       <div class="doc-stack">
         <erp-form-field label="Code" [required]="true"><erp-input [(value)]="oCode" ariaLabel="Code" /></erp-form-field>
         <erp-form-field label="Name" [required]="true"><erp-input [(value)]="oName" ariaLabel="Name" /></erp-form-field>
@@ -194,7 +212,7 @@ export function shiftProblem(v: { code: string; name: string; start: string; end
       </ng-container>
     </erp-dialog>
 
-    <erp-dialog title="New shift" [side]="true" [(visible)]="shiftOpen" width="560px">
+    <erp-dialog [title]="editing() ? 'Change shift' : 'New shift'" [side]="true" [(visible)]="shiftOpen" width="560px">
       <div class="doc-stack">
         <div class="doc-head">
           <erp-form-field label="Code" [required]="true"><erp-input [(value)]="sCode" ariaLabel="Shift code" /></erp-form-field>
@@ -224,7 +242,7 @@ export function shiftProblem(v: { code: string; name: string; start: string; end
       </ng-container>
     </erp-dialog>
 
-    <erp-dialog title="New leave type" [side]="true" [(visible)]="leaveOpen" width="480px">
+    <erp-dialog [title]="editing() ? 'Change leave type' : 'New leave type'" [side]="true" [(visible)]="leaveOpen" width="480px">
       <div class="doc-stack">
         <erp-form-field label="Code" [required]="true"><erp-input [(value)]="lCode" ariaLabel="Leave code" /></erp-form-field>
         <erp-form-field label="Name" [required]="true"><erp-input [(value)]="lName" ariaLabel="Leave name" /></erp-form-field>
@@ -237,6 +255,9 @@ export function shiftProblem(v: { code: string; name: string; start: string; end
         <erp-form-field label="Carry forward up to"><erp-decimal-input [(value)]="lCarry" [precision]="1" ariaLabel="Carry forward days" /></erp-form-field>
         <div class="line"><span id="l-paid">Paid leave</span><button class="sw" type="button" role="switch" aria-labelledby="l-paid" [attr.aria-checked]="lPaid()" (click)="lPaid.set(!lPaid())"><i></i></button></div>
         <div class="line"><span id="l-cash">Unused days can be paid out</span><button class="sw" type="button" role="switch" aria-labelledby="l-cash" [attr.aria-checked]="lEncash()" (click)="lEncash.set(!lEncash())"><i></i></button></div>
+        @if (editing()) {
+          <div class="line"><span id="l-on">Can be asked for</span><button class="sw" type="button" role="switch" aria-labelledby="l-on" [attr.aria-checked]="lActive()" (click)="lActive.set(!lActive())"><i></i></button></div>
+        }
       </div>
       @if (problem(); as msg) {<p class="err" role="alert">{{ msg }}</p>}
       <ng-container dialog-footer>
@@ -245,7 +266,7 @@ export function shiftProblem(v: { code: string; name: string; start: string; end
       </ng-container>
     </erp-dialog>
 
-    <erp-dialog title="New holiday" [side]="true" [(visible)]="holidayOpen" width="480px">
+    <erp-dialog [title]="editing() ? 'Change holiday' : 'New holiday'" [side]="true" [(visible)]="holidayOpen" width="480px">
       <div class="doc-stack">
         <erp-form-field label="Date" [required]="true"><erp-input type="date" [(value)]="hDate" ariaLabel="Holiday date" /></erp-form-field>
         <erp-form-field label="Name" [required]="true"><erp-input [(value)]="hName" ariaLabel="Holiday name" /></erp-form-field>
@@ -256,6 +277,15 @@ export function shiftProblem(v: { code: string; name: string; start: string; end
       <ng-container dialog-footer>
         <button erp-button type="button" (click)="holidayOpen.set(false)">Cancel</button>
         <button erp-button variant="primary" type="button" [loading]="busy()" (click)="saveHoliday()">Save holiday</button>
+      </ng-container>
+    </erp-dialog>
+
+    <erp-dialog [title]="'Delete ' + (removing()?.name ?? '') + '?'" [visible]="!!removing()" (visibleChange)="$event || removing.set(null)">
+      <p>It goes off the list and can no longer be chosen. What was recorded with it stays as it is.</p>
+      @if (problem(); as msg) {<p class="err" role="alert">{{ msg }}</p>}
+      <ng-container dialog-footer>
+        <button erp-button type="button" (click)="removing.set(null)">Go back</button>
+        <button erp-button variant="danger" type="button" data-delete [loading]="busy()" (click)="remove()">Delete</button>
       </ng-container>
     </erp-dialog>
 
@@ -283,6 +313,11 @@ export function shiftProblem(v: { code: string; name: string; start: string; end
       flex-wrap: wrap;
       gap: var(--sp-3);
       align-items: end;
+    }
+    .act {
+      width: 1%;
+      white-space: nowrap;
+      text-align: end;
     }
     .line {
       display: flex;
@@ -330,7 +365,10 @@ export class HrSetupPage {
   protected readonly orgHint = computed(() =>
     this.tab() === 'departments' ? 'Payroll totals and the cost of salaries are shown by department.' : this.tab() === 'designations' ? 'Job titles: Cashier, Store Manager, Pharmacist, Driver.' : 'Pay bands, for example G1 to G5.',
   );
-  protected readonly deptOptions = computed(() => this.d().departments.map((u) => ({ value: u.id, label: u.name })));
+  /** The record whose drawer is open for a change; null while adding. */
+  protected readonly editing = signal<Saved | null>(null);
+  protected readonly removing = signal<{ id: string; name: string } | null>(null);
+  protected readonly deptOptions = computed(() => this.d().departments.filter((u) => u.id !== this.editing()?.id).map((u) => ({ value: u.id, label: u.name })));
 
   protected readonly orgOpen = signal(false);
   protected readonly oCode = signal('');
@@ -362,6 +400,9 @@ export class HrSetupPage {
   protected readonly lCarry = signal('0');
   protected readonly lPaid = signal(true);
   protected readonly lEncash = signal(false);
+  protected readonly lActive = signal(true);
+  /** Longest leave in a row: not on the form, kept when a type is changed. */
+  private lMaxRun: number | undefined;
 
   protected readonly holidayOpen = signal(false);
   protected readonly hDate = signal(today());
@@ -373,10 +414,14 @@ export class HrSetupPage {
   protected readonly holidayYears = [this.thisYear + 1, this.thisYear, this.thisYear - 1].map((y) => ({ value: y, label: String(y) }));
   protected readonly holidayYear = signal(this.thisYear);
   protected readonly yearOpen = signal(false);
-  protected readonly canAdd = computed(() => {
+  /** What the permissions of the open list start with. */
+  private readonly resource = computed(() => {
     const t = this.tab();
-    return this.can(t === 'shifts' ? 'hr.shift.create' : t === 'leave' ? 'hr.leave_type.create' : t === 'holidays' ? 'hr.holiday.create' : 'hr.department.create');
+    return t === 'shifts' ? 'hr.shift' : t === 'leave' ? 'hr.leave_type' : t === 'holidays' ? 'hr.holiday' : 'hr.department';
   });
+  protected readonly canAdd = computed(() => this.can(`${this.resource()}.create`));
+  protected readonly canEdit = computed(() => this.can(`${this.resource()}.edit`));
+  protected readonly canDelete = computed(() => this.can(`${this.resource()}.delete`));
   protected readonly addLabel = computed(() => {
     const t = this.tab();
     return t === 'shifts' ? 'shift' : t === 'leave' ? 'leave type' : t === 'holidays' ? 'holiday' : ORG_LABEL[t];
@@ -402,7 +447,7 @@ export class HrSetupPage {
         designations: soft(this.setup.orgUnits('designations')),
         grades: soft(this.setup.orgUnits('grades')),
         shifts: soft(this.roster.shifts()),
-        leave: soft(this.hr.leaveTypes()),
+        leave: soft(this.setup.allLeaveTypes()),
         holidays: soft(this.roster.holidays(`${y}-01-01`, `${y}-12-31`)),
       }),
     );
@@ -438,11 +483,31 @@ export class HrSetupPage {
     return o?.allowed ? `x ${o.rate_normal || '1.5'}${o.min_minutes ? ` after ${o.min_minutes} min` : ''}` : 'Not paid';
   }
 
-  protected openOrg(): void {
+  private begin(was?: Saved): void {
     this.problem.set(null);
-    this.oCode.set('');
-    this.oName.set('');
-    this.oParent.set(null);
+    this.editing.set(was ?? null);
+  }
+
+  protected ask(r: { id: string; name: string }): void {
+    this.problem.set(null);
+    this.removing.set(r);
+  }
+
+  protected remove(): void {
+    const r = this.removing();
+    if (!r) return;
+    const t = this.tab();
+    const list: SetupList = t === 'leave' ? 'leave/types' : t;
+    this.problem.set(null);
+    this.busy.set(true);
+    this.setup.remove(list, r.id).subscribe({ next: () => this.done(`${r.name} deleted`, () => this.removing.set(null)), error: (e: unknown) => this.fail(e) });
+  }
+
+  protected openOrg(u?: OrgUnit): void {
+    this.begin(u);
+    this.oCode.set(u?.code ?? '');
+    this.oName.set(u?.name ?? '');
+    this.oParent.set(idOrNone(u?.parent_id) || null);
     this.orgOpen.set(true);
   }
 
@@ -450,14 +515,27 @@ export class HrSetupPage {
     if (!this.oCode().trim() || !this.oName().trim()) return this.problem.set('Enter a code and a name.');
     this.busy.set(true);
     this.setup
-      .addOrgUnit(this.tab() as OrgKind, { code: this.oCode().trim(), name: this.oName().trim(), parent_id: this.oParent() ?? undefined })
-      .subscribe({ next: () => this.done(`${this.oName().trim()} added`, () => this.orgOpen.set(false)), error: (e: unknown) => this.fail(e) });
+      .saveOrgUnit(this.tab() as OrgKind, { code: this.oCode().trim(), name: this.oName().trim(), parent_id: this.oParent() ?? undefined }, this.editing())
+      .subscribe({ next: () => this.done(`${this.oName().trim()} ${this.editing() ? 'changed' : 'added'}`, () => this.orgOpen.set(false)), error: (e: unknown) => this.fail(e) });
   }
 
-  protected openShift(): void {
-    this.problem.set(null);
-    this.sCode.set('');
-    this.sName.set('');
+  protected openShift(x?: Shift): void {
+    this.begin(x);
+    const o = x?.ot_rules;
+    this.sCode.set(x?.code ?? '');
+    this.sName.set(x?.name ?? '');
+    this.sStart.set(x?.start_time ?? '09:00');
+    this.sEnd.set(x?.end_time ?? '17:00');
+    this.sGrace.set(String(x?.grace_minutes ?? 15));
+    this.sBreak.set(String(x?.break_minutes ?? 60));
+    this.sHalf.set(x?.half_day_minutes ? String(x.half_day_minutes) : '');
+    this.sOt.set(x ? !!o?.allowed : true);
+    this.sRate.set(o?.rate_normal || '1.5');
+    this.sRateOff.set(o?.rate_weekly_off ?? '');
+    this.sRateHoliday.set(o?.rate_holiday ?? '');
+    this.sOtMin.set(String(o?.allowed ? (o.min_minutes ?? 0) : 30));
+    this.sOtRound.set(String(o?.allowed ? (o.round_to ?? 0) : 15));
+    this.sOtMax.set(String(o?.max_per_day_minutes ?? 0));
     this.shiftOpen.set(true);
   }
 
@@ -467,7 +545,7 @@ export class HrSetupPage {
     if (msg) return;
     this.busy.set(true);
     this.setup
-      .addShift({
+      .saveShift({
         code: this.sCode().trim(),
         name: this.sName().trim(),
         start_time: this.sStart(),
@@ -486,15 +564,23 @@ export class HrSetupPage {
               max_per_day_minutes: Number(this.sOtMax() || 0),
             }
           : { allowed: false },
-      })
-      .subscribe({ next: () => this.done('Shift added', () => this.shiftOpen.set(false)), error: (e: unknown) => this.fail(e) });
+      }, this.editing())
+      .subscribe({ next: () => this.done(this.editing() ? 'Shift changed' : 'Shift added', () => this.shiftOpen.set(false)), error: (e: unknown) => this.fail(e) });
   }
 
-  protected openLeave(): void {
-    this.problem.set(null);
-    this.lCode.set('');
-    this.lName.set('');
-    this.lDays.set('');
+  protected openLeave(t?: LeaveType): void {
+    this.begin(t);
+    const p = t?.policy;
+    this.lCode.set(t?.code ?? '');
+    this.lName.set(t?.name ?? '');
+    this.lAccrual.set(t ? p?.accrual || 'none' : 'yearly_upfront');
+    this.lDays.set(p?.days_per_year ?? '');
+    this.lPer.set(p?.per_days_worked ? String(p.per_days_worked) : '');
+    this.lCarry.set(p?.carry_forward_max ?? '0');
+    this.lPaid.set(t?.is_paid ?? true);
+    this.lEncash.set(p?.encashable ?? false);
+    this.lActive.set(t?.is_active ?? true);
+    this.lMaxRun = p?.max_consecutive;
     this.leaveOpen.set(true);
   }
 
@@ -505,27 +591,29 @@ export class HrSetupPage {
     if (a === 'per_days_worked' && !Number(this.lPer())) return this.problem.set('Enter how many days worked earn one day of leave.');
     this.busy.set(true);
     this.setup
-      .addLeaveType({
+      .saveLeaveType({
         code: this.lCode().trim(),
         name: this.lName().trim(),
         is_paid: this.lPaid(),
-        policy: { accrual: a, days_per_year: this.lDays() || '0', per_days_worked: a === 'per_days_worked' ? Number(this.lPer()) : undefined, carry_forward_max: this.lCarry() || '0', encashable: this.lEncash() },
-      })
-      .subscribe({ next: () => this.done('Leave type added', () => this.leaveOpen.set(false)), error: (e: unknown) => this.fail(e) });
+        policy: { accrual: a, days_per_year: this.lDays() || '0', per_days_worked: a === 'per_days_worked' ? Number(this.lPer()) : undefined, carry_forward_max: this.lCarry() || '0', encashable: this.lEncash(), max_consecutive: this.lMaxRun },
+        is_active: this.editing() ? this.lActive() : undefined,
+      }, this.editing())
+      .subscribe({ next: () => this.done(this.editing() ? 'Leave type changed' : 'Leave type added', () => this.leaveOpen.set(false)), error: (e: unknown) => this.fail(e) });
   }
 
-  protected openHoliday(): void {
-    this.problem.set(null);
-    this.hName.set('');
-    this.hRate.set('');
-    this.hBranch.set(null);
+  protected openHoliday(h?: Holiday): void {
+    this.begin(h);
+    this.hDate.set(h ? dateOnly(h.holiday_date) : today());
+    this.hName.set(h?.name ?? '');
+    this.hRate.set(h?.pay_multiplier ?? '');
+    this.hBranch.set(idOrNone(h?.branch_id) || null);
     this.holidayOpen.set(true);
   }
 
   protected saveHoliday(): void {
     if (!this.hDate() || !this.hName().trim()) return this.problem.set('Enter the date and the name.');
     this.busy.set(true);
-    this.setup.addHoliday(this.hDate(), this.hName().trim(), this.hRate(), this.hBranch()).subscribe({ next: () => this.done('Holiday added', () => this.holidayOpen.set(false)), error: (e: unknown) => this.fail(e) });
+    this.setup.saveHoliday(this.hDate(), this.hName().trim(), this.hRate(), this.hBranch(), this.editing()).subscribe({ next: () => this.done(this.editing() ? 'Holiday changed' : 'Holiday added', () => this.holidayOpen.set(false)), error: (e: unknown) => this.fail(e) });
   }
 
   protected accrue(): void {

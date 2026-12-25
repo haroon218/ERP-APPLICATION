@@ -14,6 +14,7 @@ export interface WorkCenter {
   machine_rate: string;
   overhead_rate: string;
   is_active: boolean;
+  version: number;
 }
 
 export interface WorkCenterInput {
@@ -43,6 +44,7 @@ export interface Routing {
   code: string;
   name: string;
   is_default: boolean;
+  version: number;
   operations: RoutingOp[];
 }
 
@@ -154,12 +156,21 @@ export class ShopfloorApi {
     return this.api.post<{ id: string }>('/mfg/work-centers', body, { silent: true });
   }
 
+  changeWorkCenter(id: string, body: WorkCenterInput & { is_active: boolean; version: number }): Observable<WorkCenter> {
+    return this.api.put<WorkCenter>(`/mfg/work-centers/${id}`, body, { silent: true });
+  }
+
   routings(itemId?: string): Observable<Routing[]> {
     return this.api.get<{ items: Routing[] | null }>('/mfg/routings', { item_id: itemId }, { silent: true }).pipe(map((r) => r.items ?? []));
   }
 
   createRouting(body: { item_id: string; code: string; name: string; operations: RoutingOpInput[] }): Observable<{ id: string }> {
     return this.api.post<{ id: string }>('/mfg/routings', body, { silent: true });
+  }
+
+  /** The product stays; the steps are replaced by those sent. */
+  changeRouting(id: string, body: { code: string; name: string; operations: RoutingOpInput[]; version: number }): Observable<Routing> {
+    return this.api.put<Routing>(`/mfg/routings/${id}`, body, { silent: true });
   }
 
   openSuggestions(): Observable<OpenSuggestions> {

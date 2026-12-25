@@ -4,7 +4,7 @@ import { ApiClient, Page } from '../../core/http/api-client';
 import { clean } from '../../shared/util/body';
 import { rfc3339 } from '../../shared/util/dates';
 import { dec, toFixed } from '../../shared/util/decimal';
-import { Run } from './payroll.api';
+import { PayCalendar, Run } from './payroll.api';
 
 /**
  * Payroll setup, salaries, loans and one-off inputs (backend/internal/modules/payroll/http.go).
@@ -72,6 +72,17 @@ export interface ComponentBody {
   sort_order: number;
 }
 
+/** PUT /payroll/components/{id} body: code, kind and how it is worked out stay as they were made. */
+export interface ComponentChange {
+  name: string;
+  formula?: string;
+  taxable: boolean;
+  account_role?: string;
+  sort_order: number;
+  is_active: boolean;
+  version: number;
+}
+
 export interface StructureLine {
   component_id: string;
   code: string;
@@ -122,13 +133,6 @@ export interface PreviewResult {
   slip?: { lines: PreviewLine[] | null; gross: string; deductions: string; employer_contributions: string; net: string; taxable_gross: string; tax: string } | null;
 }
 /** When a pay group's periods start, close and are paid (payroll.Calendar). */
-export interface PayCalendar {
-  anchor_date?: string;
-  start_day?: number;
-  split_day?: number;
-  cutoff_days?: number;
-  pay_day_offset?: number;
-}
 export interface PayGroupBody {
   code: string;
   name: string;
@@ -343,6 +347,10 @@ export class PaySetupApi {
     return this.api.post<{ id: string }>('/payroll/components', clean(body), { silent: true });
   }
 
+  changeComponent(id: string, body: ComponentChange): Observable<PayComponent> {
+    return this.api.put<PayComponent>(`/payroll/components/${id}`, clean(body), { silent: true });
+  }
+
   checkFormula(formula: string): Observable<FormulaCheck> {
     return this.api.post<FormulaCheck>('/payroll/formulas/check', { formula }, { silent: true });
   }
@@ -360,6 +368,10 @@ export class PaySetupApi {
   }
   addPayGroup(body: PayGroupBody): Observable<{ id: string }> {
     return this.api.post<{ id: string }>('/payroll/pay-groups', body, { silent: true });
+  }
+
+  changePayGroup(id: string, body: PayGroupBody & { is_active: boolean; version: number }): Observable<unknown> {
+    return this.api.put(`/payroll/pay-groups/${id}`, body, { silent: true });
   }
 
   taxSlabs(country: string, taxYear: number): Observable<SlabRow[]> {

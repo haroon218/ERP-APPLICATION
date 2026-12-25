@@ -3,6 +3,7 @@ import { checkLines, checkText } from './grn.page';
 import { chargeOf } from './landed-cost';
 import { orderProgress } from './order-detail.page';
 import { Grn, GrnLine, Order, OrderLine } from './purchase.api';
+import { receiveBody, receiveRows, serialsNeeded } from './receive.page';
 
 describe('buying records', () => {
   it('weighs order progress by value', () => {
@@ -18,6 +19,18 @@ describe('buying records', () => {
     expect(checkLines(lines, { a: '11' }).error).toContain('Fan: only 10');
     expect(checkText({ qc_required: true, qc_status: 'pending', qty_rejected: '0' })).toBe('Waiting for check');
     expect(checkText({ qc_required: false, qc_status: '', qty_rejected: '0' } as Pick<GrnLine, 'qc_required' | 'qc_status' | 'qty_rejected'>)).toBe('');
+  });
+
+  it('sends the rejected units of a serial item', () => {
+    const lines = [{ id: 'a', item_name: 'Phone', qty_pending: '3', serials: ['S1', 'S2', 'S3'] }] as unknown as GrnLine[];
+    expect(checkLines(lines, {}, { a: ['S2'] }).lines).toEqual([{ grn_line_id: 'a', accepted: '2', rejected: '1', rejected_serials: ['S2'] }]);
+    expect(checkLines(lines, {}, {}).lines).toEqual([{ grn_line_id: 'a', accepted: '3', rejected: '0' }]);
+  });
+
+  it('receives one serial number for each base unit', () => {
+    const [row] = receiveRows({ lines: [{ id: 'l', item_id: 'i', qty: '4', qty_received: '0', uom_factor: '2', entered_uom_id: 'pair' }] } as unknown as Order);
+    expect(serialsNeeded(row)).toBe('4');
+    expect(receiveBody('2026-12-25', '', [{ ...row, serials: 'A1, A2\nA3 A4' }]).lines[0].serials).toEqual(['A1', 'A2', 'A3', 'A4']);
   });
 
   it('bills what is received and not billed, in the unit of the receipt', () => {

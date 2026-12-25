@@ -42,13 +42,16 @@ export interface QcRow {
   rejected: string;
   held: string;
   reason: string;
+  /** Serial numbers of the waiting units of a receipt line, and the ones ticked as rejected. */
+  serials?: string[];
+  bad?: string[];
 }
 
 /** The inspection lines: what is not rejected or held is accepted. Rows left out are not decided. */
 export function qcLines(rows: QcRow[], names: (id: string) => string): { lines: QcLineRequest[]; error: string } {
   const lines: QcLineRequest[] = [];
   for (const r of rows) {
-    const bad = dec(r.rejected || '0');
+    const bad = r.serials?.length ? dec(r.bad?.length ?? 0) : dec(r.rejected || '0');
     const held = dec(r.held || '0');
     const ok = dec(r.waiting).minus(bad).minus(held);
     const name = names(r.item_id);
@@ -62,6 +65,7 @@ export function qcLines(rows: QcRow[], names: (id: string) => string): { lines: 
       bin_id: r.bin_id || undefined,
       accepted: toQtyString(ok),
       rejected: toQtyString(bad),
+      rejected_serials: r.bad?.length ? r.bad : undefined,
       quarantined: toQtyString(held),
       qty2_per_qty: !r.grn_line_id && dec(r.perQty2 || '0').gt(0) ? r.perQty2 : undefined,
       reason: opt(r.reason),
@@ -87,7 +91,7 @@ function binRow(c: BinQty): QcRow {
 }
 
 /** The undecided lines of a receipt, with the check bin that holds all of the line, if one does. */
-export function receiptRows(lines: Pick<GrnLine, 'id' | 'item_id' | 'lot_id' | 'qty_pending'>[], stock: BinQty[]): QcRow[] {
+export function receiptRows(lines: Pick<GrnLine, 'id' | 'item_id' | 'lot_id' | 'qty_pending' | 'serials'>[], stock: BinQty[]): QcRow[] {
   return lines
     .filter((l) => dec(l.qty_pending || '0').gt(0))
     .map((l) => {
@@ -102,6 +106,7 @@ export function receiptRows(lines: Pick<GrnLine, 'id' | 'item_id' | 'lot_id' | '
         bin_code: at?.bin_code ?? '',
         waiting: trimZeros(l.qty_pending),
         perQty2: '',
+        serials: l.serials,
       };
     });
 }
@@ -161,7 +166,13 @@ export function receiptRows(lines: Pick<GrnLine, 'id' | 'item_id' | 'lot_id' | '
                     <td>{{ name(r.item_id) }}@if (r.lot_id) {<div class="small">Lot {{ lots()[r.lot_id] }}</div>}</td>
                     <td>{{ r.bin_code || 'No bin' }}</td>
                     <td class="num">{{ r.waiting | qty }}</td>
-                    <td class="num"><erp-decimal-input [compact]="true" [precision]="6" [value]="r.rejected" (valueChange)="patch(i, { rejected: $event })" [ariaLabel]="'Reject ' + name(r.item_id)" /></td>
+                    <td class="num">
+                      @if (r.serials?.length) {
+                        <div class="ticks">@for (n of r.serials; track n) {<label><input type="checkbox" [checked]="r.bad?.includes(n)" (change)="tick(i, n)" [attr.aria-label]="'Reject ' + n" /> {{ n }}</label>}</div>
+                      } @else {
+                        <erp-decimal-input [compact]="true" [precision]="6" [value]="r.rejected" (valueChange)="patch(i, { rejected: $event })" [ariaLabel]="'Reject ' + name(r.item_id)" />
+                      }
+                    </td>
                     <td class="num">@if (r.lot_id) {<erp-decimal-input [compact]="true" [precision]="6" [value]="r.held" (valueChange)="patch(i, { held: $event })" [ariaLabel]="'Hold ' + name(r.item_id)" />}</td>
                     <td class="num"><b [class.bad]="accepted(r).startsWith('-')">{{ accepted(r) | qty }}</b></td>
                     <td class="why">@if (r.rejected || r.held) {<erp-input [value]="r.reason" (valueChange)="patch(i, { reason: $event })" placeholder="Broken seal" [ariaLabel]="'Reason ' + name(r.item_id)" />}</td>
@@ -194,6 +205,16 @@ export function receiptRows(lines: Pick<GrnLine, 'id' | 'item_id' | 'lot_id' | '
     }
     .bad {
       color: var(--danger);
+    }
+    .ticks {
+      display: grid;
+      justify-items: start;
+    }
+    .ticks label {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--sp-2);
+      min-height: 36px;
     }
     .why {
       min-width: 170px;
@@ -255,6 +276,13 @@ export class QcPage {
   protected patch(i: number, change: Partial<QcRow>): void {
     this.error.set('');
     this.rows.update((rows) => rows.map((r, j) => (j === i ? { ...r, ...change } : r)));
+  }
+
+  /** Marks one unit of a serial item as rejected, or takes the mark away. */
+  protected tick(i: number, serial: string): void {
+    const now = this.rows()[i].bad ?? [];
+    const bad = now.includes(serial) ? now.filter((s) => s !== serial) : [...now, serial];
+    this.patch(i, { bad, rejected: bad.length ? String(bad.length) : '' });
   }
 
   /** Reads what waits: the bins say where it lies, a receipt says which vendor line it came in on. */

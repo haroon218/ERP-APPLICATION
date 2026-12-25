@@ -33,9 +33,21 @@ export function pinProblem(pin: string, again: string): '' | 'account.pinShape' 
   return pin === again ? '' : 'account.pinDiffers';
 }
 
-type Dialog = 'setup' | 'disable' | 'codes' | 'pin';
+/** The server's rule for passwords (auth.MinPasswordLen). */
+export const MIN_PASSWORD = 10;
 
-/** My account: who I am, two-factor sign-in and the supervisor PIN. Reached from the user menu. */
+/** What is wrong with a password change, as text keys by field. */
+export function passwordProblems(current: string, next: string, again: string): Record<string, string> {
+  const errors: Record<string, string> = {};
+  if (!current) errors['current_password'] = 'auth.needPassword';
+  if (next.length < MIN_PASSWORD) errors['password'] = 'account.passwordShape';
+  else if (next !== again) errors['again'] = 'account.passwordDiffers';
+  return errors;
+}
+
+type Dialog = 'setup' | 'disable' | 'codes' | 'pin' | 'password';
+
+/** My account: who I am, my password, two-factor sign-in and the supervisor PIN. Reached from the user menu. */
 @Component({
   selector: 'erp-account-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -64,8 +76,10 @@ type Dialog = 'setup' | 'disable' | 'codes' | 'pin';
           <div><dt>{{ 'account.name' | transloco }}</dt><dd>{{ auth.me()?.user?.full_name }}</dd></div>
           <div><dt>{{ 'auth.email' | transloco }}</dt><dd>{{ auth.me()?.user?.email }}</dd></div>
           <div><dt>{{ 'auth.tenant' | transloco }}</dt><dd>{{ auth.me()?.tenant?.slug }}</dd></div>
-          <div><dt>{{ 'auth.password' | transloco }}</dt><dd>{{ 'account.passwordHelp' | transloco }}</dd></div>
         </dl>
+      </erp-form-section>
+      <erp-form-section [title]="'auth.password' | transloco" [help]="'account.passwordHelp' | transloco">
+        <div class="full line"><button erp-button type="button" data-change-password (click)="ask('password')">{{ 'account.passwordChange' | transloco }}</button></div>
       </erp-form-section>
       @if (state.error(); as err) {
         <erp-error-state [problem]="err" (retry)="load()" />
@@ -110,6 +124,10 @@ type Dialog = 'setup' | 'disable' | 'codes' | 'pin';
         <erp-problem-note [problem]="submit.problem()" />
         @if (newCodes(); as codes) {
           <erp-recovery-codes [codes]="codes" />
+        } @else if (dialog() === 'password') {
+          <erp-form-field [label]="'account.passwordCurrent' | transloco" [required]="true" [error]="submit.errors()['current_password']"><erp-input type="password" [(value)]="current" autocomplete="current-password" [ariaLabel]="'account.passwordCurrent' | transloco" /></erp-form-field>
+          <erp-form-field [label]="'account.passwordNew' | transloco" [required]="true" [hint]="'account.passwordShape' | transloco" [error]="submit.errors()['password']"><erp-input type="password" [(value)]="next" autocomplete="new-password" [ariaLabel]="'account.passwordNew' | transloco" /></erp-form-field>
+          <erp-form-field [label]="'account.passwordAgain' | transloco" [required]="true" [error]="submit.errors()['again']"><erp-input type="password" [(value)]="again" autocomplete="new-password" [ariaLabel]="'account.passwordAgain' | transloco" (enter)="run()" /></erp-form-field>
         } @else if (dialog() === 'pin') {
           @if (state.data()?.pin?.set) {
             <erp-form-field [label]="'account.pinCurrent' | transloco" [required]="true" [error]="submit.errors()['current_pin']"><erp-input type="password" [(value)]="current" autocomplete="off" [ariaLabel]="'account.pinCurrent' | transloco" /></erp-form-field>
@@ -170,10 +188,11 @@ export class AccountPage {
   protected readonly code = signal('');
   protected readonly current = signal('');
   protected readonly pin = signal('');
+  protected readonly next = signal('');
   protected readonly again = signal('');
 
-  protected readonly titleKey = computed(() => ({ setup: 'mfa.setupTitle', disable: 'mfa.turnOff', codes: 'mfa.newCodes', pin: 'account.pin' })[this.dialog() ?? 'pin']);
-  protected readonly okKey = computed(() => ({ setup: 'mfa.turnOn', disable: 'mfa.turnOff', codes: 'mfa.newCodes', pin: 'common.save' })[this.dialog() ?? 'pin']);
+  protected readonly titleKey = computed(() => ({ setup: 'mfa.setupTitle', disable: 'mfa.turnOff', codes: 'mfa.newCodes', pin: 'account.pin', password: 'account.passwordChange' })[this.dialog() ?? 'pin']);
+  protected readonly okKey = computed(() => ({ setup: 'mfa.turnOn', disable: 'mfa.turnOff', codes: 'mfa.newCodes', pin: 'common.save', password: 'account.passwordChange' })[this.dialog() ?? 'pin']);
 
   constructor() {
     this.load();
@@ -185,7 +204,7 @@ export class AccountPage {
 
   protected ask(d: Dialog): void {
     this.submit.reset();
-    for (const s of [this.code, this.current, this.pin, this.again]) s.set('');
+    for (const s of [this.code, this.current, this.pin, this.next, this.again]) s.set('');
     this.newCodes.set(null);
     this.dialog.set(d);
   }
@@ -210,6 +229,7 @@ export class AccountPage {
   protected run(): void {
     const d = this.dialog();
     if (d === 'pin') return this.savePin();
+    if (d === 'password') return this.savePassword();
     const code = cleanCode(this.code());
     if (!this.submit.check(code.length >= 6 ? {} : { code: this.i18n.translate('mfa.needCode') })) return;
     if (d === 'codes') {
@@ -242,6 +262,15 @@ export class AccountPage {
           ? this.api.put<unknown>('/auth/pin', { current_pin: this.current(), pin: this.pin() }, { silent: true })
           : this.api.post<unknown>('/auth/pin', { password: this.current(), pin: this.pin() }, { silent: true }),
       () => this.done('account.pinSaved'),
+    );
+  }
+
+  private savePassword(): void {
+    const errors = passwordProblems(this.current(), this.next(), this.again());
+    if (!this.submit.check(Object.fromEntries(Object.entries(errors).map(([k, v]) => [k, this.i18n.translate(v)])))) return;
+    this.submit.run(
+      () => this.api.post<unknown>('/auth/password', { current_password: this.current(), password: this.next() }, { silent: true }),
+      () => this.done('account.passwordSaved'),
     );
   }
 

@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
+import { map } from 'rxjs';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
 import { ToastService } from '../../core/notify/toast.service';
@@ -200,7 +201,7 @@ export class RunListPage {
       this.ctx.companyId();
       this.list.reload();
       if (this.canCreate)
-        this.groups.run(this.api.payGroups(), (list) => {
+        this.groups.run(this.api.payGroups().pipe(map((g) => g.filter((x) => x.is_active))), (list) => {
           if (list.length === 1 && !this.groupId()) this.pickGroup(list[0].id);
         });
     });

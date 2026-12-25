@@ -378,7 +378,7 @@
     "person": "You",
     "personHelp": "Your administrator changes these in Settings, Users.",
     "name": "Name",
-    "passwordHelp": "Ask your administrator to set a new one.",
+    "passwordHelp": "Changing it signs you out on every other device.",
     "pin": "Supervisor PIN",
     "pinHelp": "Typed at a colleague's register to allow a discount, a refund or a void.",
     "pinSet": "Set",
@@ -393,7 +393,14 @@
     "pinDiffers": "The two PINs are not the same.",
     "needPin": "Enter your current PIN.",
     "yourPassword": "Your password",
-    "pinSaved": "Supervisor PIN saved"
+    "pinSaved": "Supervisor PIN saved",
+    "passwordChange": "Change password",
+    "passwordCurrent": "Current password",
+    "passwordNew": "New password",
+    "passwordShape": "At least 10 characters.",
+    "passwordAgain": "New password again",
+    "passwordDiffers": "The new passwords are not the same.",
+    "passwordSaved": "Password changed. Other devices are signed out."
   },
   "setup": {
     "title": "Get ready to work",

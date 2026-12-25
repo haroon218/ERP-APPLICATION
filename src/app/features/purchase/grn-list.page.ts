@@ -53,6 +53,7 @@ export class GrnListPage {
   protected readonly canBill = inject(AuthStore).can('purchase.bill.create');
   protected readonly statuses = [
     { value: '', label: 'All receipts' },
+    { value: 'qc_pending', label: 'Waiting for check' },
     { value: 'posted', label: 'Posted' },
     { value: 'cancelled', label: 'Cancelled' },
   ];
@@ -69,7 +70,7 @@ export class GrnListPage {
     { field: 'purchase_order_no', header: 'Order', width: '140px' },
     { field: 'warehouse_id', header: 'Warehouse', format: (r) => this.places()[r.warehouse_id] ?? '' },
     { field: 'total_value', header: 'Stock value', type: 'money' },
-    { field: 'status', header: 'Status', type: 'badge', width: '110px', format: (r) => statusLabel(r.status), tone: (r) => statusTone(r.status) },
+    { field: 'status', header: 'Status', type: 'badge', width: '140px', format: (r) => statusLabel(r.status), tone: (r) => statusTone(r.status) },
   ]);
 
   constructor() {

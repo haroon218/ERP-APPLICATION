@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { map } from 'rxjs';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { newIdempotencyKey } from '../../core/http/interceptors';
@@ -11,6 +12,7 @@ import {
   CardComponent,
   DecimalInputComponent,
   DialogComponent,
+  ErrorStateComponent,
   FactsComponent,
   FormFieldComponent,
   IconComponent,
@@ -18,18 +20,19 @@ import {
   PageHeaderComponent,
   ProblemNoteComponent,
   SelectComponent,
+  SkeletonComponent,
   StatusStepperComponent,
 } from '../../shared/ui';
 import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
 import { newRowId } from '../../shared/ui/line-grid';
 import { opt } from '../../shared/util/body';
 import { rfc3339 } from '../../shared/util/dates';
-import { dec, sub, toQtyString } from '../../shared/util/decimal';
+import { dec, toQtyString } from '../../shared/util/decimal';
 import { trimZeros } from '../../shared/util/doc-lines';
-import { listState, today } from '../../shared/util/load';
+import { listState, loadState, today } from '../../shared/util/load';
 import { statusLabel, statusTone } from '../../shared/util/status';
 import { submitState } from '../../shared/util/submit';
-import { Bin, SavedTransferLine, TransferRequest, TransferRow, WmsApi, WmsWarehouse, saveTransferLines, savedTransferLines, transferLinesFromResult } from './wms.api';
+import { Bin, TransferLine, TransferRequest, TransferRow, WmsApi, WmsWarehouse } from './wms.api';
 
 interface TransferLineRow {
   _id: number;
@@ -65,6 +68,8 @@ const blank = (): TransferLineRow => ({ _id: newRowId(), item: null, qty: '' });
     CardComponent,
     DecimalInputComponent,
     DialogComponent,
+    ErrorStateComponent,
+    SkeletonComponent,
     FactsComponent,
     FormFieldComponent,
     IconComponent,
@@ -135,26 +140,31 @@ const blank = (): TransferLineRow => ({ _id: newRowId(), item: null, qty: '' });
           <erp-status-stepper [steps]="['Created', 'In transit', 'Received']" [current]="stage(t)" />
           <erp-problem-note [problem]="actionError()" />
           <erp-facts [facts]="facts(t)" />
-          @if (receiveRows().length) {
-            <table class="erp-table">
-              <thead><tr><th>Item</th><th class="num">Sent</th>@if (mode() === 'receive') {<th class="num">Received now</th>}</tr></thead>
+          @if (lines.error(); as err) {
+            <erp-error-state [problem]="err" (retry)="open(t)" />
+          } @else if (lines.loading()) {
+            <erp-skeleton [lines]="3" height="24px" />
+          } @else {
+            <div class="scroll">
+            <table class="erp-table" data-transfer-items>
+              <thead><tr><th>Item</th><th class="num">Sent</th>@if (stage(t) !== 'Created') {<th class="num">Received</th>}@if (mode() === 'receive') {<th class="num">Received now</th>}</tr></thead>
               <tbody>
                 @for (r of receiveRows(); track r.line_id; let i = $index) {
                   <tr>
-                    <td>{{ r.item_name }}</td>
+                    <td>{{ r.item_name }}@if (r.lot_no) {<div class="small">Lot {{ r.lot_no }}</div>}</td>
                     <td class="num">{{ r.qty | qty }}</td>
+                    @if (stage(t) !== 'Created') {<td class="num">{{ r.qty_received | qty }}</td>}
                     @if (mode() === 'receive') {<td class="num qty"><erp-decimal-input [compact]="true" [precision]="6" [value]="receiveQty()[i]" (valueChange)="setReceiveQty(i, $event)" [ariaLabel]="'Received ' + r.item_name" /></td>}
                   </tr>
                 }
               </tbody>
             </table>
-          } @else if (mode() !== 'view') {
-            <div class="note note-warning">The items of this transfer are known only on the device that created it.{{ mode() === 'receive' ? ' Receive it there.' : '' }}</div>
+            </div>
           }
           @if (mode() === 'ship') {
             <div class="note note-info">When you ship, the goods leave {{ wh.name(t.from_warehouse_id) }} and are in transit until {{ wh.name(t.to_warehouse_id) }} receives them.</div>
           }
-          @if (mode() !== 'view' && (mode() === 'ship' || receiveRows().length)) {
+          @if (mode() !== 'view') {
             <erp-form-field label="Date"><erp-input type="date" [(value)]="actDate" ariaLabel="Date" /></erp-form-field>
           }
           @if (mode() === 'receive' && receiveRows().length && binOptions().length) {
@@ -173,6 +183,13 @@ const blank = (): TransferLineRow => ({ _id: newRowId(), item: null, qty: '' });
     </erp-dialog>
   `,
   styles: `
+    .scroll {
+      overflow-x: auto;
+    }
+    .small {
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
     .wide {
       min-width: 220px;
     }
@@ -227,7 +244,8 @@ export class WmsTransfersPage {
   protected readonly actDate = signal(today());
   protected readonly busy = signal(false);
   protected readonly actionError = signal<ProblemDetails | null>(null);
-  protected readonly receiveRows = signal<SavedTransferLine[]>([]);
+  protected readonly lines = loadState<TransferLine[]>();
+  protected readonly receiveRows = computed(() => this.lines.data() ?? []);
   protected readonly receiveQty = signal<string[]>([]);
   protected readonly bins = signal<Bin[]>([]);
   protected readonly binOptions = computed(() => this.bins().map((b) => ({ value: b.id, label: b.code })));
@@ -265,13 +283,9 @@ export class WmsTransfersPage {
       this.toast.warning('Cannot save yet', Object.values(errors)[0]);
       return;
     }
-    const sent = this.rows()
-      .filter((r) => r.item && r.qty !== '' && dec(r.qty).gt(0))
-      .map((r) => ({ item_id: r.item!.id, item_name: r.item!.name, qty: r.qty }));
     this.submit.run(
       (key) => this.api.createTransfer(body, key),
       (res) => {
-        saveTransferLines(res.id, transferLinesFromResult(res, sent));
         this.toast.success(`Transfer ${res.doc_no} created`);
         this.rows.set([blank()]);
         this.notes.set('');
@@ -309,9 +323,8 @@ export class WmsTransfersPage {
     this.actionError.set(null);
     this.active.set(t);
     this.actDate.set(today());
-    const lines = savedTransferLines(t.id);
-    this.receiveRows.set(lines);
-    this.receiveQty.set(lines.map((l) => trimZeros(l.qty)));
+    this.lines.set(null);
+    this.lines.run(this.api.transfer(t.id).pipe(map((x) => x.lines)), (lines) => this.receiveQty.set(lines.map((l) => trimZeros(l.qty_remaining))));
     const receiving = (t.status === 'shipped' || t.status === 'partially_received') && this.canReceive;
     this.mode.set(t.status === 'draft' && this.canShip ? 'ship' : receiving ? 'receive' : 'view');
     if (receiving) {
@@ -359,8 +372,6 @@ export class WmsTransfersPage {
     this.busy.set(true);
     this.api.receiveTransfer(t.id, this.actDate(), lines, newIdempotencyKey()).subscribe({
       next: (res) => {
-        const got = new Map(lines.map((l) => [l.line_id, l.qty]));
-        saveTransferLines(t.id, this.receiveRows().map((r) => ({ ...r, qty: toQtyString(sub(r.qty, got.get(r.line_id) ?? '0')) })).filter((r) => dec(r.qty).gt(0)));
         this.finish(`Transfer ${t.doc_no}: ${transferStatus(res.status).toLowerCase()}`);
       },
       error: (e: unknown) => this.failed(e),

@@ -169,6 +169,8 @@ export interface ReceiveLineInput {
   expiry_date?: string;
   /** Count-and-weight items: every piece was counted. */
   qty2?: string;
+  /** A serial item: one number for each unit in its base unit. */
+  serials?: string[];
 }
 
 export interface ReceiveRequest {
@@ -197,6 +199,17 @@ export interface GrnLine {
   qty_pending: string;
   qty_accepted: string;
   qty_rejected: string;
+  /** Serial numbers of a serial item, one for each unit received. */
+  serials?: string[];
+}
+
+/** What a quality check decides about one received line. */
+export interface GrnCheckLine {
+  grn_line_id: string;
+  accepted: string;
+  rejected: string;
+  /** Which units of a serial item are rejected, one for each. */
+  rejected_serials?: string[];
 }
 
 export interface Grn {
@@ -443,7 +456,7 @@ export class PurchaseApi {
     return this.api.post<PurchaseResult>('/purchase/vendor-bills/from-grns', clean(body), { silent: true, idempotencyKey });
   }
 
-  checkGrn(id: string, body: { doc_date: string; reason?: string; lines: { grn_line_id: string; accepted: string; rejected: string }[] }, idempotencyKey: string): Observable<unknown> {
+  checkGrn(id: string, body: { doc_date: string; reason?: string; lines: GrnCheckLine[] }, idempotencyKey: string): Observable<unknown> {
     return this.api.post(`/purchase/grns/${id}/qc`, clean(body), { silent: true, idempotencyKey });
   }
 

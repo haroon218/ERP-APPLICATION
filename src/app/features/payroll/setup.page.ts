@@ -7,6 +7,7 @@ import { ToastService } from '../../core/notify/toast.service';
 import { MoneyPipe } from '../../shared/pipes/format.pipes';
 import {
   AutocompleteComponent,
+  BadgeComponent,
   ButtonComponent,
   CardComponent,
   DecimalInputComponent,
@@ -23,14 +24,13 @@ import { dateOnly } from '../../shared/util/dates';
 import { dec, toFixed } from '../../shared/util/decimal';
 import { loadState, today } from '../../shared/util/load';
 import { Employee, HrApi, employeeName, employeeNumber } from '../hr/hr.api';
-import { PayGroup, PayPeriod, PayrollApi } from './payroll.api';
+import { PayCalendar, PayGroup, PayPeriod, PayrollApi } from './payroll.api';
 import {
   ACCOUNT_ROLES,
   CALCS,
   COMPONENT_KINDS,
   FREQUENCIES,
   PK_PAYROLL,
-  PayCalendar,
   PayComponent,
   PaySetupApi,
   PreviewBody,
@@ -71,6 +71,7 @@ const label = (list: { value: string; label: string }[], v: string) => list.find
   selector: 'erp-payroll-setup-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    BadgeComponent,
     MoneyPipe,
     AutocompleteComponent,
     ButtonComponent,
@@ -109,16 +110,17 @@ const label = (list: { value: string; label: string }[], v: string) => list.find
             </div>
             <div class="scroll">
             <table class="erp-table" aria-label="Salary components">
-              <thead><tr><th>Code</th><th>Name</th><th>Kind</th><th>Worked out</th><th>Taxed</th><th>Posted to</th></tr></thead>
+              <thead><tr><th>Code</th><th>Name</th><th>Kind</th><th>Worked out</th><th>Taxed</th><th>Posted to</th><th><span class="sr-only">Actions</span></th></tr></thead>
               <tbody>
                 @for (x of d().components; track x.id) {
                   <tr>
-                    <td><strong>{{ x.code }}</strong></td><td>{{ x.name }}</td><td>{{ kindLabel(x.kind) }}</td>
+                    <td><strong>{{ x.code }}</strong></td><td>{{ x.name }} @if (!x.is_active) {<erp-badge tone="neutral">Off</erp-badge>}</td><td>{{ kindLabel(x.kind) }}</td>
                     <td>@if (x.calc === 'formula') {<code [title]="x.formula">{{ x.formula }}</code>} @else {<span>{{ calcLabel(x.calc) }}</span>}</td>
                     <td>{{ x.taxable ? 'Yes' : '' }}</td><td>{{ roleLabel(x.account_role) }}</td>
+                    <td class="act">@if (canEditComponent) {<button erp-button size="sm" variant="ghost" type="button" [attr.aria-label]="'Change ' + x.name" (click)="openComponent(x)">Change</button>}</td>
                   </tr>
                 } @empty {
-                  <tr><td colspan="6" class="muted">No components yet. Add the Pakistan payroll set, or add each one.</td></tr>
+                  <tr><td colspan="7" class="muted">No components yet. Add the Pakistan payroll set, or add each one.</td></tr>
                 }
               </tbody>
             </table>
@@ -155,8 +157,8 @@ const label = (list: { value: string; label: string }[], v: string) => list.find
               <tbody>
                 @for (g of d().groups; track g.id) {
                   <tr>
-                    <td><strong>{{ g.code }}</strong></td><td>{{ g.name }}</td><td>{{ freqLabel(g.frequency) }}</td><td>{{ g.country }}</td>
-                    <td>{{ monthName(g.tax_year_start_month) }}</td><td>{{ g.pay_without_attendance ? 'Not kept: full pay' : 'Kept: no punch is absent' }}</td><td class="num">{{ g.net_rounding === '0' ? 'Not rounded' : g.net_rounding }}</td><td class="act"><button erp-button size="sm" type="button" (click)="showPeriods(g)">Periods</button></td>
+                    <td><strong>{{ g.code }}</strong></td><td>{{ g.name }} @if (!g.is_active) {<erp-badge tone="neutral">Off</erp-badge>}</td><td>{{ freqLabel(g.frequency) }}</td><td>{{ g.country }}</td>
+                    <td>{{ monthName(g.tax_year_start_month) }}</td><td>{{ g.pay_without_attendance ? 'Not kept: full pay' : 'Kept: no punch is absent' }}</td><td class="num">{{ g.net_rounding === '0' ? 'Not rounded' : g.net_rounding }}</td><td class="act"><button erp-button size="sm" type="button" (click)="showPeriods(g)">Periods</button> @if (canEditStructure) {<button erp-button size="sm" variant="ghost" type="button" [attr.aria-label]="'Change ' + g.name" (click)="openGroup(g)">Change</button>}</td>
                   </tr>
                 } @empty {
                   <tr><td colspan="8" class="muted">No pay groups yet. Add one, then put employees in it on their record.</td></tr>
@@ -208,15 +210,20 @@ const label = (list: { value: string; label: string }[], v: string) => list.find
       }
     }
 
-    <erp-dialog title="New salary component" [side]="true" [(visible)]="compOpen" width="600px">
+    <erp-dialog [title]="compWas() ? 'Change ' + compWas()!.code : 'New salary component'" [side]="true" [(visible)]="compOpen" width="600px">
       <div class="grid">
-        <erp-form-field label="Code" [required]="true" hint="Capitals, used in formulas."><erp-input [(value)]="cCode" ariaLabel="Component code" /></erp-form-field>
+        @if (!compWas()) {<erp-form-field label="Code" [required]="true" hint="Capitals, used in formulas."><erp-input [(value)]="cCode" ariaLabel="Component code" /></erp-form-field>}
         <erp-form-field label="Name" [required]="true"><erp-input [(value)]="cName" ariaLabel="Component name" /></erp-form-field>
-        <erp-form-field label="Kind"><erp-select [options]="kinds" [value]="cKind()" (valueChange)="cKind.set($event ?? 'earning')" ariaLabel="Component kind" /></erp-form-field>
-        <erp-form-field label="Worked out"><erp-select [options]="calcs" [value]="cCalc()" (valueChange)="cCalc.set($event ?? 'fixed')" ariaLabel="Calculation" /></erp-form-field>
+        @if (!compWas()) {
+          <erp-form-field label="Kind"><erp-select [options]="kinds" [value]="cKind()" (valueChange)="cKind.set($event ?? 'earning')" ariaLabel="Component kind" /></erp-form-field>
+          <erp-form-field label="Worked out"><erp-select [options]="calcs" [value]="cCalc()" (valueChange)="cCalc.set($event ?? 'fixed')" ariaLabel="Calculation" /></erp-form-field>
+        }
         <erp-form-field label="Posted to"><erp-select [options]="roles" [value]="cRole()" (valueChange)="cRole.set($event ?? 'salary_expense')" ariaLabel="Account" /></erp-form-field>
         <erp-form-field label="Order on the payslip"><erp-decimal-input [(value)]="cSort" [precision]="0" ariaLabel="Order" /></erp-form-field>
         <div class="line full"><span id="c-tax">Counts towards taxable income</span><button class="sw" type="button" role="switch" aria-labelledby="c-tax" [attr.aria-checked]="cTaxable()" (click)="cTaxable.set(!cTaxable())"><i></i></button></div>
+        @if (compWas()) {
+          <div class="line full"><span id="c-on">Used in payroll</span><button class="sw" type="button" role="switch" aria-labelledby="c-on" [attr.aria-checked]="cActive()" (click)="cActive.set(!cActive())"><i></i></button></div>
+        }
       </div>
       @if (cCalc() === 'formula') {
         <erp-form-field label="Formula" [required]="true"><erp-input [(value)]="cFormula" ariaLabel="Formula" /></erp-form-field>
@@ -240,7 +247,7 @@ const label = (list: { value: string; label: string }[], v: string) => list.find
       <table class="erp-table" aria-label="Structure components">
         <thead><tr><th></th><th>Component</th><th class="num">Default amount</th></tr></thead>
         <tbody>
-          @for (x of d().components; track x.id) {
+          @for (x of activeComponents(); track x.id) {
             <tr>
               <td><input type="checkbox" [checked]="sPick()[x.code] !== undefined" (change)="toggleLine(x.code, $any($event.target).checked)" [attr.aria-label]="'Use ' + x.code" /></td>
               <td>{{ x.name }} <span class="muted">{{ x.code }} · {{ calcLabel(x.calc) }}</span></td>
@@ -256,7 +263,7 @@ const label = (list: { value: string; label: string }[], v: string) => list.find
       </ng-container>
     </erp-dialog>
 
-    <erp-dialog title="New pay group" [side]="true" [(visible)]="groupOpen" width="600px">
+    <erp-dialog [title]="groupWas() ? 'Change ' + groupWas()!.name : 'New pay group'" [side]="true" [(visible)]="groupOpen" width="600px">
       <div class="grid">
         <erp-form-field label="Code" [required]="true"><erp-input [(value)]="gCode" ariaLabel="Pay group code" /></erp-form-field>
         <erp-form-field label="Name" [required]="true"><erp-input [(value)]="gName" ariaLabel="Pay group name" /></erp-form-field>
@@ -276,6 +283,9 @@ const label = (list: { value: string; label: string }[], v: string) => list.find
       }
       <div class="line"><span id="g-att">Full pay without attendance</span><button class="sw" type="button" role="switch" aria-labelledby="g-att" [attr.aria-checked]="gNoAtt()" (click)="gNoAtt.set(!gNoAtt())"><i></i></button></div>
       <p class="muted">{{ gNoAtt() ? 'Only days marked absent or unpaid leave are cut.' : 'Staff punch in: a working day without a punch is unpaid.' }}</p>
+      @if (groupWas()) {
+        <div class="line"><span id="g-on">In use</span><button class="sw" type="button" role="switch" aria-labelledby="g-on" [attr.aria-checked]="gActive()" (click)="gActive.set(!gActive())"><i></i></button></div>
+      }
       @if (problem(); as msg) {<p class="err" role="alert">{{ msg }}</p>}
       <ng-container dialog-footer>
         <button erp-button type="button" (click)="groupOpen.set(false)">Cancel</button>
@@ -418,6 +428,8 @@ export class PayrollSetupPage {
   private readonly toast = inject(ToastService);
   private readonly auth = inject(AuthStore);
   protected readonly canComponent = this.auth.can('payroll.component.create');
+  protected readonly canEditComponent = this.auth.can('payroll.component.edit');
+  protected readonly canEditStructure = this.auth.can('payroll.structure.edit');
   protected readonly canStructure = this.auth.can('payroll.structure.create');
   protected readonly canSlabs = this.auth.can('payroll.tax_slab.edit');
 
@@ -442,7 +454,11 @@ export class PayrollSetupPage {
     return m.components.length > 0 || m.structure || m.group || m.slabs;
   });
 
+  protected readonly activeComponents = computed(() => this.d().components.filter((x) => x.is_active));
   protected readonly compOpen = signal(false);
+  /** The component being changed; null while adding one. */
+  protected readonly compWas = signal<PayComponent | null>(null);
+  protected readonly cActive = signal(true);
   protected readonly cCode = signal('');
   protected readonly cName = signal('');
   protected readonly cKind = signal('earning');
@@ -460,6 +476,8 @@ export class PayrollSetupPage {
   protected readonly sPick = signal<Record<string, string>>({});
 
   protected readonly groupOpen = signal(false);
+  protected readonly groupWas = signal<PayGroup | null>(null);
+  protected readonly gActive = signal(true);
   protected readonly gCode = signal('');
   protected readonly gName = signal('');
   protected readonly gFreq = signal('monthly');
@@ -592,12 +610,19 @@ export class PayrollSetupPage {
     });
   }
 
-  protected openComponent(): void {
+  protected openComponent(x?: PayComponent): void {
     this.problem.set(null);
     this.checked.set(null);
-    this.cCode.set('');
-    this.cName.set('');
-    this.cFormula.set('');
+    this.compWas.set(x ?? null);
+    this.cCode.set(x?.code ?? '');
+    this.cName.set(x?.name ?? '');
+    this.cFormula.set(x?.formula ?? '');
+    this.cKind.set(x?.kind ?? 'earning');
+    this.cCalc.set(x?.calc ?? 'fixed');
+    this.cRole.set(x?.account_role || 'salary_expense');
+    this.cSort.set(String(x?.sort_order ?? 100));
+    this.cTaxable.set(x?.taxable ?? true);
+    this.cActive.set(x?.is_active ?? true);
     this.compOpen.set(true);
   }
 
@@ -619,19 +644,19 @@ export class PayrollSetupPage {
     const code = this.cCode().trim().toUpperCase();
     if (!/^[A-Z][A-Z0-9_]*$/.test(code) || !this.cName().trim()) return this.problem.set('Enter a code (capitals, digits, _) and a name.');
     if (this.cCalc() === 'formula' && !this.cFormula().trim()) return this.problem.set('Enter the formula.');
+    const was = this.compWas();
+    const body = {
+      name: this.cName().trim(),
+      formula: this.cCalc() === 'formula' ? this.cFormula().trim() : undefined,
+      taxable: this.cTaxable(),
+      account_role: this.cRole(),
+      sort_order: Number(this.cSort() || 0),
+    };
     this.busy.set(true);
-    this.api
-      .addComponent({
-        code,
-        name: this.cName().trim(),
-        kind: this.cKind(),
-        calc: this.cCalc(),
-        formula: this.cCalc() === 'formula' ? this.cFormula().trim() : undefined,
-        taxable: this.cTaxable(),
-        account_role: this.cRole(),
-        sort_order: Number(this.cSort() || 0),
-      })
-      .subscribe({ next: () => this.done(`${code} added`, () => this.compOpen.set(false)), error: (e: unknown) => this.fail(e) });
+    const saved: Observable<unknown> = was
+      ? this.api.changeComponent(was.id, { ...body, is_active: this.cActive(), version: was.version })
+      : this.api.addComponent({ ...body, code, kind: this.cKind(), calc: this.cCalc() });
+    saved.subscribe({ next: () => this.done(`${code} ${was ? 'changed' : 'added'}`, () => this.compOpen.set(false)), error: (e: unknown) => this.fail(e) });
   }
 
   protected openStructure(): void {
@@ -669,10 +694,23 @@ export class PayrollSetupPage {
       .subscribe({ next: () => this.done('Structure added', () => this.structOpen.set(false)), error: (e: unknown) => this.fail(e) });
   }
 
-  protected openGroup(): void {
+  protected openGroup(g?: PayGroup): void {
     this.problem.set(null);
-    this.gCode.set('');
-    this.gName.set('');
+    const c = g?.calendar;
+    this.groupWas.set(g ?? null);
+    this.gCode.set(g?.code ?? '');
+    this.gName.set(g?.name ?? '');
+    this.gFreq.set(g?.frequency ?? 'monthly');
+    this.gCountry.set(g?.country ?? 'PK');
+    this.gStart.set(String(g?.tax_year_start_month ?? 7));
+    this.gRound.set(g?.net_rounding ?? '1');
+    this.gNoAtt.set(g ? !!g.pay_without_attendance : true);
+    this.gStartDay.set(String(c?.start_day || 1));
+    this.gSplit.set(String(c?.split_day || 15));
+    this.gAnchor.set(dateOnly(c?.anchor_date));
+    this.gCutoff.set(String(c?.cutoff_days ?? 0));
+    this.gPayDay.set(String(c?.pay_day_offset ?? 0));
+    this.gActive.set(g?.is_active ?? true);
     this.groupOpen.set(true);
   }
 
@@ -691,19 +729,20 @@ export class PayrollSetupPage {
   protected saveGroup(): void {
     if (!this.gCode().trim() || !this.gName().trim()) return this.problem.set('Enter a code and a name.');
     if (this.gCountry().trim().length !== 2) return this.problem.set('Enter the two-letter country, for example PK.');
+    const was = this.groupWas();
+    const body = {
+      code: this.gCode().trim().toUpperCase(),
+      name: this.gName().trim(),
+      frequency: this.gFreq(),
+      country: this.gCountry().trim().toUpperCase(),
+      tax_year_start_month: Number(this.gStart()),
+      net_rounding: this.gRound() || '0',
+      pay_without_attendance: this.gNoAtt(),
+      calendar: this.calendar(),
+    };
     this.busy.set(true);
-    this.api
-      .addPayGroup({
-        code: this.gCode().trim().toUpperCase(),
-        name: this.gName().trim(),
-        frequency: this.gFreq(),
-        country: this.gCountry().trim().toUpperCase(),
-        tax_year_start_month: Number(this.gStart()),
-        net_rounding: this.gRound() || '0',
-        pay_without_attendance: this.gNoAtt(),
-        calendar: this.calendar(),
-      })
-      .subscribe({ next: () => this.done('Pay group added', () => this.groupOpen.set(false)), error: (e: unknown) => this.fail(e) });
+    const saved: Observable<unknown> = was ? this.api.changePayGroup(was.id, { ...body, is_active: this.gActive(), version: was.version }) : this.api.addPayGroup(body);
+    saved.subscribe({ next: () => this.done(was ? 'Pay group changed' : 'Pay group added', () => this.groupOpen.set(false)), error: (e: unknown) => this.fail(e) });
   }
 
   protected pct(rate: string): string {

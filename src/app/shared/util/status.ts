@@ -6,6 +6,7 @@ const TONES: Record<string, Tone> = {
   open: 'info',
   submitted: 'info',
   pending: 'warning',
+  qc_pending: 'warning',
   released: 'info',
   in_progress: 'info',
   started: 'info',
@@ -44,6 +45,7 @@ export function statusTone(status: string | null | undefined): Tone {
 /** "partially_received" → "Partially received". */
 export function statusLabel(status: string | null | undefined): string {
   if (!status) return '';
+  if (status === 'qc_pending') return 'Waiting for check';
   const s = status.replace(/_/g, ' ');
   return s.charAt(0).toUpperCase() + s.slice(1);
 }
