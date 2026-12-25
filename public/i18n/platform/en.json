@@ -82,7 +82,7 @@
     "another": "Create another",
     "toList": "All accounts",
     "accountHelp": "The business and the short name its people type when they sign in.",
-    "ownerHelp": "The first person. They can invite everyone else."
+    "ownerHelp": "The first person to sign in. You add the other staff afterwards with Manage account, Settings, Users."
   },
   "account": {
     "title": "Company account",
