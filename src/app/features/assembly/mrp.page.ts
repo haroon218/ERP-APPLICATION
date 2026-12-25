@@ -14,6 +14,11 @@ import { trimZeros } from '../../shared/util/doc-lines';
 import { today } from '../../shared/util/load';
 import { OpenSuggestions, ShopfloorApi, Suggestion, suggestionText } from './shopfloor.api';
 
+/** What the toast says after a run; an empty plan is good news. */
+function planned(n: number): string {
+  return n === 0 ? 'Nothing to make or buy.' : `${n} ${n === 1 ? 'suggestion' : 'suggestions'}.`;
+}
+
 /**
  * Make → Planning (MRP, X8, ADR-0054): what to make and what to buy so that open sales orders, work orders and
  * reorder levels are covered, recipe level by level. Ticked suggestions become planned work orders and draft
@@ -192,7 +197,7 @@ export class MrpPage {
     this.api.runMrp(rfc3339(this.date()), Number(this.horizon() || '30')).subscribe({
       next: (r) => {
         this.running.set(false);
-        this.toast.success('Plan made', `${r.suggestions.length} ${r.suggestions.length === 1 ? 'suggestion' : 'suggestions'}.`);
+        this.toast.success('Plan made', planned(r.suggestions?.length ?? 0));
         this.load();
       },
       error: (e: unknown) => {
