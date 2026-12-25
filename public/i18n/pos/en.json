@@ -230,7 +230,8 @@
     "value": "Value",
     "counted": "Counted",
     "notes": "Notes",
-    "submit": "Close shift"
+    "submit": "Close shift",
+    "nothingCounted": "Nothing is counted. Press again to close the shift with an empty drawer."
   },
   "sync": {
     "title": "Offline receipts",

@@ -591,6 +591,11 @@
   justify-content: flex-end;
 }
 
+@media (max-width: 1560px) {
+  .acts kbd {
+    display: none;
+  }
+}
 @media (max-width: 1240px) {
   .register {
     grid-template-columns: minmax(0, 1fr) 360px;

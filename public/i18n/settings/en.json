@@ -239,7 +239,10 @@
     "saved": "Table {{ code }} saved.",
     "empty": "No tables yet. Add the first one.",
     "codeHint": "Number or name on the table, e.g. T1.",
-    "areaHint": "Hall, family room, terrace…"
+    "areaHint": "Hall, family room, terrace…",
+    "inUse": "Tables in use",
+    "noArea": "No area",
+    "seatsN": "{{ n }} seats"
   },
   "delivery": {
     "title": "Delivery",
@@ -262,7 +265,9 @@
     "cashDue": "Cash to hand in",
     "noRiders": "No riders yet.",
     "zoneSaved": "Area {{ name }} saved.",
-    "riderSaved": "Rider {{ name }} saved."
+    "riderSaved": "Rider {{ name }} saved.",
+    "zones": "Delivery areas",
+    "riders": "Riders"
   },
   "kitchens": {
     "title": "Kitchens",
