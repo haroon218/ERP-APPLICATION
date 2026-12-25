@@ -335,7 +335,7 @@ export class EmployeeFormPage {
       departments: soft(setup.orgUnits('departments')),
       designations: soft(setup.orgUnits('designations')),
       grades: soft(setup.orgUnits('grades')),
-      payGroups: soft(inject(PayrollApi).payGroups()),
+      payGroups: soft(inject(PayrollApi).payGroups().pipe(map((g) => g.filter((x) => x.is_active)))),
       shifts: soft(inject(RosterApi).shifts()),
     }).subscribe((o) =>
       this.opts.set({ departments: toOpts(o.departments), designations: toOpts(o.designations), grades: toOpts(o.grades), payGroups: toOpts(o.payGroups), shifts: toOpts(o.shifts) }),

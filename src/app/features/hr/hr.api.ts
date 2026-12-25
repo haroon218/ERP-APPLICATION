@@ -426,6 +426,7 @@ export interface Holiday {
   holiday_date: string;
   name: string;
   pay_multiplier?: string;
+  version: number;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -473,11 +474,21 @@ export class RosterApi {
 export type OrgKind = 'departments' | 'designations' | 'grades';
 
 /** GET /hr/{departments,designations,grades} row. */
+/** The HR lists under /hr that are added to, changed and deleted the same way. */
+export type SetupList = OrgKind | 'shifts' | 'leave/types' | 'holidays';
+
+/** The record a change was started from. */
+export interface Saved {
+  id: string;
+  version: number;
+}
+
 export interface OrgUnit {
   id: string;
   code: string;
   name: string;
   parent_id?: string | null;
+  version: number;
 }
 
 /** POST /hr/shifts body (ShiftInput). Times are "HH:MM"; an end before the start is a night shift. */
@@ -538,6 +549,7 @@ export interface LeaveTypeBody {
   name: string;
   is_paid: boolean;
   policy: LeavePolicy;
+  is_active?: boolean;
 }
 
 /** GET /hr/attendance/punches/pending row. */
@@ -597,21 +609,38 @@ export class HrSetupApi {
     return this.api.list<OrgUnit>(`/hr/${kind}`, { limit: 500 }, { silent: true }).pipe(map((p) => p.data));
   }
 
-  addOrgUnit(kind: OrgKind, body: { code: string; name: string; parent_id?: string }): Observable<{ id: string }> {
-    return this.api.post<{ id: string }>(`/hr/${kind}`, clean(body), { silent: true });
+  /** Every leave type, those switched off too. */
+  allLeaveTypes(): Observable<LeaveType[]> {
+    return this.api.list<LeaveType>('/hr/leave/types', { limit: 500, include_inactive: true }, { silent: true }).pipe(map((p) => p.data));
   }
 
-  addShift(body: ShiftBody): Observable<{ id: string }> {
-    return this.api.post<{ id: string }>('/hr/shifts', clean(body), { silent: true });
+  saveOrgUnit(kind: OrgKind, body: { code: string; name: string; parent_id?: string }, was?: Saved | null): Observable<unknown> {
+    return this.save(kind, body, was);
   }
 
-  addLeaveType(body: LeaveTypeBody): Observable<{ id: string }> {
-    return this.api.post<{ id: string }>('/hr/leave/types', body, { silent: true });
+  saveShift(body: ShiftBody, was?: Saved | null): Observable<unknown> {
+    return this.save('shifts', body, was);
+  }
+
+  saveLeaveType(body: LeaveTypeBody, was?: Saved | null): Observable<unknown> {
+    return this.save('leave/types', body, was);
   }
 
   /** Without a branch the holiday is for the whole company. */
-  addHoliday(date: string, name: string, payMultiplier: string, branchId?: string | null): Observable<{ id: string }> {
-    return this.api.post<{ id: string }>('/hr/holidays', clean({ holiday_date: rfc3339(date), name, pay_multiplier: payMultiplier || undefined, branch_id: branchId ?? undefined }), { silent: true });
+  saveHoliday(date: string, name: string, payMultiplier: string, branchId?: string | null, was?: Saved | null): Observable<unknown> {
+    return this.save('holidays', { holiday_date: rfc3339(date), name, pay_multiplier: payMultiplier || undefined, branch_id: branchId ?? undefined }, was);
+  }
+
+  /** The server refuses to delete what is in use and says why. */
+  remove(list: SetupList, id: string): Observable<void> {
+    return this.api.delete<void>(`/hr/${list}/${id}`, { silent: true });
+  }
+
+  /** Adds, or changes the record that was opened. */
+  private save(list: SetupList, body: object, was?: Saved | null): Observable<unknown> {
+    return was
+      ? this.api.put(`/hr/${list}/${was.id}`, clean({ ...body, version: was.version }), { silent: true })
+      : this.api.post(`/hr/${list}`, clean(body), { silent: true });
   }
 
   /** month is YYYY-MM. */
