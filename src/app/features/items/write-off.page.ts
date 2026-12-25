@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
 import { forkJoin } from 'rxjs';
+import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
 import { ProblemDetails, fieldErrors, toProblem } from '../../core/errors/problem';
 import { newIdempotencyKey } from '../../core/http/interceptors';
@@ -23,15 +25,7 @@ import { dec, formatMoney } from '../../shared/util/decimal';
 import { ItemLine, blankItemLine, defaultsFor, linePrecision, uomOptions } from '../../shared/util/doc-lines';
 import { dateOnly } from '../../shared/util/dates';
 import { today } from '../../shared/util/load';
-import { Adjustment, ReasonCode, WriteOffApi, batchItem, lossReasons, writeOffBody } from './write-off.api';
-
-const STATUS: Record<Adjustment['status'], { label: string; tone: 'success' | 'warning' | 'neutral' | 'danger' | 'info' }> = {
-  posted: { label: 'Posted', tone: 'success' },
-  submitted: { label: 'Waiting for approval', tone: 'warning' },
-  approved: { label: 'Approved', tone: 'info' },
-  draft: { label: 'Draft', tone: 'neutral' },
-  cancelled: { label: 'Cancelled', tone: 'danger' },
-};
+import { ADJUSTMENT_STATUS, Adjustment, ReasonCode, WriteOffApi, batchItem, lossReasons, writeOffBody } from './write-off.api';
 
 /**
  * Write Off: stock that is damaged, expired, stolen or wasted leaves the books at its cost, into the loss
@@ -41,6 +35,7 @@ const STATUS: Record<Adjustment['status'], { label: string; tone: 'success' | 'w
   selector: 'erp-write-off-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
+    RouterLink,
     ButtonComponent,
     CardComponent,
     DataGridComponent,
@@ -53,8 +48,9 @@ const STATUS: Record<Adjustment['status'], { label: string; tone: 'success' | 'w
     SkeletonComponent,
   ],
   template: `
-    <erp-page-header title="Write Off" subtitle="Damaged, expired or missing stock leaves the books at its cost, as a loss.">
-      <button erp-button type="button" (click)="reset()">New <kbd>Alt N</kbd></button>
+    <erp-page-header title="Write off" subtitle="Damaged, expired or missing stock leaves the books at its cost, as a loss">
+      @if (canList) {<a erp-button routerLink="/inventory/adjustments">All adjustments</a>}
+      <button erp-button type="button" (click)="reset()">Clear <kbd>Alt N</kbd></button>
       <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">Write off <kbd>Ctrl S</kbd></button>
     </erp-page-header>
 
@@ -112,6 +108,7 @@ const STATUS: Record<Adjustment['status'], { label: string; tone: 'success' | 'w
             emptyTitle="No write-offs yet"
             emptyMessage="Losses you write off show here with their value."
             (retry)="loadRecent()"
+            (rowClick)="open($event)"
           />
         </erp-card>
       </div>
@@ -136,6 +133,8 @@ export class WriteOffPage {
   protected readonly lookups = inject(LookupApi);
   private readonly ctx = inject(ContextStore);
   private readonly toast = inject(ToastService);
+  private readonly router = inject(Router);
+  protected readonly canList = inject(AuthStore).can('inventory.adjustment.view');
 
   protected readonly newRow = blankItemLine;
 
@@ -179,7 +178,7 @@ export class WriteOffPage {
     { field: 'reason', header: 'Reason', format: (r) => this.reasonName(r.reason_code_id) },
     { field: 'notes', header: 'Note', format: (r) => r.notes ?? '' },
     { field: 'total_value', header: 'Value', type: 'money', width: '140px' },
-    { field: 'status', header: 'Status', type: 'badge', width: '170px', format: (r) => STATUS[r.status]?.label ?? r.status, tone: (r) => STATUS[r.status]?.tone ?? 'neutral' },
+    { field: 'status', header: 'Status', type: 'badge', width: '170px', format: (r) => ADJUSTMENT_STATUS[r.status]?.label ?? r.status, tone: (r) => ADJUSTMENT_STATUS[r.status]?.tone ?? 'neutral' },
   ];
 
   constructor() {
@@ -221,6 +220,10 @@ export class WriteOffPage {
         this.recentLoading.set(false);
       },
     });
+  }
+
+  protected open(a: Adjustment): void {
+    if (this.canList) void this.router.navigate(['/inventory/adjustments', a.id]);
   }
 
   private reasonName(id: string | null): string {

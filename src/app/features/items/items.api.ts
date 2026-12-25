@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { Observable, map } from 'rxjs';
+import { EMPTY, Observable, expand, map, reduce, switchMap } from 'rxjs';
 import { ApiClient, Page, ReportPage } from '../../core/http/api-client';
 import { dec } from '../../shared/util/decimal';
 import { trimZeros } from '../../shared/util/doc-lines';
@@ -42,6 +42,12 @@ export interface ItemDetail {
   collection?: string | null;
   /** Bakery (X4): days a batch sells, the day it is made included; null = none. */
   shelf_life_days?: number | null;
+  description?: string | null;
+  /** The till warns or stops below this price. */
+  min_price?: string | null;
+  max_qty?: string | null;
+  uoms?: { uom_id: string; code: string; factor: string }[] | null;
+  deleted_at?: string | null;
   status: string;
   version: number;
   /** Not in the item record today; shown when a stock-aware list sends it. */
@@ -49,6 +55,19 @@ export interface ItemDetail {
 }
 
 export type ItemRow = ItemDetail;
+
+/** Short names of the kinds of item, for lists. */
+export const ITEM_KIND: Record<string, string> = {
+  stockable: 'Stock item',
+  stock: 'Stock item',
+  kit: 'Kit',
+  combo: 'Combo',
+  service: 'Service',
+  raw: 'Raw material',
+  raw_material: 'Raw material',
+  finished: 'Finished good',
+  finished_good: 'Finished good',
+};
 
 /** POST /inventory/items/{id}/variants. Overrides are keyed by the combination, e.g. "M/Black". */
 export interface VariantInput {
@@ -105,6 +124,8 @@ export interface CreateItemRequest {
   item_type?: string;
   unit: string;
   sale_price: string;
+  /** Empty: the server gives the next number. */
+  code?: string;
   barcode?: string;
   cost_price?: string;
   category_id?: string;
@@ -161,7 +182,10 @@ export interface ItemPatch {
   version: number;
   brand_id?: string;
   name?: string;
+  description?: string;
+  status?: string;
   sale_price?: string;
+  min_price?: string;
   category_id?: string | null;
   /** The reorder report lists the item when stock falls to this level. */
   reorder_level?: string;
@@ -375,6 +399,66 @@ export interface StockMove {
   balance_value: string;
 }
 
+/** Filters of the item list. */
+export interface ItemFilter {
+  type?: string | null;
+  status?: string | null;
+  category?: string | null;
+  deleted?: boolean;
+}
+
+/** GET /inventory/items/{id}/price. */
+export interface ItemPrice {
+  unit_price: string;
+  source: string;
+  price_list_id: string;
+  factor: string;
+  min_price: string | null;
+}
+
+/** GET /inventory/items/{id}/planning. The API answers only the preferred vendor, not all of them. */
+export interface ItemPlanning {
+  item_id: string;
+  reorder_level: string;
+  safety_stock: string;
+  max_qty: string;
+  lead_time_days: number;
+  lot_sizing: 'lot_for_lot' | 'order_up_to' | string;
+  min_order_qty: string;
+  order_multiple: string;
+  preferred_vendor_id: string | null;
+  preferred_vendor_lead_time_days: number | null;
+  preferred_vendor_last_price: string | null;
+}
+
+export interface PlanningBody {
+  safety_stock?: string;
+  lead_time_days?: number;
+  lot_sizing?: string;
+  min_order_qty?: string;
+  order_multiple?: string;
+  max_qty?: string;
+}
+
+export interface ItemVendorBody {
+  party_id: string;
+  vendor_item_code?: string;
+  last_price?: string;
+  lead_time_days?: number;
+  is_preferred: boolean;
+}
+
+/** ok = may be sold; quarantine and blocked batches are left out of every sale. */
+export type LotStatus = 'ok' | 'quarantine' | 'blocked';
+
+export interface WeightResult {
+  id: string;
+  expected: string;
+  actual: string;
+  diff: string;
+  value: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class ItemsApi {
   private readonly api = inject(ApiClient);
@@ -397,8 +481,78 @@ export class ItemsApi {
   }
 
   /** Items in name order (the API's only order). */
-  list(q: string, cursor: string | null): Observable<Page<ItemRow>> {
-    return this.api.list<ItemRow>('/inventory/items', { q, cursor, limit: 50 }, { silent: true });
+  list(q: string, cursor: string | null, f: ItemFilter = {}): Observable<Page<ItemRow>> {
+    return this.api.list<ItemRow>(
+      '/inventory/items',
+      { q, cursor, limit: 50, type: f.type || null, status: f.status || null, category_id: f.category || null, deleted: f.deleted || null },
+      { silent: true },
+    );
+  }
+
+  /** The item a scanned barcode belongs to, or an error when none has it. */
+  byBarcode(barcode: string): Observable<{ item?: { id: string }; id?: string; item_id?: string }> {
+    return this.api.get('/inventory/items/lookup', { barcode }, { silent: true });
+  }
+
+  remove(id: string, version: number): Observable<void> {
+    return this.api.delete<void>(`/inventory/items/${id}?version=${version}`, { silent: true });
+  }
+
+  restore(id: string): Observable<ItemDetail> {
+    return this.api.post<ItemDetail>(`/inventory/items/${id}/restore`, null, { silent: true });
+  }
+
+  /** What a customer pays for a quantity on a day, and which price list says so. */
+  priceFor(id: string, q: { customer_id?: string | null; uom_id?: string | null; qty?: string; date?: string }): Observable<ItemPrice> {
+    return this.api.get<ItemPrice>(`/inventory/items/${id}/price`, { customer_id: q.customer_id || null, uom_id: q.uom_id || null, qty: q.qty || null, date: q.date || null }, { silent: true });
+  }
+
+  planning(id: string): Observable<ItemPlanning> {
+    return this.api.get<ItemPlanning>(`/inventory/items/${id}/planning`, undefined, { silent: true });
+  }
+
+  savePlanning(id: string, body: PlanningBody): Observable<ItemPlanning> {
+    return this.api.put<ItemPlanning>(`/inventory/items/${id}/planning`, body, { silent: true });
+  }
+
+  saveVendor(id: string, body: ItemVendorBody): Observable<unknown> {
+    return this.api.put(`/inventory/items/${id}/vendors`, body, { silent: true });
+  }
+
+  removeVendor(id: string, partyId: string): Observable<void> {
+    return this.api.delete<void>(`/inventory/items/${id}/vendors/${partyId}`, { silent: true });
+  }
+
+  /** Holds a batch (quarantine, blocked) or releases it (ok). */
+  setLotStatus(lotId: string, status: LotStatus, reason: string): Observable<void> {
+    return this.api.put<void>(`/inventory/lots/${lotId}/status`, { status, ...(reason ? { reason } : {}) }, { silent: true });
+  }
+
+  /** Status and, when given, the strength of a batch. */
+  saveLot(lotId: string, status: LotStatus, reason: string, potency: string): Observable<void> {
+    const put = this.setLotStatus(lotId, status, reason);
+    return potency === '' ? put : this.setLotPotency(lotId, potency).pipe(switchMap(() => put));
+  }
+
+  /**
+   * The item's newest stock moves.
+   * ponytail: the ledger answers oldest first only, so this reads it to the end, 200 at a time; needs an order option in the API for items with very many moves.
+   */
+  latestMoves(itemId: string, keep = 12): Observable<StockMove[]> {
+    return this.moves(itemId, null).pipe(
+      expand((p) => (p.next_cursor ? this.moves(itemId, p.next_cursor) : EMPTY)),
+      reduce((all, p) => [...all, ...p.data].slice(-keep), [] as StockMove[]),
+      map((l) => l.reverse()),
+    );
+  }
+
+  setLotPotency(lotId: string, pct: string): Observable<void> {
+    return this.api.put<void>(`/inventory/lots/${lotId}/potency`, { potency_pct: pct || '0' }, { silent: true });
+  }
+
+  /** Sets the weight of a count-and-weight item to what the scale says. */
+  correctWeight(body: { warehouse_id: string; item_id: string; lot_id?: string; date: string; actual_weight: string; note?: string }, key: string): Observable<WeightResult> {
+    return this.api.post<WeightResult>('/inventory/weight-corrections', body, { silent: true, idempotencyKey: key });
   }
 
   get(id: string): Observable<ItemDetail> {
@@ -525,7 +679,7 @@ export class ItemsApi {
   moves(itemId: string, cursor: string | null): Observable<Page<StockMove>> {
     return this.api.list<StockMove>(
       '/inventory/stock-moves',
-      { item_id: itemId, cursor, limit: 100 },
+      { item_id: itemId, cursor, limit: 200 },
       { silent: true },
     );
   }
@@ -577,6 +731,15 @@ function basicFields(units: Options, categories: Options): Record<string, FormFi
       type: 'decimal',
       precision: 2,
       required: true,
+    },
+    code: { key: 'code', label: 'Code', type: 'text', hint: 'Empty = the next number is given.', createOnly: true },
+    description: { key: 'description', label: 'Description', type: 'text', hint: 'Shown on quotations and in the item search.' },
+    min_price: {
+      key: 'min_price',
+      label: 'Lowest price allowed',
+      type: 'decimal',
+      precision: 2,
+      hint: 'Selling below this needs approval. Empty = no limit.',
     },
     category: { key: 'category_id', label: 'Category', type: 'select', options: categories },
     reorder_level: {
@@ -699,6 +862,23 @@ export function simpleItemSchema(units: Options, categories: Options): ItemFormS
   };
 }
 
+/** How the basic fields are grouped on the item screen. Fields the server adds later go to the first group. */
+export const FIELD_GROUPS: { title: string; help: string; keys: string[] }[] = [
+  { title: 'Item', help: 'What it is called and how it is found.', keys: ['name', 'barcode', 'category_id', 'description'] },
+  { title: 'Price', help: 'Prices are for one unit.', keys: ['unit', 'cost_price', 'sale_price', 'min_price'] },
+  { title: 'Stock', help: 'When to buy again.', keys: ['reorder_level', 'shelf_life_days'] },
+];
+
+/** The basic fields in their groups, in the order the groups list them. Empty groups are left out. */
+export function groupFields(fields: FormField[]): { title: string; help: string; fields: FormField[] }[] {
+  const known = new Set(FIELD_GROUPS.flatMap((g) => g.keys));
+  return FIELD_GROUPS.map((g, i) => ({
+    title: g.title,
+    help: g.help,
+    fields: [...g.keys.map((k) => fields.find((f) => f.key === k)).filter((f): f is FormField => !!f), ...(i === 0 ? fields.filter((f) => !known.has(f.key)) : [])],
+  })).filter((g) => g.fields.length);
+}
+
 /** Builds the form from the server's section and field keys. Unknown basic keys are shown as text. */
 export function toFormSchema(
   wire: WireFormSchema,
@@ -711,8 +891,8 @@ export function toFormSchema(
   const titles = new Map(ITEM_FEATURES.map((x) => [x.key, x.label]));
   const sections: FormSection[] = wire.sections.map((s) => {
     if (s.key === 'basic') {
-      const keys = s.fields.includes('reorder_level') ? [...s.fields] : [...s.fields, 'reorder_level'];
-      for (const k of extraBasic) if (!keys.includes(k)) keys.push(k);
+      const keys = [...s.fields];
+      for (const k of ['description', 'min_price', 'reorder_level', ...extraBasic]) if (!keys.includes(k)) keys.push(k);
       return {
         id: 'basic',
         title: 'Item',
@@ -744,6 +924,8 @@ export function valuesOf(item: ItemDetail): ItemValues {
     category_id: item.category_id ?? null,
     reorder_level: item.reorder_level ? trimZeros(item.reorder_level) : '',
     // Only an item with a shelf life carries the key, so a save never clears one it did not show.
+    ...(item.description ? { description: item.description } : {}),
+    ...(item.min_price ? { min_price: item.min_price } : {}),
     ...(item.shelf_life_days ? { shelf_life_days: String(item.shelf_life_days) } : {}),
   };
 }
@@ -766,6 +948,7 @@ export function createRequest(v: ItemValues): CreateItemRequest {
   };
   if (str(v['item_type']) && str(v['item_type']) !== 'stockable')
     body.item_type = str(v['item_type']);
+  if (str(v['code'])) body.code = str(v['code']);
   if (str(v['barcode'])) body.barcode = str(v['barcode']);
   if (str(v['cost_price'])) body.cost_price = str(v['cost_price']);
   if (str(v['category_id'])) body.category_id = str(v['category_id']);
@@ -774,13 +957,19 @@ export function createRequest(v: ItemValues): CreateItemRequest {
 }
 
 /** PATCH body: only what the simple form can change on an existing item. */
-export function patchRequest(version: number, v: ItemValues): ItemPatch {
+export function patchRequest(version: number, v: ItemValues, was?: Pick<ItemDetail, 'min_price' | 'status'> | null): ItemPatch {
+  // The lowest price needs the price permission even when it is sent unchanged, so it goes only when changed.
+  const min = str(v['min_price']) || '0';
+  const minChanged = 'min_price' in v && !dec(min).eq(dec(was?.min_price || '0'));
   return {
     version,
     name: str(v['name']),
     sale_price: str(v['sale_price']),
     category_id: str(v['category_id']) || null,
     ...(str(v['reorder_level']) ? { reorder_level: str(v['reorder_level']) } : {}),
+    ...('description' in v ? { description: str(v['description']) } : {}),
+    ...(minChanged ? { min_price: min } : {}),
+    ...(str(v['status']) && was && str(v['status']) !== was.status ? { status: str(v['status']) } : {}),
     // Sent once the field was filled or emptied; untouched items keep theirs.
     ...('shelf_life_days' in v ? { shelf_life_days: shelfLifeDays(v['shelf_life_days']) } : {}),
   };

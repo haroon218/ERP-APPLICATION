@@ -1,10 +1,10 @@
-import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { DomSanitizer, SafeHtml } from '@angular/platform-browser';
 import { ContextStore } from '../../core/context/context.store';
 import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { PosPrinter } from '../../pos/pos-printer';
 import { Category, LookupApi } from '../../shared/data/lookup.api';
-import { ButtonComponent, CardComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent } from '../../shared/ui';
+import { ButtonComponent, CardComponent, EmptyStateComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent } from '../../shared/ui';
 import { code128Svg } from '../../shared/util/code128';
 import { formatMoney } from '../../shared/util/decimal';
 import { LabelItem, ShelfApi, labelsHtml } from './shelf.api';
@@ -16,9 +16,9 @@ import { LabelItem, ShelfApi, labelsHtml } from './shelf.api';
 @Component({
   selector: 'erp-shelf-labels-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonComponent, CardComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent],
+  imports: [ButtonComponent, CardComponent, EmptyStateComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent],
   template: `
-    <erp-page-header title="Shelf Labels" subtitle="Print the name, price and barcode of items for the shelf.">
+    <erp-page-header title="Shelf labels" subtitle="Print the name, price and barcode of items for the shelf">
       <button erp-button variant="primary" type="button" [disabled]="!chosen().length" (click)="print()">Print {{ labelCount() }} labels</button>
     </erp-page-header>
 
@@ -40,10 +40,12 @@ import { LabelItem, ShelfApi, labelsHtml } from './shelf.api';
 
       @if (error(); as err) {
         <erp-error-state [problem]="err" (retry)="load()" />
-      } @else if (loaded()) {
+      } @else if (!loaded()) {
+        <erp-card><erp-empty-state title="Choose the items" message="Pick a category or search, then show the items. You can untick any of them before printing." /></erp-card>
+      } @else {
         <erp-card [title]="items().length + ' items'" [flush]="true">
           @if (items().length) {
-            <table class="erp-table">
+            <div class="scroll"><table class="erp-table">
               <thead>
                 <tr>
                   <th class="tick"><input type="checkbox" [checked]="allPicked()" (change)="pickAll($any($event.target).checked)" aria-label="Pick all" /></th>
@@ -64,9 +66,9 @@ import { LabelItem, ShelfApi, labelsHtml } from './shelf.api';
                   </tr>
                 }
               </tbody>
-            </table>
+            </table></div>
           } @else {
-            <p class="muted empty">No items match. Choose another category or search.</p>
+            <erp-empty-state title="No items match" message="Choose another category or search." />
           }
         </erp-card>
       }
@@ -80,12 +82,11 @@ import { LabelItem, ShelfApi, labelsHtml } from './shelf.api';
     .tick {
       width: 40px;
     }
+    .scroll {
+      overflow-x: auto;
+    }
     .bc {
       line-height: 0;
-    }
-    .empty {
-      padding: var(--sp-3);
-      margin: 0;
     }
   `,
 })
@@ -96,6 +97,8 @@ export class ShelfLabelsPage {
   private readonly printer = inject(PosPrinter);
   private readonly sanitizer = inject(DomSanitizer);
 
+  /** ?q= : an item to print straight away (from its page). */
+  readonly item = input<string>('', { alias: 'q' });
   private readonly categories = signal<Category[]>([]);
   protected readonly categoryId = signal<string | null>(null);
   protected readonly q = signal('');
@@ -116,6 +119,14 @@ export class ShelfLabelsPage {
 
   constructor() {
     this.lookups.categories().subscribe({ next: (c) => this.categories.set(c), error: () => this.categories.set([]) });
+    effect(() => {
+      const q = this.item();
+      if (!q) return;
+      untracked(() => {
+        this.q.set(q);
+        this.load();
+      });
+    });
   }
 
   protected load(): void {

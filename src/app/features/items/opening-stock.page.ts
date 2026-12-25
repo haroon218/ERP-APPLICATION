@@ -32,23 +32,39 @@ const blank = (): Row => ({ _id: newRowId(), item: null, qty: '', cost: '', lot:
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ButtonComponent, CardComponent, FormFieldComponent, InputComponent, LineGridComponent, PageHeaderComponent, SelectComponent],
   template: `
-    <erp-page-header title="Opening Stock" subtitle="The stock you already have when you start: what, how much and what it cost you">
-      <button erp-button variant="primary" type="button" data-post-opening [loading]="busy()" (click)="post()">Save opening stock</button>
-    </erp-page-header>
-    <erp-card>
-      <div class="doc-head">
-        <erp-form-field label="Warehouse" [required]="true"><erp-select [options]="warehouseOptions()" [(value)]="warehouseId" ariaLabel="Warehouse" /></erp-form-field>
-        <erp-form-field label="As of"><erp-input type="date" [(value)]="date" ariaLabel="As of" /></erp-form-field>
+    <erp-page-header title="Opening stock" subtitle="The stock you already have when you start: what, how much and what it cost you" />
+    <div class="doc-stack">
+      <erp-card>
+        <div class="doc-head">
+          <erp-form-field label="Warehouse" [required]="true"><erp-select [options]="warehouseOptions()" [(value)]="warehouseId" ariaLabel="Warehouse" /></erp-form-field>
+          <erp-form-field label="As of"><erp-input type="date" [(value)]="date" ariaLabel="As of" /></erp-form-field>
+        </div>
+      </erp-card>
+      <erp-card title="Items" [flush]="true">
+        <erp-line-grid [columns]="columns" [rows]="rows()" (rowsChange)="setRows($event)" [newRow]="newRow" />
+      </erp-card>
+      <div class="doc-split">
+        <p class="muted">Batch number and expiry are only for items kept by batch. Stock bought after this day goes through Buy, not here.</p>
+        <erp-card>
+          <dl class="totals" data-opening-total><dt class="grand">Total value</dt><dd class="grand">{{ total() }}</dd></dl>
+          @if (error()) {<p class="err" role="alert">{{ error() }}</p>}
+          <button class="save" erp-button variant="primary" type="button" data-post-opening [loading]="busy()" (click)="post()">Save opening stock</button>
+        </erp-card>
       </div>
-      <erp-line-grid [columns]="columns" [rows]="rows()" (rowsChange)="setRows($event)" [newRow]="newRow" />
-      <p class="sum" data-opening-total>Total value {{ total() }}</p>
-      <p class="muted">Batch number and expiry are only for items kept by batch. Stock bought after this day goes through Buy, not here.</p>
-      @if (error()) {<p class="err" role="alert">{{ error() }}</p>}
-    </erp-card>
+    </div>
   `,
   styles: `
-    .sum { font-weight: 600; margin: var(--sp-3) 0 var(--sp-1); }
-    .err { color: var(--danger); }
+    p {
+      margin: 0;
+    }
+    .err {
+      margin-block-start: var(--sp-3);
+      color: var(--danger);
+    }
+    .save {
+      width: 100%;
+      margin-block-start: var(--sp-4);
+    }
   `,
 })
 export class OpeningStockPage {

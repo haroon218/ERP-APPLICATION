@@ -5,7 +5,7 @@ import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { newIdempotencyKey } from '../../core/http/interceptors';
 import { ToastService } from '../../core/notify/toast.service';
 import { Category, LookupApi, Warehouse, warehouseOptionsFor } from '../../shared/data/lookup.api';
-import { ButtonComponent, CardComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent } from '../../shared/ui';
+import { ButtonComponent, CardComponent, EmptyStateComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent } from '../../shared/ui';
 import { formatMoney } from '../../shared/util/decimal';
 import { today } from '../../shared/util/load';
 import { CountLine, ShelfApi, countBody, countDiff, countProblem } from './shelf.api';
@@ -17,7 +17,7 @@ import { CountLine, ShelfApi, countBody, countDiff, countProblem } from './shelf
 @Component({
   selector: 'erp-stock-count-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonComponent, CardComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent],
+  imports: [ButtonComponent, CardComponent, EmptyStateComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent],
   template: `
     <erp-page-header title="Stock Count" subtitle="Count one section at a time; the differences post as shrinkage or found stock.">
       <button erp-button variant="primary" type="button" [loading]="saving()" [disabled]="!changed().length || hasProblems()" (click)="post()">Post count</button>
@@ -53,10 +53,16 @@ import { CountLine, ShelfApi, countBody, countDiff, countProblem } from './shelf
 
       @if (error(); as err) {
         <erp-error-state [problem]="err" (retry)="load()" />
-      } @else if (loaded()) {
-        <erp-card [title]="lines().length + ' items · ' + counted() + ' counted · ' + changed().length + ' differ'" [flush]="true">
+      } @else if (!loaded()) {
+        <erp-card><erp-empty-state title="Choose what to count" message="Pick the warehouse and a section, then start the count. You type what is on the shelf; the difference is posted." /></erp-card>
+      } @else {
+        <div class="kpis">
+          <div><b>{{ counted() }}<small> / {{ lines().length }}</small></b><span>Counted</span></div>
+          <div [class.warn]="changed().length > 0"><b>{{ changed().length }}</b><span>Differ from the books</span></div>
+        </div>
+        <erp-card title="Count sheet" subtitle="Leave a line empty when it was not counted" [flush]="true">
           @if (lines().length) {
-            <table class="erp-table">
+            <div class="scroll"><table class="erp-table">
               <thead>
                 <tr>
                   <th>Code</th>
@@ -89,15 +95,18 @@ import { CountLine, ShelfApi, countBody, countDiff, countProblem } from './shelf
                   </tr>
                 }
               </tbody>
-            </table>
+            </table></div>
           } @else {
-            <p class="muted empty">No items in this section of the warehouse.</p>
+            <erp-empty-state title="No items here" message="This section of the warehouse has no stock to count." />
           }
         </erp-card>
       }
     </div>
   `,
   styles: `
+    .kpis {
+      margin: 0;
+    }
     .actions {
       display: flex;
       align-items: flex-end;
@@ -111,6 +120,9 @@ import { CountLine, ShelfApi, countBody, countDiff, countProblem } from './shelf
       background: var(--surface);
       color: inherit;
     }
+    .scroll {
+      overflow-x: auto;
+    }
     .bad {
       display: block;
       color: var(--danger);
@@ -122,10 +134,6 @@ import { CountLine, ShelfApi, countBody, countDiff, countProblem } from './shelf
     .over {
       color: var(--success);
       font-weight: 600;
-    }
-    .empty {
-      padding: var(--sp-3);
-      margin: 0;
     }
   `,
 })

@@ -33,7 +33,7 @@ import { Barcode } from './stock-setup';
             <tr>
               <td>{{ b.barcode }}</td>
               <td>{{ b.uom || 'Base unit' }}</td>
-              <td class="acts">@if (canEdit) {<button erp-button size="sm" variant="danger" type="button" (click)="removeBarcode(b)">Remove</button>}</td>
+              <td class="acts">@if (canEdit) {<button erp-button size="sm" variant="ghost" type="button" (click)="removeBarcode(b)">Remove</button>}</td>
             </tr>
           } @empty {
             <tr><td colspan="3" class="muted">No barcode. The item is found by its code or name.</td></tr>
@@ -50,8 +50,11 @@ import { Barcode } from './stock-setup';
     </erp-card>
   `,
   styles: `
-    .row { display: flex; gap: var(--sp-3); align-items: flex-end; flex-wrap: wrap; margin: var(--sp-2) 0; }
-    .acts { text-align: right; }
+    .row { display: flex; gap: var(--sp-3); align-items: flex-start; flex-wrap: wrap; margin-block-end: var(--sp-3); }
+    .row > button { margin-block-start: 24px; }
+    .row > erp-form-field { flex: 0 1 240px; }
+    table + .row { margin: var(--sp-4) 0 0; }
+    .acts { text-align: end; }
   `,
 })
 export class BrandBarcodesCardComponent {
