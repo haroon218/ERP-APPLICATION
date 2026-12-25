@@ -1,28 +1,16 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
 import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { ToastService } from '../../core/notify/toast.service';
 import { ShortcutService } from '../../core/shortcuts/shortcut.service';
 import { ItemRef, LookupApi, Warehouse, itemDetail, itemLabel, warehouseOptionsFor } from '../../shared/data/lookup.api';
 import { MoneyPipe } from '../../shared/pipes/format.pipes';
-import {
-  AutocompleteComponent,
-  ButtonComponent,
-  CardComponent,
-  DecimalInputComponent,
-  ErrorStateComponent,
-  FormFieldComponent,
-  InputComponent,
-  LineColumn,
-  LineGridComponent,
-  PageHeaderComponent,
-  ProblemNoteComponent,
-  SelectComponent,
-  SkeletonComponent,
-} from '../../shared/ui';
+import { AutocompleteComponent, ButtonComponent, CardComponent, DecimalInputComponent, EmptyStateComponent, ErrorStateComponent, FormActionsComponent, FormFieldComponent, FormSectionComponent, InputComponent, LineColumn, LineGridComponent, PageHeaderComponent, ProblemNoteComponent, SelectComponent, SkeletonComponent } from '../../shared/ui';
 import { opt } from '../../shared/util/body';
 import { rfc3339 } from '../../shared/util/dates';
-import { dec, formatMoney, mul, toFixed, toMoneyString } from '../../shared/util/decimal';
+import { dec, formatMoney, formatQty, mul, toFixed, toMoneyString } from '../../shared/util/decimal';
 import {
   ItemLine,
   blankItemLine,
@@ -35,7 +23,9 @@ import {
 } from '../../shared/util/doc-lines';
 import { today } from '../../shared/util/load';
 import { submitState } from '../../shared/util/submit';
-import { AssembleRequest, AssemblyApi, ChargeLine, CostingCard, MixRequest, estimateUnitCost, scaleCard } from './assembly.api';
+import { AssembleRequest, AssemblyApi, ChargeLine, CostingCard, MixRequest, TransformResult, estimateUnitCost, scaleCard } from './assembly.api';
+import { MadeNoteComponent, RecentMadeComponent } from './made-strip';
+import { hasId } from './make.api';
 
 export interface AssemblyForm {
   warehouseId: string;
@@ -44,6 +34,8 @@ export interface AssemblyForm {
   qty: string;
   lotNo: string;
   charges: string;
+  expiry?: string;
+  notes?: string;
 }
 
 function chargeLines(amount: string): ChargeLine[] | undefined {
@@ -59,7 +51,9 @@ export function assembleBody(f: AssemblyForm, bomId: string): AssembleRequest {
     bom_id: opt(bomId),
     qty: f.qty,
     lot_no: opt(f.lotNo),
+    expiry_date: rfc3339(f.expiry ?? '') || undefined,
     extra_charges: chargeLines(f.charges),
+    notes: opt(f.notes ?? ''),
   };
 }
 
@@ -71,8 +65,9 @@ export function mixBody(f: AssemblyForm, parts: ItemLine[]): MixRequest {
     inputs: parts
       .filter((l) => l.item)
       .map((l) => ({ item_id: l.item!.id, qty: l.qty, uom: uomOf(l.item, l.uom_id)?.code || l.item!.base_uom_code || undefined })),
-    output: { item_id: f.itemId, qty: f.qty, lot_no: opt(f.lotNo) },
+    output: { item_id: f.itemId, qty: f.qty, lot_no: opt(f.lotNo), expiry_date: rfc3339(f.expiry ?? '') || undefined },
     charges: chargeLines(f.charges),
+    notes: opt(f.notes ?? ''),
   };
 }
 
@@ -80,41 +75,26 @@ export function mixBody(f: AssemblyForm, parts: ItemLine[]): MixRequest {
 @Component({
   selector: 'erp-assembly-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    MoneyPipe,
-    AutocompleteComponent,
-    ButtonComponent,
-    CardComponent,
-    DecimalInputComponent,
-    ErrorStateComponent,
-    FormFieldComponent,
-    InputComponent,
-    LineGridComponent,
-    PageHeaderComponent,
-    ProblemNoteComponent,
-    SelectComponent,
-    SkeletonComponent,
-  ],
+  imports: [MoneyPipe, AutocompleteComponent, ButtonComponent, CardComponent, DecimalInputComponent, ErrorStateComponent, FormFieldComponent, InputComponent, LineGridComponent, PageHeaderComponent, ProblemNoteComponent, SelectComponent, SkeletonComponent, FormActionsComponent, FormSectionComponent, MadeNoteComponent, RecentMadeComponent, EmptyStateComponent, RouterLink],
   template: `
-    <erp-page-header title="Assembly" subtitle="Make an item from its parts. Stock and cost move in one step.">
-      <button erp-button type="button" (click)="reset()">New <kbd>Alt N</kbd></button>
-      <button erp-button variant="primary" type="button" [loading]="submit.saving()" (click)="save()">Save <kbd>Ctrl S</kbd></button>
-    </erp-page-header>
+    <erp-page-header title="Assembly" subtitle="Make an item from its parts. Stock and cost move in one step." />
 
     @if (mastersError(); as err) {
       <erp-error-state [problem]="err" (retry)="loadMasters()" />
     } @else if (!ready()) {
       <erp-card><erp-skeleton [lines]="6" height="36px" /></erp-card>
     } @else {
+
       <div class="doc-split">
         <div class="doc-stack">
+          @if (done(); as d) {<erp-made-note title="Assembly" [result]="d" />}
           <erp-problem-note [problem]="submit.problem()" />
-          <erp-card>
-            <div class="doc-head">
+          <erp-card [flush]="true">
+            <erp-form-section title="Make" help="The parts leave the warehouse and the item comes in.">
               <erp-form-field label="Item to make" [required]="true" [error]="errors()['item_id']">
                 <erp-autocomplete #outBox [search]="lookups.searchItems" [display]="itemLabel" [detail]="itemDetail" [(selected)]="output" [invalid]="!!errors()['item_id']" placeholder="Type the finished item" ariaLabel="Item to make" />
               </erp-form-field>
-              <erp-form-field label="Quantity to make" [required]="true" [error]="errors()['qty']">
+              <erp-form-field label="Quantity to make" [required]="true" [error]="errors()['qty']" [hint]="makeable()">
                 <erp-decimal-input [(value)]="qty" [precision]="output()?.base_uom_precision ?? 3" [suffix]="output()?.base_uom_code ?? ''" [invalid]="!!errors()['qty']" ariaLabel="Quantity to make" />
               </erp-form-field>
               <erp-form-field label="Warehouse" [required]="true" [error]="errors()['warehouse_id']">
@@ -123,83 +103,81 @@ export function mixBody(f: AssemblyForm, parts: ItemLine[]): MixRequest {
               <erp-form-field label="Date" [required]="true">
                 <erp-input type="date" [(value)]="docDate" ariaLabel="Date" />
               </erp-form-field>
-              <erp-form-field label="Batch (lot) number" hint="Leave empty to number it automatically.">
-                <erp-input [(value)]="lotNo" ariaLabel="Lot number" />
-              </erp-form-field>
-            </div>
-            @if (cardLoading()) {
-              <p class="muted bom">Looking for the recipe…</p>
-            } @else if (cardError(); as p) {
-              <p class="note note-danger bom" role="alert">{{ p.title }} <button erp-button size="sm" type="button" (click)="loadCard()">Try again</button></p>
-            } @else if (card()) {
-              <p class="muted bom">Parts come from the item's recipe, scaled to the quantity you make.</p>
-            } @else if (output()) {
-              <p class="muted bom">This item has no recipe. Add the parts used below.</p>
-            }
+              @if (output()?.tracking === 'lot') {
+                <erp-form-field label="Batch (lot) number" hint="Empty = numbered automatically.">
+                  <erp-input [(value)]="lotNo" ariaLabel="Lot number" />
+                </erp-form-field>
+                @if (output()?.has_expiry) {
+                  <erp-form-field label="Expiry date"><erp-input type="date" [(value)]="expiry" ariaLabel="Expiry date" /></erp-form-field>
+                }
+              }
+              <erp-form-field label="Note"><erp-input [(value)]="notes" ariaLabel="Note" /></erp-form-field>
+            </erp-form-section>
           </erp-card>
 
-          @if (card(); as c) {
-            <erp-card title="Parts used (from the recipe)" [flush]="true">
-              <table class="erp-table">
-                <thead>
-                  <tr><th>Part</th><th class="num">Qty</th><th>Unit</th><th class="num">Cost (estimate)</th></tr>
-                </thead>
-                <tbody>
-                  @for (p of recipeParts(); track $index) {
-                    <tr><td>{{ p.name }}</td><td class="num">{{ p.qty }}</td><td>{{ p.uom }}</td><td class="num">{{ p.cost | money }}</td></tr>
-                  } @empty {
-                    <tr><td colspan="4" class="muted">The recipe has no parts.</td></tr>
-                  }
-                </tbody>
-              </table>
+          @if (cardLoading()) {
+            <erp-card title="Parts used"><erp-skeleton [lines]="3" height="22px" /></erp-card>
+          } @else if (cardError(); as p) {
+            <erp-card title="Parts used"><erp-error-state [problem]="p" (retry)="loadCard()" /></erp-card>
+          } @else if (card(); as c) {
+            <erp-card title="Parts used" subtitle="Parts come from the item's recipe, scaled to the quantity you make." [flush]="true">
+              @if (canRecipe && hasRecipe()) {<a card-actions class="lnk" [routerLink]="['/make/recipes', c.bom_id]">Open recipe</a>}
+              <div class="wide">
+                <table class="erp-table">
+                  <thead><tr><th>Part</th><th class="num">Qty</th><th>Unit</th><th class="num">Cost (estimate)</th></tr></thead>
+                  <tbody>
+                    @for (p of recipeParts(); track $index) {
+                      <tr><td>{{ p.name }}</td><td class="num">{{ p.qty }}</td><td>{{ p.uom }}</td><td class="num">{{ p.cost | money }}</td></tr>
+                    } @empty {
+                      <tr><td colspan="4" class="muted">The recipe has no parts.</td></tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
             </erp-card>
-          } @else if (output() && !cardLoading() && !cardError()) {
-            <erp-card title="Parts used" [flush]="true">
+          } @else if (output()) {
+            <erp-card title="Parts used" subtitle="This item has no recipe. Add the parts used." [flush]="true">
               <erp-line-grid [columns]="columns" [rows]="rows()" (rowsChange)="setRows($event)" [newRow]="newRow" (lookupPicked)="onItemPicked($event)" />
-              @if (errors()['inputs']; as msg) {
-                <p class="line-error" role="alert">{{ msg }}</p>
-              }
+              @if (errors()['inputs']; as msg) {<p class="line-error" role="alert">{{ msg }}</p>}
             </erp-card>
+          } @else {
+            <erp-card><erp-empty-state title="Choose the item to make" message="Its recipe fills in the parts and their cost. Without a recipe you list the parts yourself." /></erp-card>
           }
         </div>
 
         <erp-card title="Cost">
           <div class="doc-stack">
-            <erp-form-field label="Labour and other charges" hint="Added to the cost of what you make.">
+            <erp-form-field label="Extra labour and charges" hint="On top of the recipe. Added to the cost of what you make.">
               <erp-decimal-input [(value)]="charges" [precision]="2" ariaLabel="Labour and other charges" />
             </erp-form-field>
             <dl class="totals">
-              <dt>Parts (estimate)</dt>
+              <dt>{{ card() ? 'Recipe cost (estimate)' : 'Parts (estimate)' }}</dt>
               <dd>{{ partsCost() | money }}</dd>
-              <dt>Charges</dt>
+              <dt>Extra charges</dt>
               <dd>{{ charges() || '0' | money }}</dd>
               <dt class="grand">Total cost</dt>
               <dd class="grand">{{ estimate().total | money }}</dd>
               <dt>Cost per {{ output()?.base_uom_code ?? 'unit' }}</dt>
               <dd>{{ estimate().perUnit ? (estimate().perUnit | money: 2) : '—' }}</dd>
             </dl>
-            <p class="muted small">An estimate from today's costs. The saved cost comes from the actual stock used.</p>
-            <button erp-button variant="primary" size="lg" type="button" [loading]="submit.saving()" (click)="save()">Save assembly</button>
+            <p class="muted small">An estimate from today's costs. The saved cost comes from the stock really used.</p>
           </div>
         </erp-card>
       </div>
+      <erp-form-actions>
+        <span form-info>Total cost <strong>{{ estimate().total | money }}</strong></span>
+        <button erp-button type="button" (click)="reset()">Clear <kbd>Alt N</kbd></button>
+        <button erp-button variant="primary" type="button" [loading]="submit.saving()" (click)="save()">Save assembly <kbd>Ctrl S</kbd></button>
+      </erp-form-actions>
+      <div class="recent"><erp-recent-made kind="assemble" [after]="done()" /></div>
     }
   `,
   styles: `
-    .bom {
-      margin: var(--sp-3) 0 0;
-      font-size: 13px;
-    }
-    .small {
-      margin: 0;
-      font-size: 12px;
-    }
-    .line-error {
-      margin: 0;
-      padding: var(--sp-2) var(--sp-3);
-      color: var(--danger);
-      font-size: 13px;
-    }
+    .small { margin: 0; font-size: 12px; }
+    .wide { overflow-x: auto; }
+    .recent { margin-block-start: var(--sp-4); }
+    .lnk { color: var(--brand-500); font-weight: 500; text-decoration: none; }
+    .line-error { margin: 0; padding: 8px 18px; color: var(--danger); font-size: 13px; }
   `,
 })
 export class AssemblyPage {
@@ -223,6 +201,14 @@ export class AssemblyPage {
   protected readonly warehouseId = signal<string | null>(null);
   protected readonly docDate = signal(today());
   protected readonly lotNo = signal('');
+  protected readonly expiry = signal('');
+  protected readonly notes = signal('');
+  protected readonly done = signal<TransformResult | null>(null);
+  /** `?item_id=` from a recipe or a costing card. */
+  readonly item_id = input('');
+  protected readonly canRecipe = inject(AuthStore).can('mfg.bom.view');
+  protected readonly hasRecipe = computed(() => hasId(this.card()?.bom_id));
+  protected readonly makeable = computed(() => (this.output()?.on_hand ? `${formatQty(this.output()!.on_hand!)} in stock now` : ''));
   protected readonly card = signal<CostingCard | null>(null);
   protected readonly cardLoading = signal(false);
   protected readonly cardError = signal<ProblemDetails | null>(null);
@@ -265,6 +251,10 @@ export class AssemblyPage {
     effect(() => {
       this.output();
       this.loadCard();
+    });
+    effect(() => {
+      const id = this.item_id();
+      if (id) untracked(() => this.lookups.item(id).subscribe({ next: (i) => this.output.set(i), error: () => undefined }));
     });
     this.loadMasters();
   }
@@ -350,6 +340,8 @@ export class AssemblyPage {
       qty: this.qty(),
       lotNo: this.lotNo(),
       charges: this.charges(),
+      expiry: this.expiry(),
+      notes: this.notes(),
     };
     const card = this.card();
     this.submit.run(
@@ -358,13 +350,17 @@ export class AssemblyPage {
         const unit = res.outputs.find((o) => !o.is_waste)?.unit_cost;
         this.toast.success(`Assembly ${res.doc_no} saved`, unit ? `Cost per unit ${formatMoney(unit)}.` : undefined);
         this.reset();
+        this.done.set(res);
       },
     );
   }
 
   protected reset(): void {
     this.submit.reset();
+    this.done.set(null);
     this.output.set(null);
+    this.expiry.set('');
+    this.notes.set('');
     this.qty.set('1');
     this.lotNo.set('');
     this.rows.set([blankItemLine()]);

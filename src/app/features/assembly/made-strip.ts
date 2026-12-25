@@ -53,7 +53,7 @@ export class MadeNoteComponent {
   imports: [RouterLink, DayPipe, MoneyPipe, QtyPipe, BadgeComponent, CardComponent],
   template: `
     @if (can && rows().length) {
-      <erp-card title="Last made" [flush]="true">
+      <erp-card [title]="kind() === 'disassemble' ? 'Last taken apart' : 'Last made'" [flush]="true">
         <a card-actions class="lnk" routerLink="/make/history" [queryParams]="{ kind: kind() }">All</a>
         <div class="wide">
           <table class="erp-table">

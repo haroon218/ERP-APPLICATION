@@ -5,27 +5,13 @@ import { newIdempotencyKey } from '../../core/http/interceptors';
 import { ToastService } from '../../core/notify/toast.service';
 import { ShortcutService } from '../../core/shortcuts/shortcut.service';
 import { ItemRef, LookupApi, Warehouse, itemDetail, itemLabel, warehouseOptionsFor } from '../../shared/data/lookup.api';
-import {
-  AutocompleteComponent,
-  ButtonComponent,
-  CardComponent,
-  DecimalInputComponent,
-  ErrorStateComponent,
-  FormFieldComponent,
-  InputComponent,
-  LineColumn,
-  LineGridComponent,
-  LineRow,
-  PageHeaderComponent,
-  SelectComponent,
-  SkeletonComponent,
-  newRowId,
-} from '../../shared/ui';
+import { AutocompleteComponent, ButtonComponent, CardComponent, DecimalInputComponent, ErrorStateComponent, FormActionsComponent, FormFieldComponent, FormSectionComponent, InputComponent, LineColumn, LineGridComponent, LineRow, PageHeaderComponent, ProblemNoteComponent, SelectComponent, SkeletonComponent, newRowId } from '../../shared/ui';
 import { dec, mul, toFixed } from '../../shared/util/decimal';
 import { defaultsFor, itemUoms, trimZeros, uomOf, uomOptions } from '../../shared/util/doc-lines';
 import { today } from '../../shared/util/load';
 import { rfc3339 } from '../../shared/util/dates';
-import { AllocMethod, AssemblyApi, BreakBulkRequest, breakBulkDifference } from './assembly.api';
+import { AllocMethod, AssemblyApi, TransformResult, BreakBulkRequest, breakBulkDifference } from './assembly.api';
+import { MadeNoteComponent, RecentMadeComponent } from './made-strip';
 
 export interface OutRow extends LineRow {
   item: ItemRef | null;
@@ -45,6 +31,8 @@ export function breakBulkBody(
   rows: OutRow[],
   allocMethod: AllocMethod,
   waste = '',
+  labor = '',
+  notes = '',
 ): BreakBulkRequest {
   const unit = source.base_uom_code || undefined;
   return {
@@ -56,6 +44,8 @@ export function breakBulkBody(
       .map((r) => ({ item_id: r.item!.id, qty: r.qty, uom: r.item!.base_uom_code || undefined, is_waste: r.waste === 'yes' || undefined }))
       .concat(dec(waste || '0').gt(0) ? [{ item_id: '', qty: waste, uom: unit, is_waste: true }] : []),
     alloc_method: allocMethod,
+    charges: dec(labor || '0').gt(0) ? [{ type: 'labor', amount: labor }] : undefined,
+    notes: notes.trim() || undefined,
   };
 }
 
@@ -63,116 +53,89 @@ export function breakBulkBody(
 @Component({
   selector: 'erp-break-bulk-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    AutocompleteComponent,
-    ButtonComponent,
-    CardComponent,
-    DecimalInputComponent,
-    ErrorStateComponent,
-    FormFieldComponent,
-    InputComponent,
-    LineGridComponent,
-    PageHeaderComponent,
-    SelectComponent,
-    SkeletonComponent,
-  ],
+  imports: [AutocompleteComponent, ButtonComponent, CardComponent, DecimalInputComponent, ErrorStateComponent, FormFieldComponent, InputComponent, LineGridComponent, PageHeaderComponent, SelectComponent, SkeletonComponent, FormActionsComponent, FormSectionComponent, ProblemNoteComponent, MadeNoteComponent, RecentMadeComponent],
   template: `
-    <erp-page-header title="Break Bulk" subtitle="Open a big pack and stock what comes out of it. The cost follows the goods.">
-      <button erp-button type="button" (click)="reset()">New <kbd>Alt N</kbd></button>
-      <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">Save <kbd>Ctrl S</kbd></button>
-    </erp-page-header>
+    <erp-page-header title="Break Bulk" subtitle="Open a big pack and stock what comes out of it. The cost follows the goods." />
 
     @if (mastersError(); as err) {
       <erp-error-state [problem]="err" (retry)="loadMasters()" />
     } @else if (!ready()) {
       <erp-card><erp-skeleton [lines]="6" height="36px" /></erp-card>
     } @else {
-      <div class="doc-stack">
-        @if (saveError(); as p) {
-          <div class="note note-danger" role="alert">
-            <strong>{{ p.title }}</strong>
-            @if (p.detail) {
-              <span>{{ p.detail }}</span>
-            }
-            @if (p.fix) {
-              <span>{{ p.fix }}</span>
-            }
-          </div>
-        }
-        <erp-card title="What you open">
-          <div class="doc-head">
+
+      <div class="doc-stack form">
+        @if (done(); as d) {<erp-made-note title="Break bulk" [result]="d" />}
+        <erp-problem-note [problem]="saveError()" />
+        <erp-card [flush]="true">
+          <erp-form-section title="What you open" help="The pack leaves stock. Its cost goes to what comes out.">
             <erp-form-field label="Item" [required]="true" [error]="errors()['source']">
               <erp-autocomplete #srcBox [search]="lookups.searchItems" [display]="itemLabel" [detail]="itemDetail" [selected]="source()" (selectedChange)="setSource($event)" [invalid]="!!errors()['source']" placeholder="Type the item you open" ariaLabel="Item to open" />
             </erp-form-field>
-            <erp-form-field label="Quantity" [required]="true" [error]="errors()['qty']">
-              <erp-decimal-input [(value)]="qty" [precision]="sourcePrecision()" [invalid]="!!errors()['qty']" ariaLabel="Quantity opened" />
-            </erp-form-field>
-            <erp-form-field label="Unit" [required]="true">
-              <erp-select [options]="sourceUoms()" [(value)]="uomId" ariaLabel="Unit" />
-            </erp-form-field>
+            <div class="pair">
+              <erp-form-field label="Quantity" [required]="true" [error]="errors()['qty']">
+                <erp-decimal-input [(value)]="qty" [precision]="sourcePrecision()" [invalid]="!!errors()['qty']" ariaLabel="Quantity opened" />
+              </erp-form-field>
+              <erp-form-field label="Unit" [required]="true">
+                <erp-select [options]="sourceUoms()" [(value)]="uomId" ariaLabel="Unit" />
+              </erp-form-field>
+            </div>
             <erp-form-field label="Warehouse" [required]="true" [error]="errors()['warehouse_id']">
               <erp-select [options]="warehouseOptions()" [(value)]="warehouseId" ariaLabel="Warehouse" />
             </erp-form-field>
             <erp-form-field label="Date" [required]="true">
               <erp-input type="date" [(value)]="docDate" ariaLabel="Date" />
             </erp-form-field>
-          </div>
-          @if (source(); as s) {
-            <p class="muted hint">That is {{ sourceBase() }} {{ s.base_uom_code }}@if (s.on_hand) {<span> · {{ s.on_hand }} {{ s.base_uom_code }} in stock</span>}.</p>
-          }
+            @if (source(); as s) {
+              <p class="muted all">That is <b>{{ sourceBase() }} {{ s.base_uom_code }}</b>@if (s.on_hand) {<span> of {{ s.on_hand }} {{ s.base_uom_code }} in stock</span>}.</p>
+            }
+          </erp-form-section>
         </erp-card>
 
-        <erp-card title="What comes out" [flush]="true">
+        <erp-card title="What comes out" subtitle="One line for each item, in its own unit." [flush]="true">
           <erp-line-grid [columns]="columns" [(rows)]="rows" [newRow]="newRow" />
-          @if (errors()['outputs']; as msg) {
-            <p class="line-error" role="alert">{{ msg }}</p>
+          @if (errors()['outputs']; as msg) {<p class="line-error" role="alert">{{ msg }}</p>}
+          @if (difference(); as d) {
+            <div class="pad" aria-live="polite">
+              <div class="note" [class.note-info]="d.sign === 0" [class.note-warning]="d.sign > 0" [class.note-danger]="d.sign < 0">
+                @if (d.sign === 0) {
+                  <span>Everything is accounted for.</span>
+                } @else if (d.sign > 0) {
+                  <span>{{ d.text }} {{ source()!.base_uom_code }} is not accounted for. Give it as waste below, or its cost goes to the good outputs without a trace.</span>
+                } @else {
+                  <span>The outputs are {{ d.text }} {{ source()!.base_uom_code }} more than what you opened.</span>
+                }
+              </div>
+            </div>
           }
-          <div class="foot">
-            <erp-form-field [label]="'Waste, thrown away (' + (source()?.base_uom_code ?? '') + ')'" hint="Broken or lost. It takes no cost: the good outputs carry it.">
+        </erp-card>
+        <erp-card [flush]="true">
+          <erp-form-section title="Waste and cost" help="Waste takes no cost: the good outputs carry it.">
+            <erp-form-field [label]="'Waste, thrown away' + (source() ? ' (' + source()!.base_uom_code + ')' : '')" hint="Broken, spilled or lost.">
               <erp-decimal-input [(value)]="waste" [precision]="sourcePrecision()" ariaLabel="Waste thrown away" />
             </erp-form-field>
             <erp-form-field label="Share the cost between outputs">
               <erp-select [options]="allocOptions" [(value)]="allocMethod" ariaLabel="Cost sharing" />
             </erp-form-field>
-            @if (difference(); as d) {
-              <div class="note" [class.note-info]="d.sign === 0" [class.note-warning]="d.sign > 0" [class.note-danger]="d.sign < 0" aria-live="polite">
-                @if (d.sign === 0) {
-                  <span>Everything is accounted for.</span>
-                } @else if (d.sign > 0) {
-                  <span>{{ d.text }} {{ source()!.base_uom_code }} is not accounted for. Add it as a line and mark it as waste, or it stays in the source item's cost.</span>
-                } @else {
-                  <span>The outputs are {{ d.text }} {{ source()!.base_uom_code }} more than what you opened.</span>
-                }
-              </div>
-            }
-          </div>
+            <erp-form-field label="Labour"><erp-decimal-input [(value)]="labor" [precision]="2" ariaLabel="Labour" /></erp-form-field>
+            <erp-form-field label="Note"><erp-input [(value)]="notes" ariaLabel="Note" /></erp-form-field>
+          </erp-form-section>
         </erp-card>
+        <erp-form-actions>
+          <span form-info>{{ source() ? sourceBase() + ' ' + source()!.base_uom_code + ' opened' : 'Choose the item you open' }}</span>
+          <button erp-button type="button" (click)="reset()">Clear <kbd>Alt N</kbd></button>
+          <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">Save break bulk <kbd>Ctrl S</kbd></button>
+        </erp-form-actions>
+        <erp-recent-made kind="break_bulk" [after]="done()" />
       </div>
     }
   `,
   styles: `
-    .hint {
-      margin: var(--sp-3) 0 0;
-      font-size: 13px;
-    }
-    .foot {
-      display: grid;
-      grid-template-columns: 220px 280px minmax(0, 1fr);
-      gap: var(--sp-4);
-      align-items: end;
-      padding: var(--sp-3);
-    }
-    @media (max-width: 800px) {
-      .foot {
-        grid-template-columns: minmax(0, 1fr);
-      }
-    }
-    .line-error {
-      margin: 0;
-      padding: var(--sp-2) var(--sp-3);
-      color: var(--danger);
-      font-size: 13px;
-    }
+    .form { max-width: 1040px; }
+    .pad { margin: 0; padding: 12px 18px; font-size: 13px; }
+    .line-error { margin: 0; padding: 8px 18px; color: var(--danger); font-size: 13px; }
+
+    .pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-3); }
+    .all { grid-column: 1 / -1; margin: 0; font-size: 13px; }
   `,
 })
 export class BreakBulkPage {
@@ -202,6 +165,10 @@ export class BreakBulkPage {
   protected readonly rows = signal<OutRow[]>([blankOut()]);
   protected readonly waste = signal('');
   protected readonly allocMethod = signal<AllocMethod | null>('qty');
+
+  protected readonly labor = signal('');
+  protected readonly notes = signal('');
+  protected readonly done = signal<TransformResult | null>(null);
 
   protected readonly saving = signal(false);
   protected readonly saveError = signal<ProblemDetails | null>(null);
@@ -296,12 +263,13 @@ export class BreakBulkPage {
       this.toast.warning('Cannot save yet', Object.values(errors)[0]);
       return;
     }
-    const body = breakBulkBody(this.warehouseId()!, this.docDate(), this.source()!, this.qty(), this.uomId(), this.rows(), this.allocMethod() ?? 'qty', this.waste());
+    const body = breakBulkBody(this.warehouseId()!, this.docDate(), this.source()!, this.qty(), this.uomId(), this.rows(), this.allocMethod() ?? 'qty', this.waste(), this.labor(), this.notes());
     this.saving.set(true);
     this.api.breakBulk(body, this.idempotencyKey).subscribe({
       next: (res) => {
         this.toast.success(`Break bulk ${res.doc_no} saved`, `Yield ${trimZeros(toFixed(res.yield_pct, 2))}%.`);
         this.reset();
+        this.done.set(res);
       },
       error: (e: unknown) => {
         const p = toProblem(e);
@@ -319,6 +287,9 @@ export class BreakBulkPage {
     this.qty.set('1');
     this.rows.set([blankOut()]);
     this.waste.set('');
+    this.labor.set('');
+    this.notes.set('');
+    this.done.set(null);
     this.errors.set({});
     this.saveError.set(null);
     this.saving.set(false);

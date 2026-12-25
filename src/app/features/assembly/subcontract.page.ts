@@ -1,26 +1,14 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { RouterLink } from '@angular/router';
+import { DayPipe } from '../../shared/pipes/format.pipes';
+import { LINKS } from '../reports/link-style';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
 import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { newIdempotencyKey } from '../../core/http/interceptors';
 import { ToastService } from '../../core/notify/toast.service';
 import { ItemRef, LookupApi, PartyRef, Warehouse, itemDetail, itemLabel, partyDetail, partyLabel, warehouseOptionsFor } from '../../shared/data/lookup.api';
-import {
-  AutocompleteComponent,
-  BadgeComponent,
-  ButtonComponent,
-  CardComponent,
-  DecimalInputComponent,
-  DialogComponent,
-  FormFieldComponent,
-  LineColumn,
-  LineGridComponent,
-  LineRow,
-  PageHeaderComponent,
-  SelectComponent,
-  newRowId,
-} from '../../shared/ui';
+import { AutocompleteComponent, BadgeComponent, ButtonComponent, CardComponent, DecimalInputComponent, DialogComponent, EmptyStateComponent, ErrorStateComponent, FormFieldComponent, InputComponent, LineColumn, LineGridComponent, LineRow, PageHeaderComponent, SelectComponent, SkeletonComponent, newRowId } from '../../shared/ui';
 import { rfc3339 } from '../../shared/util/dates';
 import { dec, formatMoney } from '../../shared/util/decimal';
 import { trimZeros } from '../../shared/util/doc-lines';
@@ -61,82 +49,102 @@ export function subcontractProblem(vendor: boolean, item: boolean, qty: string, 
 @Component({
   selector: 'erp-subcontract-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, AutocompleteComponent, BadgeComponent, ButtonComponent, CardComponent, DecimalInputComponent, DialogComponent, FormFieldComponent, LineGridComponent, PageHeaderComponent, SelectComponent],
+  imports: [AutocompleteComponent, BadgeComponent, ButtonComponent, CardComponent, DecimalInputComponent, DialogComponent, FormFieldComponent, LineGridComponent, PageHeaderComponent, SelectComponent, InputComponent, EmptyStateComponent, ErrorStateComponent, SkeletonComponent, DayPipe, RouterLink],
   template: `
-    <erp-page-header title="Subcontracting" subtitle="Material sent to a vendor who makes or finishes the goods for a fee.">
+    <erp-page-header title="Subcontracting" subtitle="Material sent to a vendor who makes or finishes the goods for a fee">
       @if (canCreate) {<button erp-button variant="primary" type="button" data-new-sc (click)="start()">Send to a vendor</button>}
     </erp-page-header>
     <erp-card [flush]="true">
-      <div class="bar"><erp-select [options]="statuses" [value]="status()" (valueChange)="status.set($event ?? '')" ariaLabel="Status" /></div>
-      @if (error(); as p) {<p class="err" role="alert">{{ p.detail || p.title }}</p>}
-      <table class="erp-table" aria-label="Subcontract orders">
-        <thead><tr><th>No.</th><th>Date</th><th>Vendor</th><th>Comes back</th><th class="num">Ordered</th><th class="num">Back</th><th class="num">Fee / unit</th><th>Status</th><th></th></tr></thead>
-        <tbody>
-          @for (o of rows(); track o.id) {
-            <tr>
-              <td>{{ o.doc_no }}</td>
-              <td>{{ o.date | date: 'mediumDate' }}</td>
-              <td>{{ o.vendor_name }}</td>
-              <td>{{ o.item_name }} <span class="muted">({{ o.item_code }})</span></td>
-              <td class="num">{{ qty(o.qty_ordered) }}</td>
-              <td class="num">{{ qty(o.qty_received) }}</td>
-              <td class="num">{{ money(o.fee_per_unit) }}</td>
-              <td><erp-badge [tone]="o.status === 'received' ? 'success' : o.status === 'cancelled' ? 'neutral' : 'warning'">{{ statusText(o) }}</erp-badge></td>
-              <td>@if (canReceive && (o.status === 'sent' || o.status === 'partially_received')) {<button erp-button size="sm" type="button" [attr.data-receive]="o.doc_no" (click)="openReceive(o)">Receive</button>}</td>
-            </tr>
-          } @empty {
-            <tr><td colspan="9" class="muted">Nothing sent out. Use this when a vendor polishes, paints, stitches or assembles for you.</td></tr>
-          }
-        </tbody>
-      </table>
+      <div class="toolbar">
+        <div class="seg" role="group" aria-label="Status">
+          @for (o of statuses; track o.value) {<button type="button" [attr.aria-pressed]="status() === o.value" (click)="status.set(o.value)">{{ o.label }}</button>}
+        </div>
+      </div>
+      @if (error(); as p) {
+        <erp-error-state [problem]="p" (retry)="load()" />
+      } @else if (loading()) {
+        <div class="pad"><erp-skeleton [lines]="4" height="24px" /></div>
+      } @else if (!rows().length) {
+        <erp-empty-state [title]="status() ? 'Nothing in this view' : 'Nothing sent out'" message="Use this when a vendor polishes, paints, stitches or assembles for you: the material stays yours until the goods come back.">
+          @if (canCreate) {<button erp-button type="button" (click)="start()">Send to a vendor</button>}
+        </erp-empty-state>
+      } @else {
+        <div class="wide">
+          <table class="erp-table" aria-label="Subcontract orders">
+            <thead><tr><th>No.</th><th>Date</th><th>Vendor</th><th>Comes back</th><th class="num">Ordered</th><th class="num">Back</th><th class="num">Fee / unit</th><th class="num">Fee in all</th><th>Status</th><th></th></tr></thead>
+            <tbody>
+              @for (o of rows(); track o.id) {
+                <tr>
+                  <td><strong>{{ o.doc_no }}</strong></td>
+                  <td>{{ o.date | day }}</td>
+                  <td><a [routerLink]="['/parties/vendors', o.vendor_id]">{{ o.vendor_name }}</a></td>
+                  <td><a [routerLink]="['/items', o.item_id]">{{ o.item_name }}</a> <span class="muted">{{ o.item_code }}</span></td>
+                  <td class="num">{{ qty(o.qty_ordered) }}</td>
+                  <td class="num">{{ qty(o.qty_received) }}</td>
+                  <td class="num">{{ money(o.fee_per_unit) }}</td>
+                  <td class="num">{{ money(feeOf(o)) }}</td>
+                  <td><erp-badge [tone]="o.status === 'received' ? 'success' : o.status === 'cancelled' ? 'neutral' : 'warning'">{{ statusText(o) }}</erp-badge></td>
+                  <td>@if (canReceive && (o.status === 'sent' || o.status === 'partially_received')) {<button erp-button size="sm" type="button" [attr.data-receive]="o.doc_no" (click)="openReceive(o)">Receive</button>}</td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
     </erp-card>
 
-    <erp-dialog title="Send to a vendor" [(visible)]="formOpen" width="760px">
-      <div class="doc-head">
-        <erp-form-field label="Vendor" [required]="true">
-          <erp-autocomplete [search]="lookups.searchVendors" [display]="partyLabel" [detail]="partyDetail" [(selected)]="vendor" ariaLabel="Vendor" />
-        </erp-form-field>
-        <erp-form-field label="Comes back as" [required]="true">
-          <erp-autocomplete [search]="lookups.searchItems" [display]="itemLabel" [detail]="itemDetail" [(selected)]="product" ariaLabel="Comes back as" />
-        </erp-form-field>
-        <erp-form-field label="How many" [required]="true"><erp-decimal-input [(value)]="fQty" [precision]="3" ariaLabel="How many come back" /></erp-form-field>
-        <erp-form-field label="Fee per unit"><erp-decimal-input [(value)]="fFee" [precision]="2" ariaLabel="Fee per unit" /></erp-form-field>
-        <erp-form-field label="Warehouse"><erp-select [options]="warehouseOptions()" [(value)]="warehouseId" ariaLabel="Warehouse" /></erp-form-field>
+    <erp-dialog title="Send to a vendor" [(visible)]="formOpen" [side]="true" width="720px">
+      <div class="stack">
+        <div class="grid">
+          <erp-form-field label="Vendor" [required]="true"><erp-autocomplete [search]="lookups.searchVendors" [display]="partyLabel" [detail]="partyDetail" [(selected)]="vendor" placeholder="Who does the work" ariaLabel="Vendor" /></erp-form-field>
+          <erp-form-field label="Comes back as" [required]="true"><erp-autocomplete [search]="lookups.searchItems" [display]="itemLabel" [detail]="itemDetail" [(selected)]="product" placeholder="The finished item" ariaLabel="Comes back as" /></erp-form-field>
+          <erp-form-field label="How many" [required]="true"><erp-decimal-input [(value)]="fQty" [precision]="3" [suffix]="product()?.base_uom_code ?? ''" ariaLabel="How many come back" /></erp-form-field>
+          <erp-form-field label="Fee per unit" hint="Owed to the vendor when the goods come back."><erp-decimal-input [(value)]="fFee" [precision]="2" ariaLabel="Fee per unit" /></erp-form-field>
+          <erp-form-field label="From warehouse"><erp-select [options]="warehouseOptions()" [(value)]="warehouseId" ariaLabel="Warehouse" /></erp-form-field>
+          <erp-form-field label="Date"><erp-input type="date" [(value)]="fDate" ariaLabel="Date sent" /></erp-form-field>
+          <erp-form-field class="all" label="Note"><erp-input [(value)]="fNotes" placeholder="e.g. Matt black, ready by Friday" ariaLabel="Note" /></erp-form-field>
+        </div>
+        <div>
+          <h3>Material you send</h3>
+          <erp-line-grid [columns]="columns" [rows]="mats()" (rowsChange)="mats.set($event)" [newRow]="newMat" />
+        </div>
+        @if (fError()) {<div class="note note-danger" role="alert">{{ fError() }}</div>}
       </div>
-      <p class="muted">Material you send:</p>
-      <erp-line-grid [columns]="columns" [rows]="mats()" (rowsChange)="mats.set($event)" [newRow]="newMat" />
-      @if (fError()) {<p class="err" role="alert">{{ fError() }}</p>}
       <div dialog-footer>
         <button erp-button type="button" (click)="formOpen.set(false)">Go back</button>
-        <button erp-button variant="primary" type="button" data-send-sc [loading]="busy()" (click)="send()">Send</button>
+        <button erp-button variant="primary" type="button" data-send-sc [loading]="busy()" (click)="send()">Send material</button>
       </div>
     </erp-dialog>
 
-    <erp-dialog [title]="'Receive ' + (shown()?.doc_no ?? '')" [(visible)]="receiveOpen">
-      @if (shown(); as o) {<p>{{ o.item_name }} from {{ o.vendor_name }}: {{ qty(o.qty_received) }} of {{ qty(o.qty_ordered) }} back so far.</p>}
-      <div class="doc-head">
-        <erp-form-field label="Back now"><erp-decimal-input [(value)]="rQty" [precision]="3" ariaLabel="Back now" /></erp-form-field>
-        <erp-form-field label="Last receipt">
-          <label class="chk"><input type="checkbox" [checked]="rFinal()" (change)="rFinal.set($any($event.target).checked)" /> Nothing more will come back</label>
-        </erp-form-field>
+    <erp-dialog [title]="'Receive ' + (shown()?.doc_no ?? '')" [(visible)]="receiveOpen" [side]="true" width="460px">
+      <div class="stack">
+        @if (shown(); as o) {<p class="muted">{{ o.item_name }} from {{ o.vendor_name }}: {{ qty(o.qty_received) }} of {{ qty(o.qty_ordered) }} back so far.</p>}
+        <erp-form-field label="Back now" [required]="true"><erp-decimal-input [(value)]="rQty" [precision]="3" ariaLabel="Back now" /></erp-form-field>
+        <erp-form-field label="Date"><erp-input type="date" [(value)]="rDate" ariaLabel="Date received" /></erp-form-field>
+        <label class="line"><button type="button" class="sw" role="switch" [attr.aria-checked]="rFinal()" aria-label="Last receipt" (click)="rFinal.set(!rFinal())"><i></i></button><span>Nothing more will come back<small>Settles the material that is still at the vendor.</small></span></label>
         @if (rFinal()) {
-          <erp-form-field label="Material the vendor still holds" hint="Material not used and not returned.">
-            <erp-select [options]="shortages" [(value)]="rShortage" ariaLabel="Shortage" />
-          </erp-form-field>
+          <erp-form-field label="Material the vendor still holds" hint="Material not used and not returned."><erp-select [options]="shortages" [(value)]="rShortage" ariaLabel="Shortage" /></erp-form-field>
         }
+        @if (feeNow(); as f) {<p class="muted">The vendor is owed {{ f }} for these.</p>}
+        @if (fError()) {<div class="note note-danger" role="alert">{{ fError() }}</div>}
       </div>
-      @if (fError()) {<p class="err" role="alert">{{ fError() }}</p>}
       <div dialog-footer>
         <button erp-button type="button" (click)="receiveOpen.set(false)">Go back</button>
         <button erp-button variant="primary" type="button" data-confirm-receive [loading]="busy()" (click)="receive()">Receive</button>
       </div>
     </erp-dialog>
   `,
-  styles: `
-    .bar { max-width: 260px; padding: var(--sp-3); }
-    .err { color: var(--danger); margin: var(--sp-2) var(--sp-3); }
-    .chk { display: inline-flex; gap: var(--sp-2); align-items: center; font-size: 13px; min-height: 36px; }
-  `,
+  styles: [LINKS, `
+    .pad { padding: 12px 18px; }
+    .wide { overflow-x: auto; }
+    .stack { display: grid; gap: var(--sp-4); }
+    .stack p { margin: 0; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--sp-3) var(--sp-4); }
+    .all { grid-column: 1 / -1; }
+    h3 { margin: 0 0 8px; font-size: 14px; }
+    .line { display: flex; gap: 12px; align-items: flex-start; }
+    .line small { display: block; color: var(--text-muted); }
+  `],
 })
 export class SubcontractPage {
   private readonly api = inject(ShopfloorApi);
@@ -171,6 +179,7 @@ export class SubcontractPage {
   protected readonly status = signal('');
   protected readonly rows = signal<SubcontractOrder[]>([]);
   protected readonly error = signal<ProblemDetails | null>(null);
+  protected readonly loading = signal(true);
   protected readonly busy = signal(false);
   protected readonly fError = signal('');
   private readonly warehouses = signal<Warehouse[]>([]);
@@ -182,12 +191,19 @@ export class SubcontractPage {
   protected readonly product = signal<ItemRef | null>(null);
   protected readonly fQty = signal('');
   protected readonly fFee = signal('');
+  protected readonly fDate = signal(today());
+  protected readonly fNotes = signal('');
   protected readonly mats = signal<MatRow[]>([blankMat()]);
   private key = newIdempotencyKey();
 
   protected readonly receiveOpen = signal(false);
   protected readonly shown = signal<SubcontractOrder | null>(null);
   protected readonly rQty = signal('');
+  protected readonly rDate = signal(today());
+  protected readonly feeNow = computed(() => {
+    const fee = dec(this.shown()?.fee_per_unit || '0').times(dec(this.rQty() || '0'));
+    return fee.gt(0) ? formatMoney(fee.toString()) : '';
+  });
   protected readonly rFinal = signal(true);
   protected readonly rShortage = signal<string | null>('absorb');
 
@@ -207,7 +223,16 @@ export class SubcontractPage {
 
   protected load(): void {
     this.error.set(null);
-    this.api.subcontracts(this.status()).subscribe({ next: (r) => this.rows.set(r), error: (e: unknown) => this.error.set(toProblem(e)) });
+    this.api.subcontracts(this.status()).subscribe({ 
+      next: (r) => {
+        this.rows.set(r);
+        this.loading.set(false);
+      },
+      error: (e: unknown) => {
+        this.error.set(toProblem(e));
+        this.loading.set(false);
+      },
+    });
   }
 
   protected qty(v: string): string {
@@ -216,6 +241,10 @@ export class SubcontractPage {
 
   protected money(v: string): string {
     return formatMoney(v);
+  }
+
+  protected feeOf(o: SubcontractOrder): string {
+    return dec(o.fee_per_unit || '0').times(dec(o.qty_ordered || '0')).toString();
   }
 
   protected statusText(o: SubcontractOrder): string {
@@ -227,6 +256,8 @@ export class SubcontractPage {
     this.product.set(null);
     this.fQty.set('');
     this.fFee.set('');
+    this.fNotes.set('');
+    this.fDate.set(today());
     this.mats.set([blankMat()]);
     this.fError.set('');
     this.key = newIdempotencyKey();
@@ -242,7 +273,8 @@ export class SubcontractPage {
       .sendSubcontract(
         {
           warehouse_id: this.warehouseId()!,
-          date: rfc3339(today()),
+          date: rfc3339(this.fDate()),
+          notes: this.fNotes().trim() || undefined,
           vendor_id: this.vendor()!.id,
           item_id: this.product()!.id,
           qty: this.fQty(),
@@ -267,6 +299,7 @@ export class SubcontractPage {
     const left = dec(o.qty_ordered).minus(dec(o.qty_received));
     this.rQty.set(left.gt(0) ? trimZeros(left.toString()) : '');
     this.rFinal.set(true);
+    this.rDate.set(today());
     this.rShortage.set('absorb');
     this.fError.set('');
     this.key = newIdempotencyKey();
@@ -279,7 +312,7 @@ export class SubcontractPage {
     if (!this.rQty() || dec(this.rQty()).lte(0)) return this.fError.set('Give how many came back.');
     this.busy.set(true);
     this.api
-      .receiveSubcontract(o.id, { date: rfc3339(today()), qty: this.rQty(), final: this.rFinal(), shortage: this.rFinal() ? (this.rShortage() ?? 'absorb') : undefined }, this.key)
+      .receiveSubcontract(o.id, { date: rfc3339(this.rDate()), qty: this.rQty(), final: this.rFinal(), shortage: this.rFinal() ? (this.rShortage() ?? 'absorb') : undefined }, this.key)
       .subscribe({
         next: (r) => {
           this.busy.set(false);

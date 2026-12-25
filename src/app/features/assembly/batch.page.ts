@@ -6,11 +6,12 @@ import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { newIdempotencyKey } from '../../core/http/interceptors';
 import { ToastService } from '../../core/notify/toast.service';
 import { ItemRef, LookupApi, Warehouse, itemDetail, itemLabel, warehouseOptionsFor } from '../../shared/data/lookup.api';
-import { AutocompleteComponent, BadgeComponent, ButtonComponent, CardComponent, DecimalInputComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent } from '../../shared/ui';
+import { AutocompleteComponent, BadgeComponent, ButtonComponent, CardComponent, DecimalInputComponent, EmptyStateComponent, FormActionsComponent, FormFieldComponent, FormSectionComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent, SelectComponent } from '../../shared/ui';
 import { dec, formatMoney } from '../../shared/util/decimal';
 import { trimZeros } from '../../shared/util/doc-lines';
 import { today } from '../../shared/util/load';
 import { AssemblyApi, TransformResult } from './assembly.api';
+import { RecentMadeComponent } from './made-strip';
 import { BatchPlan, ProcessApi, batchBody, batchProblem, yieldPct } from './process.api';
 
 /**
@@ -21,21 +22,28 @@ import { BatchPlan, ProcessApi, batchBody, batchProblem, yieldPct } from './proc
 @Component({
   selector: 'erp-batch-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, AutocompleteComponent, BadgeComponent, ButtonComponent, CardComponent, DecimalInputComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent],
+  imports: [RouterLink, AutocompleteComponent, BadgeComponent, ButtonComponent, CardComponent, DecimalInputComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent, FormActionsComponent, FormSectionComponent, ProblemNoteComponent, EmptyStateComponent, RecentMadeComponent],
   template: `
-    <erp-page-header title="Batches" subtitle="Make a batch from a formula: ingredients by the strength of their lot, what was really made, and what else came out.">
+    <erp-page-header title="Batches" subtitle="Make a batch from a formula: ingredients by the strength of their lot, what was really made, and what else came out">
       <a erp-button [routerLink]="['/reports']" [queryParams]="{ report: 'mfg.batch_yield' }">Batch yield</a>
       <a erp-button routerLink="/make/trace">Lot trace</a>
-      <button erp-button variant="primary" type="button" data-make-batch [loading]="making()" [disabled]="!plan()" (click)="make()">Make batch</button>
     </erp-page-header>
     <div class="doc-stack">
-      <erp-card>
-        <div class="doc-head">
-          <erp-form-field label="Product" [required]="true" hint="An item with a formula (item screen → Recipe).">
-            <erp-autocomplete [search]="lookups.searchItems" [display]="itemLabel" [detail]="itemDetail" [selected]="item()" (selectedChange)="item.set($event); refresh()" ariaLabel="Product" />
+      @if (done(); as d) {
+        <div class="note note-success" role="status" data-batch-done>
+          <strong>Batch {{ d.doc_no }} made, cost {{ money(d.output_cost) }}</strong>
+          <span>Yield {{ qty(d.yield_pct) }}%. {{ d.outputs.length > 1 ? d.outputs.length - 1 + ' by-product' + (d.outputs.length > 2 ? 's' : '') + ' came into stock.' : '' }}</span>
+          <a [routerLink]="['/make/history', d.id]">Open the record</a>
+        </div>
+      }
+      <erp-problem-note [problem]="error()" />
+      <erp-card [flush]="true">
+        <erp-form-section title="Batch" help="An item with a formula. The size is what the formula should give.">
+          <erp-form-field label="Product" [required]="true">
+            <erp-autocomplete [search]="lookups.searchItems" [display]="itemLabel" [detail]="itemDetail" [selected]="item()" (selectedChange)="item.set($event); refresh()" placeholder="Type the product" ariaLabel="Product" />
           </erp-form-field>
-          <erp-form-field label="Batch size" [required]="true" hint="What the formula should give.">
-            <erp-decimal-input [value]="size()" (valueChange)="size.set($event); refresh()" [precision]="3" ariaLabel="Batch size" />
+          <erp-form-field label="Batch size" [required]="true">
+            <erp-decimal-input [value]="size()" (valueChange)="size.set($event); refresh()" [precision]="3" [suffix]="item()?.base_uom_code ?? ''" ariaLabel="Batch size" />
           </erp-form-field>
           <erp-form-field label="Warehouse" [required]="true">
             <erp-select [options]="warehouseOptions()" [value]="warehouseId()" (valueChange)="warehouseId.set($event); refresh()" ariaLabel="Warehouse" />
@@ -43,83 +51,91 @@ import { BatchPlan, ProcessApi, batchBody, batchProblem, yieldPct } from './proc
           <erp-form-field label="Date">
             <erp-input type="date" [value]="date()" (valueChange)="date.set($event); refresh()" ariaLabel="Date" />
           </erp-form-field>
-        </div>
+        </erp-form-section>
       </erp-card>
-      @if (error(); as p) {
-        <div class="note note-danger" role="alert"><strong>{{ p.title }}</strong> @if (p.detail) {<span>{{ p.detail }}</span>}</div>
+      @if (!plan() && !loading()) {
+        <erp-card><erp-empty-state title="Choose the product and the batch size" message="The ingredients are worked out from the formula, with the lot each comes from and what is short." /></erp-card>
+      } @else {
+        <erp-card title="Ingredients" [flush]="true">
+          @if (shortCount()) {<erp-badge card-actions tone="danger">{{ shortCount() }} short</erp-badge>}
+          <div class="wide">
+            <table class="erp-table" aria-label="Ingredients">
+              <thead><tr><th>Ingredient</th><th class="num">By the formula</th><th>Lot</th><th class="num">Lot strength %</th><th class="num">Takes</th><th class="num">In stock</th><th></th></tr></thead>
+              <tbody>
+                @for (l of plan()?.lines ?? []; track l.item_id; let i = $index) {
+                  <tr>
+                    <td>{{ l.name }} <span class="muted">{{ l.code }}</span></td>
+                    <td class="num">{{ qty(l.standard) }} {{ l.uom }}@if (byStrength(l.potency_pct)) {<span class="muted"> at {{ qty(l.potency_pct) }}%</span>}</td>
+                    <td>{{ l.lot_no }}</td>
+                    <td class="num strength">
+                      @if (l.lot_id && byStrength(l.potency_pct) && canSetStrength) {
+                        <erp-decimal-input [value]="strengths()[i]" (valueChange)="setStrength(i, $event)" [precision]="2" [ariaLabel]="'Strength of ' + l.code" />
+                        @if (strengthChanged(i)) {<button erp-button size="sm" type="button" [attr.data-save-strength]="l.code" (click)="saveStrength(i)">Save</button>}
+                      } @else if (byStrength(l.lot_potency_pct)) {
+                        {{ qty(l.lot_potency_pct) }}
+                      }
+                    </td>
+                    <td class="num"><strong>{{ qty(l.need) }} {{ l.uom }}</strong></td>
+                    <td class="num">{{ qty(l.on_hand) }} {{ l.uom }}</td>
+                    <td>@if (isShort(l.short)) {<erp-badge tone="danger">{{ qty(l.short) }} {{ l.uom }} short</erp-badge>} @else {<erp-badge tone="success">Enough</erp-badge>}</td>
+                  </tr>
+                } @empty {
+                  <tr><td colspan="7" class="muted">Working out the batch…</td></tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </erp-card>
       }
-      @if (done(); as d) {
-        <div class="note note-info" role="status" data-batch-done>
-          <strong>Batch {{ d.doc_no }} made, cost {{ money(d.output_cost) }}</strong>
-          <span>Yield {{ qty(d.yield_pct) }}%. {{ d.outputs.length > 1 ? d.outputs.length - 1 + ' by-product' + (d.outputs.length > 2 ? 's' : '') + ' came into stock.' : '' }}</span>
-        </div>
-      }
-      <erp-card title="Ingredients" [flush]="true">
-        <table class="erp-table" aria-label="Ingredients">
-          <thead><tr><th>Ingredient</th><th class="num">By the formula</th><th>Lot</th><th class="num">Lot strength %</th><th class="num">Takes</th><th class="num">In stock</th><th></th></tr></thead>
-          <tbody>
-            @for (l of plan()?.lines ?? []; track l.item_id; let i = $index) {
-              <tr>
-                <td>{{ l.name }} <span class="muted">({{ l.code }})</span></td>
-                <td class="num">{{ qty(l.standard) }} {{ l.uom }}@if (byStrength(l.potency_pct)) {<span class="muted"> at {{ qty(l.potency_pct) }}%</span>}</td>
-                <td>{{ l.lot_no }}</td>
-                <td class="num strength">
-                  @if (l.lot_id && byStrength(l.potency_pct) && canSetStrength) {
-                    <erp-decimal-input [value]="strengths()[i]" (valueChange)="setStrength(i, $event)" [precision]="2" [ariaLabel]="'Strength of ' + l.code" />
-                    @if (strengthChanged(i)) {<button erp-button size="sm" type="button" [attr.data-save-strength]="l.code" (click)="saveStrength(i)">Save</button>}
-                  } @else if (byStrength(l.lot_potency_pct)) {
-                    {{ qty(l.lot_potency_pct) }}
-                  }
-                </td>
-                <td class="num"><strong>{{ qty(l.need) }} {{ l.uom }}</strong></td>
-                <td class="num">{{ qty(l.on_hand) }} {{ l.uom }}</td>
-                <td>@if (isShort(l.short)) {<erp-badge tone="danger">{{ qty(l.short) }} {{ l.uom }} short</erp-badge>} @else {<erp-badge tone="success">Enough</erp-badge>}</td>
-              </tr>
-            } @empty {
-              <tr><td colspan="7" class="muted">{{ loading() ? 'Working out the batch…' : 'Choose the product and the batch size.' }}</td></tr>
-            }
-          </tbody>
-        </table>
-      </erp-card>
       @if (plan(); as p) {
-        <erp-card title="What came out">
-          <div class="doc-head">
-            <erp-form-field label="Made" hint="What the batch really gave. Left as the batch size, the yield is 100%.">
-              <erp-decimal-input [(value)]="made" [precision]="3" ariaLabel="Made" />
+        <erp-card [flush]="true">
+          <erp-form-section title="What came out" help="Weigh the batch. Less than the size lowers the yield and raises the unit cost.">
+            <erp-form-field label="Made" hint="Empty = the batch size.">
+              <erp-decimal-input [(value)]="made" [precision]="3" [suffix]="item()?.base_uom_code ?? ''" ariaLabel="Made" />
             </erp-form-field>
             <erp-form-field label="Yield"><p class="yield" data-yield>{{ yield() }}%</p></erp-form-field>
-            <erp-form-field label="Batch number" hint="Left empty, the next number is used.">
+            <erp-form-field label="Batch number" hint="Empty = the next number.">
               <erp-input [(value)]="lotNo" ariaLabel="Batch number" />
             </erp-form-field>
             <erp-form-field label="Use by">
               <erp-input type="date" [(value)]="expiry" ariaLabel="Use by" />
             </erp-form-field>
-          </div>
-          @if (p.byproducts.length) {
-            <table class="erp-table" aria-label="By-products">
-              <thead><tr><th>Also comes out</th><th class="num">By the formula</th><th class="num">Weighed</th></tr></thead>
-              <tbody>
-                @for (b of p.byproducts; track b.item_id; let i = $index) {
-                  <tr>
-                    <td>{{ b.name }} <span class="muted">({{ b.code }})</span></td>
-                    <td class="num">{{ qty(b.qty) }} {{ b.uom }}</td>
-                    <td class="num weighed"><erp-decimal-input [value]="weighed()[i]" (valueChange)="setWeighed(i, $event)" [precision]="3" [ariaLabel]="'Weighed ' + b.code" /></td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-            <p class="muted">{{ methodNote(p.byproduct_method) }}</p>
-          }
+          </erp-form-section>
         </erp-card>
+        @if (p.byproducts.length) {
+          <erp-card title="Also comes out" [subtitle]="methodNote(p.byproduct_method)" [flush]="true">
+            <div class="wide">
+              <table class="erp-table" aria-label="By-products">
+                <thead><tr><th>By-product</th><th class="num">By the formula</th><th class="num">Weighed</th></tr></thead>
+                <tbody>
+                  @for (b of p.byproducts; track b.item_id; let i = $index) {
+                    <tr>
+                      <td>{{ b.name }} <span class="muted">{{ b.code }}</span></td>
+                      <td class="num">{{ qty(b.qty) }} {{ b.uom }}</td>
+                      <td class="num weighed"><erp-decimal-input [value]="weighed()[i]" (valueChange)="setWeighed(i, $event)" [precision]="3" [ariaLabel]="'Weighed ' + b.code" /></td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </erp-card>
+        }
       }
+      <erp-form-actions>
+        <span form-info>@if (plan()) {Batch of <strong>{{ qty(size()) }} {{ item()?.base_uom_code }}</strong>@if (shortCount()) {, {{ shortCount() }} {{ shortCount() === 1 ? 'ingredient is' : 'ingredients are' }} short}}</span>
+        <button erp-button variant="primary" type="button" data-make-batch [loading]="making()" [disabled]="!plan()" (click)="make()">Make batch</button>
+      </erp-form-actions>
+      <erp-recent-made kind="assemble" [after]="done()" />
     </div>
   `,
   styles: `
+    .wide { overflow-x: auto; }
     .strength { width: 190px; white-space: nowrap; }
     .strength erp-decimal-input { display: inline-block; width: 100px; }
     .weighed { width: 160px; }
-    .yield { margin: 0; font-size: 18px; font-weight: 600; }
-    .note span { display: block; }
+    .yield { margin: 0; font-size: 18px; font-weight: 600; line-height: 36px; }
+    .note-success { display: flex; flex-wrap: wrap; gap: 4px 14px; background: var(--success-bg); border-color: color-mix(in srgb, var(--success) 35%, transparent); color: var(--text); }
+    .note-success a { margin-inline-start: auto; color: var(--brand-500); font-weight: 550; text-decoration: none; }
   `,
 })
 export class BatchPage {
@@ -142,6 +158,7 @@ export class BatchPage {
   protected readonly lotNo = signal('');
   protected readonly expiry = signal('');
   protected readonly plan = signal<BatchPlan | null>(null);
+  protected readonly shortCount = computed(() => (this.plan()?.lines ?? []).filter((l) => this.isShort(l.short)).length);
   protected readonly strengths = signal<string[]>([]);
   protected readonly weighed = signal<string[]>([]);
   protected readonly loading = signal(false);

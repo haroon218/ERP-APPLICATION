@@ -1,47 +1,36 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { catchError, forkJoin, map, of } from 'rxjs';
+import { catchError, forkJoin, of } from 'rxjs';
 import { AuthStore } from '../../core/auth/auth.store';
-import { ProblemDetails, toProblem } from '../../core/errors/problem';
+import { ProblemDetails } from '../../core/errors/problem';
 import { ToastService } from '../../core/notify/toast.service';
-import { LookupApi } from '../../shared/data/lookup.api';
-import { MoneyPipe, QtyPipe } from '../../shared/pipes/format.pipes';
-import {
-  BadgeComponent,
-  ButtonComponent,
-  CardComponent,
-  DecimalInputComponent,
-  DialogComponent,
-  ErrorStateComponent,
-  FactsComponent,
-  FormFieldComponent,
-  InputComponent,
-  PageHeaderComponent,
-  ProblemNoteComponent,
-  SelectComponent,
-  SkeletonComponent,
-  StatusStepperComponent,
-} from '../../shared/ui';
+import { ItemRef, LookupApi, LotRef, Warehouse } from '../../shared/data/lookup.api';
+import { DayPipe, MoneyPipe, QtyPipe } from '../../shared/pipes/format.pipes';
+import { BadgeComponent, ButtonComponent, CardComponent, DecimalInputComponent, DialogComponent, EmptyStateComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent, SelectComponent, SkeletonComponent, StatusStepperComponent } from '../../shared/ui';
 import { opt } from '../../shared/util/body';
-import { dateOnly, rfc3339 } from '../../shared/util/dates';
+import { rfc3339 } from '../../shared/util/dates';
 import { dec, formatMoney, formatQty, toQtyString } from '../../shared/util/decimal';
+import { trimZeros } from '../../shared/util/doc-lines';
 import { loadState, today } from '../../shared/util/load';
 import { statusLabel, statusTone } from '../../shared/util/status';
-import { trimZeros } from '../../shared/util/doc-lines';
 import { submitState } from '../../shared/util/submit';
-import { CompleteRequest, IssueRequest, MfgApi, WORK_ORDER_STEPS, WorkOrder, materialsToIssue, workOrderActions } from './mfg.api';
+import { LINKS } from '../reports/link-style';
+import { MakeApi, WorkOrderTrace, hasId } from './make.api';
+import { CompleteRequest, IssueRequest, MfgApi, WORK_ORDER_STEPS, WorkOrder, WorkOrderOperation, madePct, materialsToIssue, workOrderActions } from './mfg.api';
+import { ShopfloorApi } from './shopfloor.api';
 
 interface IssueRow {
   item_id: string;
   uom: string;
   qty: string;
+  lot_id?: string | null;
 }
 
 /** POST /issues body: rows with a quantity above zero, date RFC 3339. */
 export function issueBody(date: string, rows: IssueRow[]): IssueRequest {
   return {
     date: rfc3339(date),
-    lines: rows.filter((r) => r.qty !== '' && dec(r.qty).gt(0)).map((r) => ({ item_id: r.item_id, qty: toQtyString(r.qty) })),
+    lines: rows.filter((r) => r.qty !== '' && dec(r.qty).gt(0)).map((r) => ({ item_id: r.item_id, lot_id: r.lot_id || undefined, qty: toQtyString(r.qty) })),
   };
 }
 
@@ -57,227 +46,264 @@ export function completeBody(date: string, qty: string, scrap: string, lotNo: st
   };
 }
 
-type HeaderAction = 'release' | 'cancel' | 'close';
+type Panel = 'issue' | 'time' | 'output' | 'inspect';
+type Ask = 'release' | 'cancel' | 'close';
 
-const CONFIRM: Record<HeaderAction, { label: string; text: string }> = {
+const ASK: Record<Ask, { label: string; text: string }> = {
   release: { label: 'Release to the floor', text: 'Parts can be issued and output recorded once the work order is released.' },
-  cancel: { label: 'Cancel work order', text: 'The work order is cancelled. Only orders with no parts issued and nothing made can be cancelled.' },
+  cancel: { label: 'Cancel work order', text: 'Only an order with no parts issued and nothing made can be cancelled.' },
   close: { label: 'Close work order', text: 'Work in progress is cleared and any cost left over is booked as a variance. This cannot be undone.' },
 };
 
-/** One work order: parts, steps, output and costs, with the next action for its status. */
+const PANELS: Record<Panel, string> = { issue: 'Issue parts', time: 'Record time', output: 'Record output', inspect: 'Quality check' };
+
+/** One work order: parts, steps, output, quality and cost. The next thing to do is the main button. */
 @Component({
   selector: 'erp-work-order-detail-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
-    RouterLink,
-    MoneyPipe,
-    QtyPipe,
-    BadgeComponent,
-    ButtonComponent,
-    CardComponent,
-    DecimalInputComponent,
-    DialogComponent,
-    ErrorStateComponent,
-    FactsComponent,
-    FormFieldComponent,
-    InputComponent,
-    PageHeaderComponent,
-    ProblemNoteComponent,
-    SelectComponent,
-    SkeletonComponent,
-    StatusStepperComponent,
-  ],
+  imports: [RouterLink, DayPipe, MoneyPipe, QtyPipe, BadgeComponent, ButtonComponent, CardComponent, DecimalInputComponent, DialogComponent, EmptyStateComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent, SelectComponent, SkeletonComponent, StatusStepperComponent],
   template: `
     @if (state.error(); as err) {
-      <erp-page-header title="Work order" />
+      <erp-page-header title="Work order" back="/make/work-orders" backLabel="Work orders" />
       <erp-error-state [problem]="err" (retry)="load()" />
     } @else if (!state.data()) {
-      <erp-page-header title="Work order" />
+      <erp-page-header title="Work order" back="/make/work-orders" backLabel="Work orders" />
       <erp-card><erp-skeleton [lines]="6" height="24px" /></erp-card>
     } @else {
       @let w = state.data()!;
-      <erp-page-header [title]="'Work order ' + w.doc_no" [subtitle]="name(w.item_id)">
-        <a erp-button routerLink="/make/work-orders">All work orders</a>
-        @for (a of headerActions(); track a) {
-          <button erp-button [variant]="a === 'cancel' ? 'danger' : a === 'release' ? 'primary' : 'secondary'" type="button" [loading]="busy() === a" (click)="ask(a)">{{ confirmLabel(a) }}</button>
-        }
+      <erp-page-header [title]="'Work order ' + w.doc_no" [subtitle]="trim(w.qty_planned) + ' × ' + name(w.item_id)" back="/make/work-orders" backLabel="Work orders">
+        <erp-badge header-badge [tone]="tone(w.status)">{{ label(w.status) }}</erp-badge>
+        @if (may('cancel')) {<button erp-button variant="danger" type="button" (click)="ask('cancel')">Cancel</button>}
+        @if (can('issue') && issueRows().length) {<button erp-button type="button" data-issue (click)="show('issue')">Issue parts</button>}
+        @if (can('operation') && ops().length) {<button erp-button type="button" (click)="show('time')">Record time</button>}
+        @if (can('complete')) {<button erp-button variant="primary" type="button" data-output (click)="show('output')">Record output</button>}
+        @if (may('release')) {<button erp-button variant="primary" type="button" (click)="ask('release')">Release to the floor</button>}
+        @if (may('close')) {<button erp-button variant="primary" type="button" (click)="ask('close')">Close work order</button>}
       </erp-page-header>
 
       <div class="doc-stack">
         <erp-problem-note [problem]="actionError()" />
-        <erp-card>
-          <erp-status-stepper [steps]="steps" [current]="w.status" />
-          <erp-facts [facts]="facts()" />
-        </erp-card>
-
-        <erp-card title="Parts" [flush]="true">
-          @if (!(w.materials ?? []).length) {
-            <p class="pad muted">This work order has no parts.</p>
-          } @else {
-            <table class="erp-table">
-              <thead>
-                <tr><th>Part</th><th class="num">Needed</th><th class="num">Issued</th><th class="num">Cost issued</th><th></th></tr>
-              </thead>
-              <tbody>
-                @for (m of w.materials ?? []; track m.item_id) {
-                  <tr>
-                    <td>{{ name(m.item_id) }}</td>
-                    <td class="num">{{ m.qty_required | qty: 3 : m.uom }}</td>
-                    <td class="num">{{ m.qty_issued | qty: 3 : m.uom }}</td>
-                    <td class="num">{{ m.cost_issued | money }}</td>
-                    <td>
-                      @if (issuedAll(m.qty_required, m.qty_issued)) {
-                        <erp-badge tone="success">Issued</erp-badge>
-                      }
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          }
-        </erp-card>
-
-        @if ((w.operations ?? []).length) {
-          <erp-card title="Steps" [flush]="true">
-            <table class="erp-table">
-              <thead>
-                <tr><th>Step</th><th class="num">Planned minutes</th><th class="num">Actual minutes</th><th></th></tr>
-              </thead>
-              <tbody>
-                @for (o of w.operations ?? []; track o.seq) {
-                  <tr>
-                    <td>{{ o.seq }}</td>
-                    <td class="num">{{ o.planned_minutes | qty: 0 }}</td>
-                    <td class="num">{{ o.actual_minutes | qty: 0 }}</td>
-                    <td><erp-badge [tone]="tone(o.status)">{{ label(o.status) }}</erp-badge></td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          </erp-card>
-        }
-
-        @if (can('issue') && issueRows().length) {
-          <erp-card title="Issue parts" [flush]="true">
-            <erp-problem-note [problem]="issueSubmit.problem()" />
-            <div class="pad row">
-              <erp-form-field label="Date">
-                <erp-input type="date" [(value)]="issueDate" ariaLabel="Issue date" />
-              </erp-form-field>
-            </div>
-            <table class="erp-table">
-              <thead>
-                <tr><th>Part</th><th class="num">Quantity to issue</th></tr>
-              </thead>
-              <tbody>
-                @for (r of issueRows(); track r.item_id; let i = $index) {
-                  <tr>
-                    <td>{{ name(r.item_id) }} <span class="muted">{{ r.uom }}</span></td>
-                    <td class="num"><erp-decimal-input [compact]="true" [precision]="6" [value]="r.qty" (valueChange)="setIssueQty(i, $event)" [ariaLabel]="'Issue ' + name(r.item_id)" /></td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-            <div class="pad">
-              <button erp-button variant="primary" type="button" [loading]="issueSubmit.saving()" (click)="issue()">Issue parts</button>
-            </div>
-          </erp-card>
-        }
-
-        @if (can('operation') && (w.operations ?? []).length) {
-          <erp-card title="Record time">
-            <erp-problem-note [problem]="opSubmit.problem()" />
-            <div class="doc-head">
-              <erp-form-field label="Step" [required]="true">
-                <erp-select [options]="opOptions()" [(value)]="opSeq" ariaLabel="Step" />
-              </erp-form-field>
-              <erp-form-field label="Minutes worked" [required]="true" [error]="opSubmit.errors()['minutes']">
-                <erp-decimal-input [(value)]="opMinutes" [precision]="2" ariaLabel="Minutes worked" />
-              </erp-form-field>
-              <erp-form-field label="Step finished">
-                <label class="chk"><input type="checkbox" [checked]="opDone()" (change)="opDone.set($any($event.target).checked)" /> Mark as done</label>
-              </erp-form-field>
-            </div>
-            <button erp-button type="button" [loading]="opSubmit.saving()" (click)="recordTime()">Record time</button>
-          </erp-card>
-        }
-
         @if (qcPending(); as pending) {
-          <erp-card title="Quality check" data-qc>
-            <erp-problem-note [problem]="qcSubmit.problem()" />
-            <p class="muted">{{ pending }} made and waiting for inspection: they cannot be sold or used until they pass.</p>
-            <div class="doc-head">
-              <erp-form-field label="Passed" [error]="qcSubmit.errors()['qty']">
-                <erp-decimal-input [(value)]="qcAccept" [precision]="6" ariaLabel="Passed" />
-              </erp-form-field>
-              <erp-form-field label="Rejected" hint="Rejected units go to damaged stock.">
-                <erp-decimal-input [(value)]="qcReject" [precision]="6" ariaLabel="Rejected" />
-              </erp-form-field>
-              <erp-form-field label="Notes">
-                <erp-input [(value)]="qcNotes" ariaLabel="Inspection notes" />
-              </erp-form-field>
-            </div>
-            <button erp-button variant="primary" type="button" data-inspect [loading]="qcSubmit.saving()" (click)="inspect()">Record inspection</button>
-          </erp-card>
+          <div class="note note-warning qc"><span>{{ pending }} made and waiting for a quality check. They cannot be sold or used until they pass.</span><button erp-button size="sm" type="button" (click)="show('inspect')">Check now</button></div>
         }
+        <erp-card><erp-status-stepper [steps]="steps" [current]="w.status" /></erp-card>
+        <div class="kpis">
+          <div><b>{{ w.qty_done | qty }} <small>of {{ trim(w.qty_planned) }}</small></b><span>Made · {{ pct() }}%</span></div>
+          <div [class.warn]="positive(w.qty_scrap)"><b>{{ w.qty_scrap | qty }}</b><span>Scrapped</span></div>
+          <div><b>{{ inProgress() | money }}</b><span>Cost still in progress</span></div>
+          <div><b>{{ w.actual_cost | money }}</b><span>Actual cost of what was made</span></div>
+          <div [class.bad]="positive(w.variance)" [class.good]="negative(w.variance)"><b>{{ w.variance | money }}</b><span>Over the standard</span></div>
+        </div>
 
-        @if (can('complete')) {
-          <erp-card title="Record output">
-            <erp-problem-note [problem]="doneSubmit.problem()" />
-            <div class="doc-head">
-              <erp-form-field label="Good units made" [required]="true" [error]="doneSubmit.errors()['qty']">
-                <erp-decimal-input [(value)]="doneQty" [precision]="6" ariaLabel="Good units made" />
-              </erp-form-field>
-              <erp-form-field label="Scrapped" hint="Made and thrown away: their cost stays on the good units.">
-                <erp-decimal-input [(value)]="scrapQty" [precision]="6" ariaLabel="Scrapped" />
-              </erp-form-field>
-              <erp-form-field label="Date">
-                <erp-input type="date" [(value)]="doneDate" ariaLabel="Output date" />
-              </erp-form-field>
-              <erp-form-field label="Lot number">
-                <erp-input [(value)]="lotNo" ariaLabel="Lot number" />
-              </erp-form-field>
-              <erp-form-field label="Expiry date">
-                <erp-input type="date" [(value)]="expiry" ariaLabel="Expiry date" />
-              </erp-form-field>
-              <erp-form-field label="Last output">
-                <label class="chk"><input type="checkbox" [checked]="final()" (change)="final.set($any($event.target).checked)" /> Nothing more will be made</label>
-              </erp-form-field>
-            </div>
-            <button erp-button variant="primary" type="button" [loading]="doneSubmit.saving()" (click)="complete()">Record output</button>
-          </erp-card>
-        }
+        <div class="doc-split">
+          <div class="doc-stack">
+            <erp-card title="Parts" [subtitle]="w.backflush ? 'Taken from stock by themselves when output is recorded.' : 'Issued by hand.'" [flush]="true">
+              @if (!(w.materials ?? []).length) {
+                <p class="pad muted">This work order has no parts.</p>
+              } @else {
+                <div class="wide">
+                  <table class="erp-table">
+                    <thead><tr><th>Part</th><th class="num">Needed</th><th class="num">Used</th><th class="num">In stock</th><th class="num">Cost used</th><th></th></tr></thead>
+                    <tbody>
+                      @for (m of w.materials ?? []; track m.item_id) {
+                        <tr>
+                          <td><a [routerLink]="['/items', m.item_id]">{{ name(m.item_id) }}</a></td>
+                          <td class="num">{{ m.qty_required | qty: 3 : m.uom }}</td>
+                          <td class="num">{{ m.qty_issued | qty: 3 : m.uom }}</td>
+                          <td class="num">{{ onHand(m.item_id) }}</td>
+                          <td class="num">{{ m.cost_issued | money }}</td>
+                          <td>@if (issuedAll(m.qty_required, m.qty_issued)) {<erp-badge tone="success">Issued</erp-badge>} @else if (live() && short(m.item_id, m.qty_required, m.qty_issued)) {<erp-badge tone="danger">Not enough</erp-badge>}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            </erp-card>
+
+            @if (ops().length) {
+              <erp-card title="Steps" [flush]="true">
+                <div class="wide">
+                  <table class="erp-table">
+                    <thead><tr><th>Step</th><th>Work center</th><th class="num">Planned min</th><th class="num">Actual min</th><th></th></tr></thead>
+                    <tbody>
+                      @for (o of ops(); track o.seq) {
+                        <tr>
+                          <td>{{ o.seq }}</td>
+                          <td>{{ centers()[o.work_center_id] || '—' }}</td>
+                          <td class="num">{{ o.planned_minutes | qty: 0 }}</td>
+                          <td class="num" [class.over]="over(o)">{{ o.actual_minutes | qty: 0 }}</td>
+                          <td><erp-badge [tone]="tone(o.status)">{{ label(o.status) }}</erp-badge></td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </erp-card>
+            }
+
+            <erp-card title="Made so far" [flush]="true">
+              @if (trace.error(); as err) {
+                <erp-error-state [problem]="err" (retry)="readTrace()" />
+              } @else if (!(trace.data()?.outputs ?? []).length) {
+                @if (trace.loading()) {<div class="pad"><erp-skeleton [lines]="2" height="20px" /></div>} @else {
+                  <erp-empty-state title="Nothing made yet" [message]="w.status === 'planned' ? 'Release the order to start.' : 'Record output as it comes off the floor: all at once or bit by bit.'" />
+                }
+              } @else {
+                <div class="wide">
+                  <table class="erp-table">
+                    <thead><tr><th>Record</th><th>Date</th><th>Lot</th><th class="num">Qty</th><th class="num">Cost</th></tr></thead>
+                    <tbody>
+                      @for (o of trace.data()?.outputs ?? []; track $index) {
+                        <tr>
+                          <td>@if (canHistory && o.transformation_id) {<a [routerLink]="['/make/history', o.transformation_id]">{{ o.doc_no }}</a>} @else {{{ o.doc_no }}}</td>
+                          <td>{{ o.date ? (o.date | day) : '' }}</td>
+                          <td>{{ o.lot_no }}</td>
+                          <td class="num">{{ o.qty | qty }}</td>
+                          <td class="num">{{ o.cost | money }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            </erp-card>
+
+            @if (sources().length) {
+              <erp-card title="Where the material came from" subtitle="The lots that went in, and how each came into stock." [flush]="true">
+                <ul class="rows trace">
+                  @for (m of sources(); track $index) {
+                    <li>
+                      <div><b>{{ m.item_name }}</b> @if (m.lot_no) {<a routerLink="/make/trace" [queryParams]="{ item_id: m.item_id, lot_id: m.lot_id }">{{ m.lot_no }}</a>}<span class="muted">{{ m.qty | qty }} · {{ m.cost | money }}</span></div>
+                      @for (r of m.receipts ?? []; track $index) {<small class="muted">{{ move(r.move_type) }} {{ r.date | day }}{{ r.party_name ? ' from ' + r.party_name : '' }}, {{ trim(r.qty) }}</small>}
+                      @for (x of m.made_from ?? []; track $index) {<small class="muted">Made from {{ x.item_name }} {{ x.lot_no }}{{ x.doc_no ? ' on ' + x.doc_no : '' }}</small>}
+                    </li>
+                  }
+                </ul>
+              </erp-card>
+            }
+          </div>
+
+          <div class="doc-stack">
+            <erp-card title="Details" [flush]="true">
+              <ul class="rows">
+                <li><span class="muted">Item</span><a [routerLink]="['/items', w.item_id]">{{ name(w.item_id) }}</a></li>
+                <li><span class="muted">Date</span><b>{{ w.date | day }}</b></li>
+                <li><span class="muted">Warehouse</span><b>{{ warehouse() }}</b></li>
+                @if (canRecipe && known(w.bom_id)) {<li><span class="muted">Recipe</span><a [routerLink]="['/make/recipes', w.bom_id]">Open</a></li>}
+              </ul>
+            </erp-card>
+            <erp-card title="Cost">
+              <dl class="totals">
+                <dt>Standard, for {{ trim(w.qty_planned) }}</dt><dd>{{ w.standard_cost | money }}</dd>
+                <dt>Went into the work</dt><dd>{{ w.wip_issued | money }}</dd>
+                <dt>Came out as goods</dt><dd>{{ w.wip_relieved | money }}</dd>
+                @if (positive(w.wip_returned || '0')) {<dt>Back to stock</dt><dd>{{ w.wip_returned || '0' | money }}</dd>}
+                <dt class="grand">In progress</dt><dd class="grand">{{ inProgress() | money }}</dd>
+              </dl>
+            </erp-card>
+            @if (w.qc_required) {
+              <erp-card title="Quality" [flush]="true">
+                <ul class="rows">
+                  <li><span class="muted">Waiting</span><b>{{ w.qty_qc_pending || '0' | qty }}</b></li>
+                  <li><span class="muted">Passed</span><b>{{ w.qty_qc_accepted || '0' | qty }}</b></li>
+                  <li><span class="muted">Rejected</span><b>{{ w.qty_qc_rejected || '0' | qty }}</b></li>
+                </ul>
+              </erp-card>
+            }
+          </div>
+        </div>
       </div>
     }
 
-    <erp-dialog [title]="confirm() ? confirmLabel(confirm()!) : ''" [(visible)]="confirmOpen">
-      <p>{{ confirm() ? confirmText(confirm()!) : '' }}</p>
+    <erp-dialog [title]="titles[panel()]" [(visible)]="panelOpen" [side]="true" width="500px">
+      <div class="form">
+        <erp-problem-note [problem]="submit.problem()" />
+        @switch (panel()) {
+          @case ('issue') {
+            <p class="muted">The parts leave the warehouse and their cost goes into this order.</p>
+            <erp-form-field label="Date"><erp-input type="date" [(value)]="date" ariaLabel="Issue date" /></erp-form-field>
+            @for (r of issueRows(); track r.item_id; let i = $index) {
+              <div class="part">
+                <erp-form-field [label]="name(r.item_id)" [hint]="onHand(r.item_id) ? onHand(r.item_id) + ' in stock' : ''">
+                  <erp-decimal-input [precision]="6" [suffix]="r.uom" [value]="r.qty" (valueChange)="patchIssue(i, { qty: $event || '' })" [ariaLabel]="'Issue ' + name(r.item_id)" />
+                </erp-form-field>
+                @if (lotsOf(r.item_id).length) {
+                  <erp-form-field label="Lot"><erp-select [options]="lotsOf(r.item_id)" [value]="r.lot_id ?? null" (valueChange)="patchIssue(i, { lot_id: $event })" [clearable]="true" placeholder="Oldest first" [ariaLabel]="'Lot of ' + name(r.item_id)" /></erp-form-field>
+                }
+              </div>
+            }
+            @if (submit.errors()['lines']; as m) {<div class="note note-danger" role="alert">{{ m }}</div>}
+          }
+          @case ('time') {
+            <erp-form-field label="Step" [required]="true" [error]="submit.errors()['seq']"><erp-select [options]="opOptions()" [value]="opSeq()" (valueChange)="opSeq.set($event)" ariaLabel="Step" /></erp-form-field>
+            <erp-form-field label="Minutes worked" [required]="true" hint="Added to the time already recorded." [error]="submit.errors()['minutes']"><erp-decimal-input [(value)]="opMinutes" [precision]="2" suffix="min" ariaLabel="Minutes worked" /></erp-form-field>
+            <label class="line"><button type="button" class="sw" role="switch" [attr.aria-checked]="opDone()" aria-label="Step finished" (click)="opDone.set(!opDone())"><i></i></button><span>This step is finished</span></label>
+          }
+          @case ('output') {
+            <erp-form-field label="Good units made" [required]="true" [error]="submit.errors()['qty']"><erp-decimal-input [(value)]="doneQty" [precision]="6" [suffix]="unit()" ariaLabel="Good units made" /></erp-form-field>
+            <erp-form-field label="Scrapped" hint="Made and thrown away. Their cost stays on the good units."><erp-decimal-input [(value)]="scrapQty" [precision]="6" [suffix]="unit()" ariaLabel="Scrapped" /></erp-form-field>
+            <erp-form-field label="Date"><erp-input type="date" [(value)]="date" ariaLabel="Output date" /></erp-form-field>
+            @if (product()?.tracking === 'lot') {
+              <erp-form-field label="Lot number" hint="Empty = numbered automatically."><erp-input [(value)]="lotNo" ariaLabel="Lot number" /></erp-form-field>
+              @if (product()?.has_expiry) {<erp-form-field label="Expiry date"><erp-input type="date" [(value)]="expiry" ariaLabel="Expiry date" /></erp-form-field>}
+            }
+            <label class="line"><button type="button" class="sw" role="switch" [attr.aria-checked]="final()" aria-label="Last output" (click)="final.set(!final())"><i></i></button><span>Nothing more will be made<small>The order is done, even below the plan.</small></span></label>
+          }
+          @case ('inspect') {
+            <p class="muted">{{ qcPending() }} waiting. Passed units can be sold and used; rejected ones go to damaged stock.</p>
+            @if (qcLots().length) {
+              <erp-form-field label="Lot" [required]="true" [error]="submit.errors()['lot']"><erp-select [options]="qcLots()" [value]="qcLot()" (valueChange)="qcLot.set($event)" ariaLabel="Lot checked" /></erp-form-field>
+            }
+            <erp-form-field label="Passed" [error]="submit.errors()['qty']"><erp-decimal-input [(value)]="qcAccept" [precision]="6" ariaLabel="Passed" /></erp-form-field>
+            <erp-form-field label="Rejected"><erp-decimal-input [(value)]="qcReject" [precision]="6" ariaLabel="Rejected" /></erp-form-field>
+            <erp-form-field label="Note"><erp-input [(value)]="qcNotes" placeholder="What was found" ariaLabel="Inspection notes" /></erp-form-field>
+          }
+        }
+      </div>
       <div dialog-footer>
-        <button erp-button type="button" (click)="confirmOpen.set(false)">Go back</button>
-        <button erp-button [variant]="confirm() === 'cancel' ? 'danger' : 'primary'" type="button" (click)="run()">{{ confirm() ? confirmLabel(confirm()!) : '' }}</button>
+        <button erp-button type="button" (click)="panelOpen.set(false)">Go back</button>
+        <button erp-button variant="primary" type="button" data-panel-save [loading]="submit.saving()" (click)="save()">{{ titles[panel()] }}</button>
+      </div>
+    </erp-dialog>
+
+    <erp-dialog [title]="asked() ? words[asked()!].label : ''" [(visible)]="askOpen" width="480px">
+      @if (asked(); as a) {
+        <div class="form">
+          <p class="muted">{{ words[a].text }}</p>
+          <erp-problem-note [problem]="submit.problem()" />
+          @if (a === 'close') {
+            <erp-form-field label="Date"><erp-input type="date" [(value)]="date" ariaLabel="Close date" /></erp-form-field>
+            @if (positive(inProgress())) {
+              <erp-form-field label="Parts issued but not used" [hint]="money(inProgress()) + ' is still in progress.'"><erp-select [options]="leftovers" [value]="leftover()" (valueChange)="leftover.set($event ?? 'return')" ariaLabel="Unused parts" /></erp-form-field>
+            }
+          }
+        </div>
+      }
+      <div dialog-footer>
+        <button erp-button type="button" (click)="askOpen.set(false)">Go back</button>
+        @if (asked(); as a) {<button erp-button [variant]="a === 'cancel' ? 'danger' : 'primary'" type="button" data-confirm [loading]="submit.saving()" (click)="confirm()">{{ words[a].label }}</button>}
       </div>
     </erp-dialog>
   `,
-  styles: `
-    .pad {
-      padding: var(--sp-3) var(--sp-4);
-      margin: 0;
-    }
-    .row {
-      max-width: 240px;
-    }
-    .chk {
-      display: inline-flex;
-      gap: var(--sp-2);
-      align-items: center;
-      font-size: 13px;
-      min-height: 36px;
-    }
-  `,
+  styles: [LINKS, `
+    .pad { padding: 12px 18px; margin: 0; }
+    .wide { overflow-x: auto; }
+    .qc { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; }
+    .rows b { font-weight: 500; }
+    .trace li { display: grid; gap: 2px; }
+    .trace li div { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+    .over { color: var(--danger); }
+    .form { display: grid; gap: var(--sp-3); }
+    .form p { margin: 0; }
+    .part { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: var(--sp-3); }
+    .line { display: flex; gap: 12px; align-items: flex-start; }
+    .line small { display: block; color: var(--text-muted); }
+  `],
 })
 export class WorkOrderDetailPage {
   private readonly api = inject(MfgApi);
+  private readonly makes = inject(MakeApi);
   private readonly lookups = inject(LookupApi);
   private readonly toast = inject(ToastService);
   private readonly auth = inject(AuthStore);
@@ -285,208 +311,275 @@ export class WorkOrderDetailPage {
   readonly id = input.required<string>();
 
   protected readonly state = loadState<WorkOrder>();
+  protected readonly trace = loadState<WorkOrderTrace>();
   protected readonly steps: string[] = WORK_ORDER_STEPS;
-  protected readonly names = signal<Record<string, string>>({});
-  protected readonly busy = signal<HeaderAction | null>(null);
-  protected readonly actionError = signal<ProblemDetails | null>(null);
-  protected readonly confirm = signal<HeaderAction | null>(null);
-  protected readonly confirmOpen = signal(false);
+  protected readonly titles = PANELS;
+  protected readonly words = ASK;
   protected readonly tone = statusTone;
   protected readonly label = statusLabel;
+  protected readonly trim = trimZeros;
+  protected readonly known = hasId;
+  protected readonly canRecipe = this.auth.can('mfg.bom.view');
+  protected readonly canHistory = this.auth.can('mfg.assembly.view');
+  protected readonly leftovers = [
+    { value: 'return' as const, label: 'Go back to stock' },
+    { value: 'loss' as const, label: 'Are gone: write them off' },
+  ];
 
-  protected readonly issueSubmit = submitState();
-  protected readonly issueDate = signal(today());
+  private readonly items = signal<Record<string, ItemRef | undefined>>({});
+  private readonly lots = signal<Record<string, LotRef[]>>({});
+  private readonly warehouses = signal<Warehouse[]>([]);
+  protected readonly centers = signal<Record<string, string>>({});
+  protected readonly actionError = signal<ProblemDetails | null>(null);
+
+  protected readonly ops = computed(() => this.state.data()?.operations ?? []);
+  protected readonly product = computed(() => this.items()[this.state.data()?.item_id ?? ''] ?? null);
+  protected readonly unit = computed(() => this.product()?.base_uom_code ?? '');
+  protected readonly warehouse = computed(() => this.warehouses().find((w) => w.id === this.state.data()?.warehouse_id)?.name ?? '—');
+  protected readonly pct = computed(() => (this.state.data() ? madePct(this.state.data()!) : 0));
+  protected readonly live = computed(() => ['planned', 'released', 'in_progress'].includes(this.state.data()?.status ?? ''));
+  protected readonly inProgress = computed(() => {
+    const w = this.state.data();
+    return w ? dec(w.wip_issued).minus(dec(w.wip_relieved)).minus(dec(w.wip_returned || '0')).toString() : '0';
+  });
+  /** Materials that carry a lot or a known origin. */
+  protected readonly sources = computed(() => (this.trace.data()?.materials ?? []).filter((m) => m.lot_no || (m.receipts ?? []).length || (m.made_from ?? []).length));
+  private readonly actions = computed(() => (this.state.data() ? workOrderActions(this.state.data()!) : []));
+  protected readonly opOptions = computed(() => this.ops().map((o) => ({ value: o.seq, label: `Step ${o.seq}${this.centers()[o.work_center_id] ? ` · ${this.centers()[o.work_center_id]}` : ''} · ${statusLabel(o.status)}` })));
+  /** Units waiting for a quality check, when this person may do it. */
+  protected readonly qcPending = computed(() => {
+    const w = this.state.data();
+    return w?.qc_required && dec(w.qty_qc_pending ?? '0').gt(0) && this.auth.can('mfg.work_order.post') ? formatQty(w.qty_qc_pending!) : '';
+  });
+  protected readonly qcLots = computed(() => {
+    const seen = new Map<string, string>();
+    for (const o of this.trace.data()?.outputs ?? []) if (o.lot_no) seen.set(o.lot_id, o.lot_no);
+    return [...seen].map(([value, label]) => ({ value, label }));
+  });
+
+  protected readonly submit = submitState();
+  protected readonly panel = signal<Panel>('output');
+  protected readonly panelOpen = signal(false);
+  protected readonly asked = signal<Ask | null>(null);
+  protected readonly askOpen = signal(false);
+  protected readonly date = signal(today());
+  protected readonly leftover = signal<'return' | 'loss'>('return');
   protected readonly issueRows = signal<IssueRow[]>([]);
-
-  protected readonly opSubmit = submitState();
   protected readonly opSeq = signal<number | null>(null);
   protected readonly opMinutes = signal('');
   protected readonly opDone = signal(false);
-
-  protected readonly doneSubmit = submitState();
   protected readonly doneQty = signal('');
   protected readonly scrapQty = signal('');
-  protected readonly doneDate = signal(today());
   protected readonly lotNo = signal('');
   protected readonly expiry = signal('');
   protected readonly final = signal(false);
-
-  protected readonly qcSubmit = submitState();
+  protected readonly qcLot = signal<string | null>(null);
   protected readonly qcAccept = signal('');
   protected readonly qcReject = signal('');
   protected readonly qcNotes = signal('');
-  /** Units waiting for QC, formatted, when this user may inspect them; empty otherwise. */
-  protected readonly qcPending = computed(() => {
-    const w = this.state.data();
-    if (!w?.qc_required || !dec(w.qty_qc_pending ?? '0').gt(0) || !this.auth.can('mfg.work_order.post')) return '';
-    return formatQty(w.qty_qc_pending!);
-  });
-
-  private readonly actions = computed(() => {
-    const w = this.state.data();
-    return w ? workOrderActions(w) : [];
-  });
-  protected readonly headerActions = computed(() => {
-    const perms: Record<HeaderAction, string> = { release: 'mfg.work_order.release', cancel: 'mfg.work_order.cancel', close: 'mfg.work_order.close' };
-    return (['release', 'close', 'cancel'] as HeaderAction[]).filter((a) => this.actions().includes(a) && this.auth.can(perms[a]));
-  });
-  protected readonly opOptions = computed(() =>
-    (this.state.data()?.operations ?? []).map((o) => ({ value: o.seq, label: `Step ${o.seq} · ${statusLabel(o.status)}` })),
-  );
-  protected readonly facts = computed<[string, string][]>(() => {
-    const w = this.state.data();
-    if (!w) return [];
-    return [
-      ['Status', statusLabel(w.status)],
-      ['Date', dateOnly(w.date)],
-      ['Planned', formatQty(w.qty_planned)],
-      ['Made', formatQty(w.qty_done)],
-      ['Scrapped', formatQty(w.qty_scrap)],
-      ['Parts', w.backflush ? 'Taken automatically with output' : 'Issued by hand'],
-      ['Standard cost', formatMoney(w.standard_cost)],
-      ['Actual cost', formatMoney(w.actual_cost)],
-      ['Variance', formatMoney(w.variance)],
-      ['Work in progress', formatMoney(dec(w.wip_issued).minus(dec(w.wip_relieved)))],
-    ];
-  });
 
   constructor() {
+    this.lookups.warehouses().subscribe({ next: (w) => this.warehouses.set(w), error: () => undefined });
+    if (this.auth.can('mfg.work_center.view')) {
+      inject(ShopfloorApi).workCenters().subscribe({ next: (c) => this.centers.set(Object.fromEntries(c.map((x) => [x.id, x.name]))), error: () => undefined });
+    }
     effect(() => {
       this.id();
-      this.load();
+      untracked(() => this.load());
     });
   }
 
   protected load(): void {
     this.state.run(this.api.workOrder(this.id()), (w) => this.loaded(w));
+    this.readTrace();
+  }
+
+  protected readTrace(): void {
+    this.trace.run(this.makes.workOrderTrace(this.id()));
   }
 
   private loaded(w: WorkOrder): void {
     this.issueRows.set(materialsToIssue(w));
-    this.opSeq.set((w.operations ?? []).find((o) => o.status !== 'done')?.seq ?? w.operations?.[0]?.seq ?? null);
-    this.qcAccept.set(dec(w.qty_qc_pending ?? '0').gt(0) ? trimZeros(w.qty_qc_pending!) : '');
-    const left = dec(w.qty_planned).minus(dec(w.qty_done));
-    this.doneQty.set(left.gt(0) ? left.toString() : '');
-    const ids = [w.item_id, ...(w.materials ?? []).map((m) => m.item_id)].filter((id) => !this.names()[id]);
-    if (!ids.length) return;
-    forkJoin(ids.map((id) => this.lookups.item(id).pipe(map((i) => [id, i.name] as const), catchError(() => of([id, ''] as const))))).subscribe(
-      (pairs) => this.names.update((n) => ({ ...n, ...Object.fromEntries(pairs.filter(([, v]) => v)) })),
+    const ids = [...new Set([w.item_id, ...(w.materials ?? []).map((m) => m.item_id)])];
+    forkJoin(ids.map((id) => this.lookups.item(id).pipe(catchError(() => of(null))))).subscribe((list) =>
+      this.items.set(Object.fromEntries(list.filter((i): i is ItemRef => !!i).map((i) => [i.id, i]))),
     );
   }
 
+  /** Puts the answer of an action on the screen and reads what it moved. */
+  private changed(w: WorkOrder, text: string, detail?: string): void {
+    this.panelOpen.set(false);
+    this.askOpen.set(false);
+    this.state.set(w);
+    this.loaded(w);
+    this.readTrace();
+    this.toast.success(text, detail);
+  }
+
   protected name(id: string): string {
-    return this.names()[id] || `Item ${id.slice(0, 8)}`;
+    return this.items()[id]?.name ?? `Item ${id.slice(0, 8)}`;
+  }
+
+  protected onHand(id: string): string {
+    const i = this.items()[id];
+    return i?.on_hand ? `${formatQty(i.on_hand)} ${i.base_uom_code}` : '';
+  }
+
+  /** Only when the part is counted in its base unit, else the two cannot be compared. */
+  protected short(id: string, required: string, issued: string): boolean {
+    const i = this.items()[id];
+    const uom = (this.state.data()?.materials ?? []).find((m) => m.item_id === id)?.uom;
+    return !!i?.on_hand && uom === i.base_uom_code && dec(i.on_hand).lt(dec(required).minus(dec(issued)));
   }
 
   protected issuedAll(required: string, issued: string): boolean {
     return dec(issued).gte(dec(required));
   }
 
+  protected over(o: WorkOrderOperation): boolean {
+    return dec(o.planned_minutes).gt(0) && dec(o.actual_minutes).gt(dec(o.planned_minutes));
+  }
+
+  protected positive(v: string): boolean {
+    return dec(v || '0').gt(0);
+  }
+
+  protected negative(v: string): boolean {
+    return dec(v || '0').lt(0);
+  }
+
+  protected money(v: string): string {
+    return formatMoney(v);
+  }
+
+  protected move(type: string): string {
+    const words: Record<string, string> = { purchase: 'Bought', receipt: 'Received', purchase_receipt: 'Bought', opening: 'Opening stock', produce: 'Made', adjustment: 'Counted in' };
+    return words[type] ?? statusLabel(type);
+  }
+
+  protected lotsOf(itemId: string): { value: string; label: string }[] {
+    return (this.lots()[itemId] ?? []).map((l) => ({ value: l.lot_id, label: `${l.lot_no} · ${formatQty(l.qty)}` }));
+  }
+
   protected can(a: 'issue' | 'operation' | 'complete'): boolean {
-    const perm = a === 'operation' ? 'mfg.work_order.edit' : 'mfg.work_order.post';
-    return this.actions().includes(a) && this.auth.can(perm);
+    return this.actions().includes(a) && this.auth.can(a === 'operation' ? 'mfg.work_order.edit' : 'mfg.work_order.post');
   }
 
-  protected confirmLabel(a: HeaderAction): string {
-    return CONFIRM[a].label;
+  protected may(a: Ask): boolean {
+    return this.actions().includes(a) && this.auth.can(`mfg.work_order.${a}`);
   }
 
-  protected confirmText(a: HeaderAction): string {
-    return CONFIRM[a].text;
+  protected ask(a: Ask): void {
+    this.submit.reset();
+    this.date.set(today());
+    this.leftover.set('return');
+    this.asked.set(a);
+    this.askOpen.set(true);
   }
 
-  protected ask(a: HeaderAction): void {
-    this.confirm.set(a);
-    this.confirmOpen.set(true);
-  }
-
-  protected run(): void {
-    const w = this.state.data();
-    const a = this.confirm();
-    if (!w || !a) return;
-    this.confirmOpen.set(false);
-    this.busy.set(a);
-    this.actionError.set(null);
-    this.api.workOrderAction(w.id, a).subscribe({
-      next: (next) => {
-        this.busy.set(null);
-        this.state.set(next);
-        this.loaded(next);
-        this.toast.success(`Work order ${next.doc_no}: ${statusLabel(next.status).toLowerCase()}`);
-      },
-      error: (e: unknown) => {
-        this.busy.set(null);
-        const p = toProblem(e);
+  protected confirm(): void {
+    const a = this.asked()!;
+    const id = this.id();
+    this.submit.run(
+      (key) => (a === 'close' ? this.api.close(id, { date: rfc3339(this.date()), write_off: this.leftover() === 'loss' || undefined }, key) : this.api.workOrderAction(id, a)),
+      (w) => this.changed(w, `Work order ${w.doc_no}: ${statusLabel(w.status).toLowerCase()}`),
+      (p) => {
+        if (p.status !== 409) return false;
+        this.askOpen.set(false);
         this.actionError.set(p);
-        if (p.status === 409) this.load();
+        this.load();
+        return true;
       },
-    });
+    );
   }
 
-  protected setIssueQty(i: number, qty: string): void {
-    this.issueRows.update((rows) => rows.map((r, j) => (j === i ? { ...r, qty } : r)));
-  }
-
-  protected issue(): void {
-    const body = issueBody(this.issueDate(), this.issueRows());
-    if (!this.issueSubmit.check(body.lines.length ? {} : { lines: 'Enter a quantity to issue.' })) {
-      this.toast.warning('Nothing to issue', 'Enter a quantity for at least one part.');
-      return;
+  protected show(p: Panel): void {
+    const w = this.state.data()!;
+    this.submit.reset();
+    this.actionError.set(null);
+    this.date.set(today());
+    this.panel.set(p);
+    if (p === 'issue') {
+      this.issueRows.set(materialsToIssue(w).map((r) => ({ ...r, qty: trimZeros(r.qty) })));
+      for (const r of this.issueRows()) {
+        if (this.items()[r.item_id]?.tracking !== 'lot') continue;
+        this.lookups.itemLots(r.item_id, w.warehouse_id).subscribe({ next: (l) => this.lots.update((m) => ({ ...m, [r.item_id]: l })), error: () => undefined });
+      }
     }
-    this.issueSubmit.run(
-      (key) => this.api.issue(this.id(), body, key),
-      (next) => {
-        this.state.set(next);
-        this.loaded(next);
-        this.toast.success('Parts issued');
-      },
-    );
+    if (p === 'time') {
+      this.opSeq.set(this.ops().find((o) => o.status !== 'done')?.seq ?? this.ops()[0]?.seq ?? null);
+      this.opMinutes.set('');
+      this.opDone.set(false);
+    }
+    if (p === 'output') {
+      const left = dec(w.qty_planned).minus(dec(w.qty_done));
+      this.doneQty.set(left.gt(0) ? trimZeros(left.toString()) : '');
+      this.scrapQty.set('');
+      this.lotNo.set('');
+      this.expiry.set('');
+      this.final.set(false);
+    }
+    if (p === 'inspect') {
+      this.qcAccept.set(trimZeros(w.qty_qc_pending ?? '0'));
+      this.qcReject.set('');
+      this.qcNotes.set('');
+      this.qcLot.set(this.qcLots().at(-1)?.value ?? null);
+    }
+    this.panelOpen.set(true);
   }
 
-  protected recordTime(): void {
-    const seq = this.opSeq();
+  protected patchIssue(i: number, p: Partial<IssueRow>): void {
+    this.issueRows.update((rows) => rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
+  }
+
+  protected save(): void {
+    switch (this.panel()) {
+      case 'issue':
+        return this.issue();
+      case 'time':
+        return this.recordTime();
+      case 'inspect':
+        return this.inspect();
+      case 'output':
+        return this.complete();
+    }
+  }
+
+  private issue(): void {
+    const body = issueBody(this.date(), this.issueRows());
+    if (!this.submit.check(body.lines.length ? {} : { lines: 'Enter a quantity for at least one part.' })) return;
+    this.submit.run((key) => this.api.issue(this.id(), body, key), (w) => this.changed(w, 'Parts issued'));
+  }
+
+  private recordTime(): void {
     const errors: Record<string, string> = {};
-    if (seq === null) errors['seq'] = 'Choose the step.';
-    if (this.opMinutes() === '' || dec(this.opMinutes()).lte(0)) errors['minutes'] = 'Enter the minutes worked.';
-    if (!this.opSubmit.check(errors)) return;
-    this.opSubmit.run(
-      (key) => this.api.operation(this.id(), { seq: seq!, minutes: this.opMinutes(), done: this.opDone() }, key),
-      (next) => {
-        this.state.set(next);
-        this.loaded(next);
-        this.opMinutes.set('');
-        this.opDone.set(false);
-        this.toast.success('Time recorded');
-      },
+    if (this.opSeq() === null) errors['seq'] = 'Choose the step.';
+    if (!dec(this.opMinutes() || '0').gt(0)) errors['minutes'] = 'Enter the minutes worked.';
+    if (!this.submit.check(errors)) return;
+    this.submit.run((key) => this.api.operation(this.id(), { seq: this.opSeq()!, minutes: this.opMinutes(), done: this.opDone() }, key), (w) => this.changed(w, 'Time recorded'));
+  }
+
+  private inspect(): void {
+    const a = this.qcAccept() || '0';
+    const r = this.qcReject() || '0';
+    const errors: Record<string, string> = {};
+    if (dec(a).plus(dec(r)).lte(0)) errors['qty'] = 'Enter how many passed or were rejected.';
+    if (this.qcLots().length && !this.qcLot()) errors['lot'] = 'Choose the lot.';
+    if (!this.submit.check(errors)) return;
+    this.submit.run(
+      (key) => this.api.inspect(this.id(), { date: rfc3339(today()), lot_id: this.qcLot() ?? undefined, accept_qty: a, reject_qty: r, notes: opt(this.qcNotes()) }, key),
+      (w) => this.changed(w, 'Inspection recorded', `${trimZeros(a)} passed, ${trimZeros(r)} rejected.`),
     );
   }
 
-  protected inspect(): void {
-    const a = this.qcAccept() || '0', r = this.qcReject() || '0';
-    if (!this.qcSubmit.check(dec(a).plus(dec(r)).lte(0) ? { qty: 'Enter how many passed or were rejected.' } : {})) return;
-    this.qcSubmit.run(
-      (key) => this.api.inspect(this.id(), { date: rfc3339(today()), accept_qty: a, reject_qty: r, notes: this.qcNotes().trim() || undefined }, key),
-      (next) => {
-        this.state.set(next);
-        this.loaded(next);
-        this.qcReject.set('');
-        this.qcNotes.set('');
-        this.toast.success('Inspection recorded', `${trimZeros(a)} passed, ${trimZeros(r)} rejected.`);
-      },
-    );
-  }
-
-  protected complete(): void {
-    if (!this.doneSubmit.check(this.doneQty() === '' || dec(this.doneQty()).lte(0) ? { qty: 'Enter the good units made.' } : {})) return;
-    const body = completeBody(this.doneDate(), this.doneQty(), this.scrapQty(), this.lotNo(), this.expiry(), this.final());
-    this.doneSubmit.run(
+  private complete(): void {
+    if (!this.submit.check(dec(this.doneQty() || '0').gt(0) ? {} : { qty: 'Enter the good units made.' })) return;
+    const body = completeBody(this.date(), this.doneQty(), this.scrapQty(), this.lotNo(), this.expiry(), this.final());
+    this.submit.run(
       (key) => this.api.complete(this.id(), body, key),
       (res) => {
+        this.panelOpen.set(false);
         this.toast.success(`Output ${res.doc_no} recorded`, `Cost ${formatMoney(res.output_cost)}.`);
-        this.scrapQty.set('');
-        this.lotNo.set('');
-        this.expiry.set('');
-        this.final.set(false);
         this.load();
       },
     );
