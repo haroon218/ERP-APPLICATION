@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { toProblem } from '../../core/errors/problem';
 import { ApiClient } from '../../core/http/api-client';
 import { ToastService } from '../../core/notify/toast.service';
-import { ButtonComponent, CardComponent, FormFieldComponent, PageHeaderComponent, SelectComponent } from '../../shared/ui';
+import { BadgeComponent, ButtonComponent, CardComponent, FormSectionComponent, PageHeaderComponent } from '../../shared/ui';
 
 interface ImportJob {
   id: string;
@@ -34,57 +34,100 @@ export function sampleCsv(kind: string): string {
 @Component({
   selector: 'erp-imports-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonComponent, CardComponent, FormFieldComponent, PageHeaderComponent, SelectComponent],
+  imports: [BadgeComponent, ButtonComponent, CardComponent, FormSectionComponent, PageHeaderComponent],
   template: `
     <erp-page-header title="Import" subtitle="Bring your lists in from a spreadsheet saved as CSV" />
     <div class="doc-stack">
-      <erp-card title="1. Choose the file">
-        <div class="row">
-          <erp-form-field label="What is in the file"><erp-select [options]="kinds" [value]="kind()" (valueChange)="setKind($event ?? 'items')" ariaLabel="What to import" /></erp-form-field>
-          <erp-form-field label="File (.csv)"><input type="file" accept=".csv,text/csv" aria-label="CSV file" (change)="pick($event)" /></erp-form-field>
-          <button erp-button variant="primary" type="button" data-upload [loading]="busy()" [disabled]="!file()" (click)="upload()">Check the file</button>
-        </div>
-        <p class="muted">
-          The first row holds the column names. Needed: <strong>{{ info().needed.join(', ') }}</strong>. You may add: {{ info().optional.join(', ') }}.
-          <button erp-button size="sm" type="button" data-sample (click)="sample()">Get a sample file</button>
-        </p>
-        @if (formError()) {<p class="err" role="alert">{{ formError() }}</p>}
+      <erp-card [flush]="true">
+        <erp-form-section title="1. What is in the file" help="Start from the sample: its first row holds the column names.">
+          <div class="seg full" role="radiogroup" aria-label="What to import">
+            @for (k of kinds; track k.value) {
+              <button type="button" role="radio" [attr.aria-checked]="kind() === k.value" (click)="setKind(k.value)">{{ k.label }}</button>
+            }
+          </div>
+          <div class="full">
+            <div class="chips">
+              @for (c of info().needed; track c) {<span class="chip need">{{ c }}</span>}
+              @for (c of info().optional; track c) {<span class="chip">{{ c }}</span>}
+            </div>
+            <p class="muted">Dark columns are needed; the others you may leave out.</p>
+            <button erp-button size="sm" type="button" data-sample (click)="sample()">Download a sample file</button>
+          </div>
+        </erp-form-section>
+        <erp-form-section title="2. Choose the file" help="The file is checked first. Nothing is saved until you bring it in.">
+          <div class="full pick">
+            <input type="file" accept=".csv,text/csv" aria-label="CSV file" (change)="pick($event)" />
+            <button erp-button variant="primary" type="button" data-upload [loading]="busy() && !preview()" [disabled]="!file()" (click)="upload()">Check the file</button>
+          </div>
+          @if (formError()) {<div class="note note-danger full" role="alert">{{ formError() }}</div>}
+        </erp-form-section>
       </erp-card>
 
       @if (preview(); as p) {
-        <erp-card title="2. Check and bring in" [flush]="true">
-          <div class="pad row">
-            <span data-import-summary>{{ p.job.ok_rows }} row(s) are fine, {{ p.job.error_rows }} have a problem.</span>
-            @if (p.job.status === 'committed') {
-              <strong data-import-done>Brought in.</strong>
-            } @else {
-              <button erp-button variant="primary" type="button" data-commit [loading]="busy()" [disabled]="p.job.ok_rows === 0 || p.job.error_rows > 0" (click)="commit(p.job)">Bring in {{ p.job.ok_rows }} row(s)</button>
-              @if (p.job.error_rows > 0) {<span class="err">Correct the file and check it again.</span>}
-            }
-          </div>
-          <table class="erp-table" aria-label="Import preview">
-            <thead>
-              <tr><th class="num">Row</th>@for (c of p.columns ?? []; track c) {<th>{{ c }}</th>}<th>Problem</th></tr>
-            </thead>
-            <tbody>
-              @for (r of p.rows ?? []; track r.row) {
-                <tr [class.bad]="problems(r.errors)">
-                  <td class="num">{{ r.row }}</td>
-                  @for (c of p.columns ?? []; track c) {<td>{{ r.values[c] }}</td>}
-                  <td class="err">{{ problems(r.errors) }}</td>
-                </tr>
+        <erp-card [title]="p.job.status === 'committed' ? 'Brought in' : '3. Check and bring in'" [flush]="true">
+          <div class="toolbar">
+            <span data-import-summary>{{ p.job.ok_rows }} of {{ p.job.total_rows }} rows are fine{{ p.job.error_rows ? ', ' + p.job.error_rows + ' have a problem' : '' }}.</span>
+            <span class="end">
+              @if (p.job.status === 'committed') {
+                <erp-badge tone="success" data-import-done>Brought in</erp-badge>
+              } @else {
+                <button erp-button variant="primary" type="button" data-commit [loading]="busy()" [disabled]="p.job.ok_rows === 0 || p.job.error_rows > 0" (click)="commit(p.job)">Bring in {{ p.job.ok_rows }} rows</button>
               }
-            </tbody>
-          </table>
+            </span>
+          </div>
+          @if (p.job.error_rows > 0) {<div class="note note-warning gap">Correct the marked rows in your file, then choose it again. Nothing has been saved.</div>}
+          <div class="scroll">
+            <table class="erp-table" aria-label="Import preview">
+              <thead>
+                <tr><th class="num">Row</th><th>Problem</th>@for (c of p.columns ?? []; track c) {<th>{{ c }}</th>}</tr>
+              </thead>
+              <tbody>
+                @for (r of p.rows ?? []; track r.row) {
+                  <tr>
+                    <td class="num">{{ r.row }}</td>
+                    <td class="err">{{ problems(r.errors) }}</td>
+                    @for (c of p.columns ?? []; track c) {<td>{{ r.values[c] }}</td>}
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
         </erp-card>
       }
     </div>
   `,
   styles: `
-    .row { display: flex; gap: var(--sp-3); align-items: flex-end; flex-wrap: wrap; }
-    .pad { padding: var(--sp-3) var(--sp-4); align-items: center; }
-    .err { color: var(--danger); }
-    .muted { color: var(--text-muted); margin-top: var(--sp-3); }
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .chip {
+      padding: 3px 8px;
+      border: 1px solid var(--border);
+      border-radius: var(--r-sm);
+      font-size: 12px;
+    }
+    .need {
+      border-color: var(--text);
+      background: var(--text);
+      color: var(--surface);
+    }
+    .pick {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--sp-3);
+    }
+    .gap {
+      margin: var(--sp-3) var(--sp-4);
+    }
+    .scroll {
+      overflow-x: auto;
+    }
+    .err {
+      color: var(--danger);
+    }
   `,
 })
 export class ImportsPage {

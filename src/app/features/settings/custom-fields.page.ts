@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, effect, inject, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { forkJoin } from 'rxjs';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
@@ -6,7 +6,9 @@ import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { ApiClient } from '../../core/http/api-client';
 import { ToastService } from '../../core/notify/toast.service';
 import { CustomFieldDef } from '../../shared/data/custom-fields';
-import { ButtonComponent, CardComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent } from '../../shared/ui';
+import { ButtonComponent, CardComponent, DecimalInputComponent, DialogComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent, SelectComponent } from '../../shared/ui';
+import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
+import { submitState } from '../../shared/util/submit';
 
 const ENTITIES = [
   { value: 'item', label: 'Items' },
@@ -35,55 +37,64 @@ export function fieldProblem(label: string, type: string, options: string): stri
 @Component({
   selector: 'erp-custom-fields-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonComponent, CardComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent],
+  imports: [DataGridComponent, ButtonComponent, CardComponent, DecimalInputComponent, DialogComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent, SelectComponent],
   template: `
-    <erp-page-header title="Extra Fields" subtitle="Your own fields on items and on customers and vendors" />
-    @if (error(); as err) {
-      <erp-error-state [problem]="err" (retry)="load()" />
-    } @else {
-      <div class="doc-stack">
-        @if (canEdit) {
-          <erp-card title="Add a field">
-            <div class="row">
-              <erp-form-field label="On"><erp-select [options]="entities" [(value)]="entity" ariaLabel="Field is on" /></erp-form-field>
-              <erp-form-field label="Name" hint="Saving an existing name changes that field."><erp-input [(value)]="label" ariaLabel="Field name" /></erp-form-field>
-              <erp-form-field label="Kind"><erp-select [options]="types" [(value)]="type" ariaLabel="Kind of field" /></erp-form-field>
-              @if (type() === 'dropdown') {
-                <erp-form-field label="Choices" hint="Comma between them."><erp-input [(value)]="options" ariaLabel="Choices" /></erp-form-field>
-              }
-              <label class="chk"><input type="checkbox" [checked]="required()" (change)="required.set($any($event.target).checked)" /> Must be filled</label>
-              <button erp-button variant="primary" type="button" data-save-field [loading]="busy()" (click)="save()">Save field</button>
-            </div>
-            @if (formError()) {<p class="err" role="alert">{{ formError() }}</p>}
-          </erp-card>
-        }
-        <erp-card [flush]="true">
-          <table class="erp-table" aria-label="Extra fields">
-            <thead><tr><th>On</th><th>Name</th><th>Kind</th><th>Choices</th><th>Must be filled</th><th></th></tr></thead>
-            <tbody>
-              @for (f of fields(); track f.id) {
-                <tr>
-                  <td>{{ name(entities, f.entity) }}</td>
-                  <td>{{ f.label }}</td>
-                  <td>{{ name(types, f.data_type) }}</td>
-                  <td>{{ (f.options ?? []).join(', ') }}</td>
-                  <td>{{ f.required ? 'Yes' : '' }}</td>
-                  <td class="acts">@if (canDelete) {<button erp-button size="sm" variant="danger" type="button" (click)="remove(f)">Delete</button>}</td>
-                </tr>
-              } @empty {
-                <tr><td colspan="6" class="muted">No extra fields yet.</td></tr>
-              }
-            </tbody>
-          </table>
-        </erp-card>
+    <erp-page-header title="Extra fields" subtitle="Your own fields on items and on customers and vendors">
+      @if (canEdit) {
+        <button erp-button variant="primary" type="button" (click)="add()">Add field</button>
+      }
+    </erp-page-header>
+    <erp-card [flush]="true">
+      <div class="toolbar">
+        <div class="seg" role="radiogroup" aria-label="Fields on">
+          @for (e of entities; track e.value) {
+            <button type="button" role="radio" [attr.aria-checked]="entity() === e.value" (click)="entity.set(e.value)">{{ e.label }}</button>
+          }
+        </div>
       </div>
-    }
+      <erp-data-grid
+        [columns]="columns"
+        [rows]="shown()"
+        [loading]="loading()"
+        [error]="error()"
+        emptyTitle="No extra fields yet"
+        emptyMessage="A field you add here shows on the record's form, in the order you set."
+        (retry)="load()"
+        (rowClick)="canEdit && edit($event)"
+      />
+    </erp-card>
+    <erp-dialog title="Extra field" [side]="true" [(visible)]="open" width="460px">
+      <div class="doc-stack">
+        <erp-problem-note [problem]="submit.problem()" />
+        <erp-form-field label="On"><erp-select [options]="entities" [(value)]="entity" [disabled]="!!editing()" ariaLabel="Field is on" /></erp-form-field>
+        <erp-form-field label="Name" [required]="true" [error]="submit.errors()['label']" [hint]="editing() ? 'Stored as ' + editing()!.key + '.' : 'As it shows on the form, like Fabric GSM.'"><erp-input [(value)]="label" ariaLabel="Field name" /></erp-form-field>
+        <erp-form-field label="Kind"><erp-select [options]="types" [(value)]="type" [disabled]="!!editing()" ariaLabel="Kind of field" /></erp-form-field>
+        @if (type() === 'dropdown') {
+          <erp-form-field label="Choices" [required]="true" hint="Comma between them."><erp-input [(value)]="options" ariaLabel="Choices" /></erp-form-field>
+        }
+        <erp-form-field label="Place in the list" hint="1 comes first."><erp-decimal-input [(value)]="order" [precision]="0" ariaLabel="Place in the list" /></erp-form-field>
+        <div class="line"><button class="sw" type="button" role="switch" aria-labelledby="cf-req" [attr.aria-checked]="required()" (click)="required.set(!required())"><i></i></button><span id="cf-req">Must be filled</span></div>
+      </div>
+      <ng-container dialog-footer>
+        <button erp-button type="button" (click)="open.set(false)">Cancel</button>
+        @if (editing() && canDelete) {<button erp-button variant="ghost" type="button" (click)="confirm.set(true)">Delete</button>}
+        <button erp-button variant="primary" type="button" data-save-field [loading]="submit.saving()" (click)="save()">Save field</button>
+      </ng-container>
+    </erp-dialog>
+    <erp-dialog title="Delete this field?" [(visible)]="confirm">
+      <p>{{ editing()?.label }} no longer shows on forms. Values already typed stay in the records.</p>
+      <ng-container dialog-footer>
+        <button erp-button type="button" (click)="confirm.set(false)">Cancel</button>
+        <button erp-button variant="danger" type="button" (click)="remove()">Delete field</button>
+      </ng-container>
+    </erp-dialog>
   `,
   styles: `
-    .row { display: flex; gap: var(--sp-3); align-items: flex-end; flex-wrap: wrap; }
-    .chk { display: inline-flex; gap: var(--sp-2); align-items: center; padding-bottom: var(--sp-2); }
-    .acts { text-align: right; }
-    .err { color: var(--danger); }
+    .line {
+      display: flex;
+      align-items: center;
+      gap: var(--sp-3);
+    }
   `,
 })
 export class CustomFieldsPage {
@@ -102,8 +113,19 @@ export class CustomFieldsPage {
   protected readonly type = signal<string | null>('text');
   protected readonly options = signal('');
   protected readonly required = signal(false);
-  protected readonly formError = signal('');
-  protected readonly busy = signal(false);
+  protected readonly order = signal('');
+  protected readonly loading = signal(true);
+  protected readonly open = signal(false);
+  protected readonly confirm = signal(false);
+  protected readonly editing = signal<CustomFieldDef | null>(null);
+  protected readonly submit = submitState();
+  protected readonly shown = computed(() => this.fields().filter((f) => f.entity === this.entity()));
+  protected readonly columns: GridColumn<CustomFieldDef>[] = [
+    { field: 'label', header: 'Name' },
+    { field: 'data_type', header: 'Kind', width: '160px', format: (f) => this.name(TYPES, f.data_type) },
+    { field: 'options', header: 'Choices', format: (f) => (f.options ?? []).join(', ') },
+    { field: 'required', header: 'Must be filled', width: '130px', format: (f) => (f.required ? 'Yes' : 'No') },
+  ];
 
   constructor() {
     effect(() => {
@@ -117,52 +139,73 @@ export class CustomFieldsPage {
 
   protected load(): void {
     this.error.set(null);
+    this.loading.set(true);
     // The API lists one kind at a time.
     forkJoin(ENTITIES.map((e) => this.http.get<{ items: CustomFieldDef[] | null }>('/core/custom-fields', { entity: e.value }, { silent: true }))).subscribe({
-      next: (rs) => this.fields.set(rs.flatMap((r) => r.items ?? [])),
-      error: (e: unknown) => this.error.set(toProblem(e)),
+      next: (rs) => {
+        this.fields.set(rs.flatMap((r) => r.items ?? []));
+        this.loading.set(false);
+      },
+      error: (e: unknown) => {
+        this.error.set(toProblem(e));
+        this.loading.set(false);
+      },
     });
+  }
+
+  protected add(): void {
+    this.fill(null);
+  }
+
+  protected edit(f: CustomFieldDef): void {
+    this.fill(f);
+  }
+
+  private fill(f: CustomFieldDef | null): void {
+    this.submit.reset();
+    this.editing.set(f);
+    this.label.set(f?.label ?? '');
+    this.type.set(f?.data_type ?? 'text');
+    this.options.set((f?.options ?? []).join(', '));
+    this.required.set(f?.required ?? false);
+    this.order.set(String(f?.sort_order ?? this.shown().length + 1));
+    this.open.set(true);
   }
 
   protected save(): void {
     const type = this.type() ?? 'text';
     const p = fieldProblem(this.label(), type, this.options());
-    if (p) return this.formError.set(p);
-    this.busy.set(true);
+    if (!this.submit.check(p ? { label: p } : {})) return;
     const body = {
       entity: this.entity() ?? 'item',
-      key: fieldKey(this.label()),
+      key: this.editing()?.key ?? fieldKey(this.label()),
       label: this.label().trim(),
       data_type: type,
       options: type === 'dropdown' ? this.options().split(',').map((o) => o.trim()).filter(Boolean) : [],
       required: this.required(),
-      sort_order: this.fields().length + 1,
+      sort_order: Number(this.order()) || 1,
     };
-    this.http.put<CustomFieldDef>('/core/custom-fields', body, { silent: true }).subscribe({
-      next: (f) => {
-        this.busy.set(false);
-        this.label.set('');
-        this.options.set('');
-        this.required.set(false);
-        this.formError.set('');
+    this.submit.run(
+      () => this.http.put<CustomFieldDef>('/core/custom-fields', body, { silent: true }),
+      (f) => {
+        this.open.set(false);
         this.toast.success(`${f.label} saved`);
         this.load();
       },
-      error: (e: unknown) => {
-        this.busy.set(false);
-        const pr = toProblem(e);
-        this.formError.set(pr.detail || pr.title);
-      },
-    });
+    );
   }
 
-  protected remove(f: CustomFieldDef): void {
-    this.http.delete<void>(`/core/custom-fields/${f.id}`, { silent: true }).subscribe({
-      next: () => {
+  protected remove(): void {
+    const f = this.editing();
+    if (!f) return;
+    this.confirm.set(false);
+    this.submit.run(
+      () => this.http.delete<void>(`/core/custom-fields/${f.id}`, { silent: true }),
+      () => {
+        this.open.set(false);
         this.toast.success(`${f.label} deleted`);
         this.load();
       },
-      error: (e: unknown) => this.toast.error('Not deleted', toProblem(e).detail),
-    });
+    );
   }
 }

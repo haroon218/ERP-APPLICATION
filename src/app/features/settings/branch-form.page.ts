@@ -18,9 +18,12 @@ import {
   InputComponent,
   PageHeaderComponent,
   SkeletonComponent,
+  FormActionsComponent,
+  FormSectionComponent,
+  ProblemNoteComponent,
 } from '../../shared/ui';
 import { Branch, BranchForm, SettingsApi, blankBranch, branchBody, branchToForm, validateBranch } from './settings.api';
-import { SETTINGS_FORM_STYLES, problemText } from './settings-shared';
+import { RECORD_FORM_STYLES, problemText } from './settings-shared';
 
 /** Settings → Branches → new or edit. A branch with warehouses cannot be deleted; close it instead. */
 @Component({
@@ -29,6 +32,9 @@ import { SETTINGS_FORM_STYLES, problemText } from './settings-shared';
   imports: [
     TranslocoPipe,
     RouterLink,
+    ProblemNoteComponent,
+    FormSectionComponent,
+    FormActionsComponent,
     ButtonComponent,
     CardComponent,
     DialogComponent,
@@ -39,13 +45,9 @@ import { SETTINGS_FORM_STYLES, problemText } from './settings-shared';
     SkeletonComponent,
   ],
   template: `
-    <erp-page-header [title]="(id() ? 'settings.branches.edit' : 'settings.branches.new') | transloco" [subtitle]="before()?.name ?? ''">
+    <erp-page-header [title]="before()?.name ?? ((id() ? 'settings.branches.edit' : 'settings.branches.new') | transloco)" [subtitle]="before()?.code ?? ''" back="/settings/branches" [backLabel]="'settings.branches.title' | transloco">
       @if (canDelete()) {
-        <button erp-button variant="danger" type="button" (click)="confirmDelete.set(true)">{{ 'settings.branches.delete' | transloco }}</button>
-      }
-      <a erp-button routerLink="/settings/branches">{{ 'common.cancel' | transloco }}</a>
-      @if (!locked()) {
-        <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">{{ 'common.save' | transloco }} <kbd>Ctrl S</kbd></button>
+        <button erp-button variant="ghost" type="button" (click)="confirmDelete.set(true)">{{ 'settings.branches.delete' | transloco }}</button>
       }
     </erp-page-header>
 
@@ -55,22 +57,12 @@ import { SETTINGS_FORM_STYLES, problemText } from './settings-shared';
       <erp-card><erp-skeleton [lines]="5" height="36px" /></erp-card>
     } @else {
       <form class="doc-stack" (submit)="$event.preventDefault(); save()" novalidate>
-        @if (saveError(); as p) {
-          <div class="note note-danger" role="alert">
-            <strong>{{ p.title }}</strong>
-            @if (p.detail) {
-              <span>{{ p.detail }}</span>
-            }
-            @if (p.fix) {
-              <span>{{ p.fix }}</span>
-            }
-          </div>
-        }
+        <erp-problem-note [problem]="saveError()" />
         @if (locked()) {
           <div class="note note-info">{{ 'settings.viewOnly' | transloco }}</div>
         }
-        <erp-card>
-          <div class="doc-head">
+        <erp-card [flush]="true">
+          <erp-form-section [title]="'settings.sec.branch' | transloco" [help]="'settings.sec.branchHelp' | transloco">
             <erp-form-field [label]="'settings.field.code' | transloco" [required]="true" [hint]="'settings.branches.codeHint' | transloco" [error]="errors()['code']">
               <erp-input [value]="v().code" (valueChange)="set('code', $event)" [invalid]="!!errors()['code']" [disabled]="locked()" [ariaLabel]="'settings.field.code' | transloco" />
             </erp-form-field>
@@ -80,11 +72,9 @@ import { SETTINGS_FORM_STYLES, problemText } from './settings-shared';
             <erp-form-field [label]="'settings.field.phone' | transloco" [error]="errors()['phone']">
               <erp-input type="tel" [value]="v().phone" (valueChange)="set('phone', $event)" [disabled]="locked()" [ariaLabel]="'settings.field.phone' | transloco" />
             </erp-form-field>
-          </div>
-        </erp-card>
-        <erp-card [title]="'settings.branches.address' | transloco">
-          <div class="doc-head">
-            <erp-form-field [label]="'settings.field.line1' | transloco" [hint]="'settings.branches.addressHint' | transloco">
+          </erp-form-section>
+          <erp-form-section [title]="'settings.branches.address' | transloco" [help]="'settings.sec.addressHelp' | transloco">
+            <erp-form-field [label]="'settings.field.line1' | transloco">
               <erp-input [value]="v().line1" (valueChange)="set('line1', $event)" [disabled]="locked()" [ariaLabel]="'settings.field.line1' | transloco" />
             </erp-form-field>
             <erp-form-field [label]="'settings.field.line2' | transloco">
@@ -93,26 +83,31 @@ import { SETTINGS_FORM_STYLES, problemText } from './settings-shared';
             <erp-form-field [label]="'settings.field.city' | transloco">
               <erp-input [value]="v().city" (valueChange)="set('city', $event)" [disabled]="locked()" [ariaLabel]="'settings.field.city' | transloco" />
             </erp-form-field>
-          </div>
+          </erp-form-section>
           @if (id()) {
-            <label class="check">
-              <input type="checkbox" [checked]="v().is_active" (change)="set('is_active', $any($event.target).checked)" [disabled]="locked()" />
-              {{ 'settings.branches.open' | transloco }}
-            </label>
+            <erp-form-section [title]="'settings.field.status' | transloco" [help]="'settings.sec.statusHelp' | transloco">
+              <div class="switch full"><button class="sw" type="button" role="switch" aria-labelledby="is-active" [attr.aria-checked]="v().is_active" [disabled]="locked()" (click)="set('is_active', !v().is_active)"><i></i></button><span id="is-active">{{ 'settings.branches.open' | transloco }}</span></div>
+            </erp-form-section>
           }
         </erp-card>
+        @if (!locked()) {
+          <erp-form-actions>
+            <a erp-button routerLink="/settings/branches">{{ 'common.cancel' | transloco }}</a>
+            <button erp-button variant="primary" type="submit" [loading]="saving()">{{ 'common.save' | transloco }} <kbd>Ctrl S</kbd></button>
+          </erp-form-actions>
+        }
       </form>
     }
 
     <erp-dialog [title]="'settings.branches.deleteTitle' | transloco" [(visible)]="confirmDelete">
       <p>{{ 'settings.branches.deleteText' | transloco: { name: before()?.name ?? '' } }}</p>
-      <div dialog-footer>
+      <ng-container dialog-footer>
         <button erp-button type="button" (click)="confirmDelete.set(false)">{{ 'common.cancel' | transloco }}</button>
         <button erp-button variant="danger" type="button" [loading]="deleting()" (click)="remove()">{{ 'settings.branches.delete' | transloco }}</button>
-      </div>
+      </ng-container>
     </erp-dialog>
   `,
-  styles: SETTINGS_FORM_STYLES,
+  styles: RECORD_FORM_STYLES,
 })
 export class BranchFormPage {
   private readonly api = inject(SettingsApi);

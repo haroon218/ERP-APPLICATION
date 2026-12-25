@@ -22,3 +22,18 @@ export const SETTINGS_FORM_STYLES = `
     font-weight: 600;
   }
 `;
+
+/** Styles of a record form made of form sections (company, branch, warehouse, user). */
+export const RECORD_FORM_STYLES = `
+  .readonly {
+    display: block;
+    padding-block: 7px;
+    font-weight: 600;
+  }
+  .switch {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-3);
+    font-weight: 550;
+  }
+`;
