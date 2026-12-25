@@ -452,6 +452,15 @@ story.kitchen = async () => {
   await c.buy(wh, v, [[mince, 10, 1500]], 'cash', 0);
   c.num('cost of a burger after the price rise', (await card(burger)).unit_cost, Math.round((0.165 * avg + 92) * 100) / 100);
   await c.sheet();
+
+  // HR and payroll switched on in the same restaurant: the staff's pay lands in the same books.
+  c.ok('no payroll before it is switched on', (await c.try('GET', '/payroll/runs')).status, 403);
+  await c.setModules(['pos', 'restaurant', 'assembly', 'hr', 'payroll']);
+  const before = (await c.pl()).net_profit;
+  await payroll(c);
+  c.num('salaries come off the restaurant\'s profit', before - (await c.pl()).net_profit, 110000);
+  c.ok('the till still works', (await c.try('GET', '/pos/terminals')).status, 200);
+  await c.sheet();
   return c;
 };
 
