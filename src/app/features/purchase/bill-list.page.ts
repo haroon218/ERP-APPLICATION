@@ -1,12 +1,14 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
+import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
 import { LookupApi, PartyRef, partyDetail, partyLabel } from '../../shared/data/lookup.api';
 import { MoneyPipe } from '../../shared/pipes/format.pipes';
-import { AutocompleteComponent, ButtonComponent, CardComponent, InputComponent, PageHeaderComponent, SelectComponent } from '../../shared/ui';
+import { AutocompleteComponent, ButtonComponent, CardComponent, IconComponent, InputComponent, PageHeaderComponent, SelectComponent } from '../../shared/ui';
 import { Tone } from '../../shared/ui/basics';
 import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
 import { dec, sum, toFixed } from '../../shared/util/decimal';
+import { addDays } from '../../shared/util/dates';
 import { listState, today } from '../../shared/util/load';
 import { Bill, PurchaseApi } from './purchase.api';
 
@@ -22,53 +24,39 @@ export function billPayState(b: Pick<Bill, 'status' | 'total' | 'open_amount'>):
 @Component({
   selector: 'erp-bill-list-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, MoneyPipe, AutocompleteComponent, ButtonComponent, CardComponent, InputComponent, PageHeaderComponent, SelectComponent, DataGridComponent],
+  imports: [RouterLink, MoneyPipe, AutocompleteComponent, ButtonComponent, CardComponent, IconComponent, InputComponent, PageHeaderComponent, SelectComponent, DataGridComponent],
   template: `
-    <erp-page-header title="Vendor bills" subtitle="Bills from Quick Purchase and from goods receipts">
-      <a erp-button routerLink="/purchase/payables">Payables</a>
-      <a erp-button variant="primary" routerLink="/purchase/pay">Pay a vendor</a>
+    <erp-page-header title="Vendor bills" subtitle="What vendors charged and what is still to pay">
+      @if (canPay) {<a erp-button routerLink="/purchase/pay">Pay a vendor</a>}
+      @if (canCreate) {<a erp-button variant="primary" routerLink="/purchase/bills/new"><erp-icon name="plus" [size]="16" />New bill</a>}
     </erp-page-header>
-    <erp-card [flush]="true">
-      <div class="bar">
-        <erp-autocomplete [search]="lookups.searchVendors" [display]="partyLabel" [detail]="partyDetail" [(selected)]="vendor" placeholder="Any vendor" ariaLabel="Vendor" />
-        <erp-select [options]="statuses" [(value)]="status" ariaLabel="Status" />
-        <erp-input type="date" [(value)]="from" ariaLabel="From date" />
-        <erp-input type="date" [(value)]="to" ariaLabel="To date" />
+    @if (list.rows().length) {
+      <div class="kpis">
+        <div><b>{{ total() | money }}</b><span>Billed</span></div>
+        <div [class.warn]="open() !== '0.00'"><b>{{ open() | money }}</b><span>Still to pay</span></div>
+        <div [class.bad]="late() > 0"><b>{{ late() }}</b><span>Past their due date</span></div>
       </div>
-      @if (list.rows().length) {
-        <p class="sum muted">{{ list.rows().length }} bills · total {{ total() | money }} · still to pay <strong>{{ open() | money }}</strong></p>
-      }
+    }
+    <erp-card [flush]="true">
+      <div class="toolbar">
+        <erp-autocomplete class="search" [search]="lookups.searchVendors" [display]="partyLabel" [detail]="partyDetail" [(selected)]="vendor" placeholder="Any vendor" ariaLabel="Vendor" />
+        <erp-select class="filter" [options]="statuses" [(value)]="status" ariaLabel="Status" />
+        <erp-input class="filter" type="date" [(value)]="from" ariaLabel="From date" />
+        <erp-input class="filter" type="date" [(value)]="to" ariaLabel="To date" />
+      </div>
       <erp-data-grid
         [columns]="columns"
         [rows]="list.rows()"
         [loading]="list.loading()"
         [error]="list.error()"
         [hasMore]="list.hasMore()"
-        emptyTitle="No vendor bills"
-        emptyMessage="Bills appear here when you buy with Quick Purchase or bill a goods receipt."
+        emptyTitle="No vendor bills in these dates"
+        emptyMessage="Bills appear here when you buy with Quick purchase or bill a goods receipt."
         (loadMore)="list.more()"
         (retry)="list.reload()"
         (rowClick)="openBill($event)"
       />
     </erp-card>
-  `,
-  styles: `
-    .bar {
-      display: grid;
-      grid-template-columns: minmax(0, 300px) 180px 160px 160px;
-      gap: var(--sp-3);
-      padding: var(--sp-3);
-    }
-    @media (max-width: 900px) {
-      .bar {
-        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      }
-    }
-    .sum {
-      margin: 0;
-      padding: 0 var(--sp-3) var(--sp-2);
-      font-size: 13px;
-    }
   `,
 })
 export class BillListPage {
@@ -86,19 +74,23 @@ export class BillListPage {
 
   protected readonly vendor = signal<PartyRef | null>(null);
   protected readonly status = signal<string | null>('');
-  protected readonly from = signal(`${today().slice(0, 7)}-01`);
+  protected readonly from = signal(addDays(today(), -30));
   protected readonly to = signal(today());
-  protected readonly list = listState<Bill>(() =>
-    this.api.bills({ vendor_id: this.vendor()?.id, status: this.status(), from: this.from(), to: this.to() }),
+  protected readonly list = listState<Bill>((cursor) =>
+    this.api.bills({ vendor_id: this.vendor()?.id, status: this.status(), from: this.from(), to: this.to() }, cursor),
   );
-  protected readonly total = computed(() => toFixed(sum(this.list.rows().map((b) => b.total)), 2));
+  protected readonly total = computed(() => toFixed(sum(this.list.rows().filter((b) => b.status !== 'cancelled').map((b) => b.total)), 2));
   protected readonly open = computed(() => toFixed(sum(this.list.rows().filter((b) => b.status !== 'cancelled').map((b) => b.open_amount)), 2));
+
+  protected readonly late = computed(() => this.list.rows().filter((b) => b.status !== 'cancelled' && dec(b.open_amount).gt(0) && b.due_date.slice(0, 10) < today()).length);
+  protected readonly canCreate = inject(AuthStore).can('purchase.bill.create');
+  protected readonly canPay = inject(AuthStore).can('acct.payment.create');
 
   protected readonly columns: GridColumn<Bill>[] = [
     { field: 'doc_no', header: 'Bill', width: '140px' },
     { field: 'doc_date', header: 'Date', type: 'date', width: '110px' },
     { field: 'vendor_name', header: 'Vendor' },
-    { field: 'vendor_ref', header: 'Vendor bill no.' },
+    { field: 'vendor_ref', header: 'Their number' },
     { field: 'total', header: 'Total', type: 'money' },
     { field: 'open_amount', header: 'To pay', type: 'money' },
     { field: 'due_date', header: 'Due', type: 'date', width: '110px' },

@@ -102,6 +102,7 @@ export interface Comparison {
 export interface PurchaseReturnLine {
   id: string;
   line_no: number;
+  item_id: string;
   item_name: string;
   qty: string;
   unit_price: string;
@@ -117,8 +118,13 @@ export interface PurchaseReturn {
   vendor_name: string;
   vendor_bill_id: string;
   vendor_bill_no: string;
+  grn_id: string;
+  grn_no?: string;
+  warehouse_id: string;
   total: string;
   tax_total: string;
+  wht_total: string;
+  cost_total: string;
   status: string;
   reason: string;
   lines: PurchaseReturnLine[] | null;
@@ -144,6 +150,7 @@ export interface ProcureFilter {
   status?: string | null;
   from?: string | null;
   to?: string | null;
+  cursor?: string | null;
 }
 
 /** Price lines for a quotation from what was typed; null when a price is missing or negative. */
@@ -162,7 +169,7 @@ export class ProcureApi {
   private readonly api = inject(ApiClient);
 
   requisitions(f: ProcureFilter): Observable<Page<Requisition>> {
-    return this.api.list<Requisition>('/purchase/requisitions', { ...f, limit: 200 }, { silent: true });
+    return this.api.list<Requisition>('/purchase/requisitions', { ...f, limit: 100 }, { silent: true });
   }
 
   requisition(id: string): Observable<Requisition> {
@@ -178,7 +185,7 @@ export class ProcureApi {
   }
 
   rfqs(f: ProcureFilter): Observable<Page<Rfq>> {
-    return this.api.list<Rfq>('/purchase/rfqs', { ...f, limit: 200 }, { silent: true });
+    return this.api.list<Rfq>('/purchase/rfqs', { ...f, limit: 100 }, { silent: true });
   }
 
   rfq(id: string): Observable<Rfq> {
@@ -202,7 +209,11 @@ export class ProcureApi {
   }
 
   returns(f: ProcureFilter): Observable<Page<PurchaseReturn>> {
-    return this.api.list<PurchaseReturn>('/purchase/returns', { ...f, limit: 200 }, { silent: true });
+    return this.api.list<PurchaseReturn>('/purchase/returns', { ...f, limit: 100 }, { silent: true });
+  }
+
+  return(id: string): Observable<PurchaseReturn> {
+    return this.api.get<PurchaseReturn>(`/purchase/returns/${id}`, undefined, { silent: true });
   }
 
   createReturn(body: ReturnRequest, idempotencyKey: string): Observable<ReturnResult> {

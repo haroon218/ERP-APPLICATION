@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { Observable, map } from 'rxjs';
+import { EMPTY, Observable, expand, map, reduce } from 'rxjs';
 import { ApiClient, Page, Query } from '../../core/http/api-client';
 import { PaymentMethod } from '../../shared/data/lookup.api';
 import { clean } from '../../shared/util/body';
@@ -87,6 +87,7 @@ export interface PurchaseResult {
   due_date: string | null;
   subtotal: string;
   charges_total: string;
+  tax_total?: string;
   total: string;
   advance_applied: string;
   paid_amount: string;
@@ -143,6 +144,9 @@ export interface Order {
   vendor_name: string;
   warehouse_id: string;
   expected_date?: string | null;
+  /** Lines without tax; total is with tax. */
+  subtotal: string;
+  tax_total: string;
   total: string;
   status: OrderStatus;
   notes?: string;
@@ -160,10 +164,14 @@ export interface ReceiveLineInput {
   uom?: string;
   lot_no?: string;
   expiry_date?: string;
+  /** Count-and-weight items: every piece was counted. */
+  qty2?: string;
 }
 
 export interface ReceiveRequest {
   doc_date: string;
+  /** The goods wait for a quality check before they can be billed or sold. */
+  qc_required?: boolean;
   vendor_ref?: string;
   notes?: string;
   lines: ReceiveLineInput[];
@@ -173,6 +181,7 @@ export interface GrnLine {
   id: string;
   po_line_id: string;
   item_id: string;
+  item_name: string;
   lot_id: string;
   entered_qty: string;
   qty: string;
@@ -180,6 +189,11 @@ export interface GrnLine {
   unit_cost: string;
   value: string;
   qty_billed: string;
+  qc_required: boolean;
+  qc_status: 'pending' | 'accepted' | 'rejected' | 'partial' | string;
+  qty_pending: string;
+  qty_accepted: string;
+  qty_rejected: string;
 }
 
 export interface Grn {
@@ -187,7 +201,10 @@ export interface Grn {
   doc_no: string;
   doc_date: string;
   purchase_order_id: string;
+  purchase_order_no: string;
   vendor_id: string;
+  vendor_name: string;
+  vendor_ref?: string;
   warehouse_id: string;
   total_value: string;
   status: string;
@@ -208,18 +225,42 @@ export interface BillGrnRequest {
   due_date?: string;
   vendor_ref?: string;
   notes?: string;
+  grn_ids: string[];
   lines?: BillGrnLine[];
   accept_variance?: boolean;
+  /** Prices of a receipt come from its order, which are without tax. */
+  prices_include_tax?: boolean;
   payment?: PaymentInput;
+}
+
+/** One charge added later to a posted bill (landed.go). */
+export interface LandedCost {
+  id: string;
+  doc_no: string;
+  charge_type: string;
+  alloc_method: string;
+  total: string;
+  tax_amount: string;
+  /** Went onto stock still here, and onto goods already sold. */
+  stock_amount: string;
+  cogs_amount: string;
+}
+
+export interface GrnFilter extends BillFilter {
+  purchase_order_id?: string | null;
 }
 
 export interface BillLine {
   id: string;
   line_no: number;
   grn_line_id: string;
+  grn_id: string;
   item_id: string;
   item_name: string;
   lot_id: string;
+  lot_no?: string;
+  expiry_date?: string | null;
+  tax_amount: string;
   entered_qty: string;
   entered_uom_id: string;
   qty: string;
@@ -245,6 +286,9 @@ export interface Bill {
   due_date: string;
   subtotal: string;
   freight_total: string;
+  tax_total: string;
+  /** Withholding kept back: the vendor is owed total less this. */
+  wht_total: string;
   total: string;
   paid_amount: string;
   open_amount: string;
@@ -352,9 +396,14 @@ export class PurchaseApi {
     return this.api.post<PurchaseResult>('/purchase/quick-purchases', clean(body), { silent: true, idempotencyKey });
   }
 
+  /** Runs the whole posting and rolls it back: the totals with tax, before saving. */
+  previewPurchase(body: QuickPurchaseRequest): Observable<PurchaseResult> {
+    return this.api.post<PurchaseResult>('/purchase/quick-purchases/preview', clean(body), { silent: true });
+  }
+
   // Orders.
-  orders(status: string | null, vendorId: string | null): Observable<Page<Order>> {
-    return this.api.list<Order>('/purchase/orders', { status, vendor_id: vendorId, limit: 200 }, { silent: true });
+  orders(status: string | null, vendorId: string | null, cursor: string | null = null): Observable<Page<Order>> {
+    return this.api.list<Order>('/purchase/orders', { status, vendor_id: vendorId, cursor, limit: 100 }, { silent: true });
   }
 
   order(id: string): Observable<Order> {
@@ -382,8 +431,17 @@ export class PurchaseApi {
     return this.api.get<Grn>(`/purchase/grns/${id}`, undefined, { silent: true });
   }
 
-  billGrn(grnId: string, body: BillGrnRequest, idempotencyKey: string): Observable<PurchaseResult> {
-    return this.api.post<PurchaseResult>(`/purchase/grns/${grnId}/bill`, clean(body), { silent: true, idempotencyKey });
+  grns(f: GrnFilter, cursor: string | null = null): Observable<Page<Grn>> {
+    return this.api.list<Grn>('/purchase/grns', { ...f, cursor, limit: 100 }, { silent: true });
+  }
+
+  /** One vendor bill for one or more goods receipts of that vendor. */
+  billGrns(body: BillGrnRequest, idempotencyKey: string): Observable<PurchaseResult> {
+    return this.api.post<PurchaseResult>('/purchase/vendor-bills/from-grns', clean(body), { silent: true, idempotencyKey });
+  }
+
+  checkGrn(id: string, body: { doc_date: string; reason?: string; lines: { grn_line_id: string; accepted: string; rejected: string }[] }, idempotencyKey: string): Observable<unknown> {
+    return this.api.post(`/purchase/grns/${id}/qc`, clean(body), { silent: true, idempotencyKey });
   }
 
   cancelGrn(id: string, reason: string, date: string): Observable<unknown> {
@@ -391,8 +449,8 @@ export class PurchaseApi {
   }
 
   // Bills.
-  bills(f: BillFilter): Observable<Page<Bill>> {
-    const q: Query = { vendor_id: f.vendor_id, status: f.status, from: f.from, to: f.to, limit: 200 };
+  bills(f: BillFilter, cursor: string | null = null): Observable<Page<Bill>> {
+    const q: Query = { vendor_id: f.vendor_id, status: f.status, from: f.from, to: f.to, cursor, limit: 100 };
     return this.api.list<Bill>('/purchase/vendor-bills', q, { silent: true });
   }
 
@@ -404,15 +462,24 @@ export class PurchaseApi {
     return this.api.get<Match>(`/purchase/vendor-bills/${id}/match`, undefined, { silent: true });
   }
 
+  /** Freight, duty and the like that came later: spread over the bill's goods. */
+  addLandedCost(id: string, body: { doc_date: string; charges: ChargeInput[] }, idempotencyKey: string): Observable<LandedCost[]> {
+    return this.api.post<{ items: LandedCost[] | null }>(`/purchase/vendor-bills/${id}/landed-costs`, clean(body), { silent: true, idempotencyKey }).pipe(map((r) => r?.items ?? []));
+  }
+
   cancelBill(id: string, reason: string, date: string): Observable<Bill> {
     return this.api.post<Bill>(`/purchase/vendor-bills/${id}/cancel`, clean({ reason, date }), { silent: true });
   }
 
   // Paying.
   payables(vendorId: string | null, asOf: string, overdueOnly: boolean): Observable<Payable[]> {
-    return this.api
-      .list<Payable>('/purchase/payables', { vendor_id: vendorId, as_of: asOf, overdue: overdueOnly || null }, { silent: true })
-      .pipe(map((p) => p.data));
+    const page = (cursor: string | null) =>
+      this.api.list<Payable>('/purchase/payables', { vendor_id: vendorId, as_of: asOf, overdue: overdueOnly || null, cursor, limit: 200 }, { silent: true });
+    // Every page: the totals and the oldest-first clearing need all of them.
+    return page(null).pipe(
+      expand((p) => (p.next_cursor ? page(p.next_cursor) : EMPTY)),
+      reduce((all, p) => [...all, ...p.data], [] as Payable[]),
+    );
   }
 
   payVendor(body: PayVendorRequest, idempotencyKey: string): Observable<PaymentResult> {

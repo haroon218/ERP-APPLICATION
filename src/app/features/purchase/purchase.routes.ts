@@ -41,6 +41,12 @@ export const PURCHASE_ROUTES: Routes = [
     loadComponent: () => import('./receive.page').then((m) => m.ReceivePage),
   },
   {
+    path: 'grns',
+    title: 'Goods receipts',
+    canActivate: [permissionGuard('purchase.grn.view')],
+    loadComponent: () => import('./grn-list.page').then((m) => m.GrnListPage),
+  },
+  {
     path: 'grns/:id',
     title: 'Goods receipt',
     canActivate: [permissionGuard('purchase.grn.view')],
@@ -89,10 +95,22 @@ export const PURCHASE_ROUTES: Routes = [
     loadComponent: () => import('./purchase-returns.page').then((m) => m.PurchaseReturnPage),
   },
   {
+    path: 'returns/:id',
+    title: 'Purchase return',
+    canActivate: [permissionGuard('purchase.return.view')],
+    loadComponent: () => import('./purchase-return.page').then((m) => m.PurchaseReturnDetailPage),
+  },
+  {
     path: 'bills',
     title: 'Vendor bills',
     canActivate: [permissionGuard('purchase.bill.view')],
     loadComponent: () => import('./bill-list.page').then((m) => m.BillListPage),
+  },
+  {
+    path: 'bills/new',
+    title: 'New vendor bill',
+    canActivate: [permissionGuard('purchase.bill.create')],
+    loadComponent: () => import('./bill-new.page').then((m) => m.BillNewPage),
   },
   {
     path: 'bills/:id',
