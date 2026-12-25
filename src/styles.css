@@ -527,6 +527,24 @@ kbd {
 .rows > li:last-child {
   border: 0;
 }
+/* On a phone a wide table scrolls in its card instead of breaking names letter by letter. */
+@media (max-width: 640px) {
+  .scroll > .erp-table:has(th:nth-child(5)) {
+    min-width: 620px;
+  }
+}
+/* A link on its own line inside a card. */
+a.text-link {
+  color: var(--brand-500);
+  font-weight: 500;
+}
+a.text-link:hover {
+  text-decoration: underline;
+}
+/* Name at the start, figure or button at the end. */
+.rows.pairs > li {
+  justify-content: space-between;
+}
 /* Segmented choice of two to four options. */
 .seg {
   display: inline-flex;
