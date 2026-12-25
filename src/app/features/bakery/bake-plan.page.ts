@@ -103,6 +103,7 @@ import { BakePlan, BakeResult, BakeryApi, bakeLines } from './bakery.api';
     .split { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: var(--sp-4); align-items: start; }
     @media (max-width: 1100px) { .split { grid-template-columns: minmax(0, 1fr); } }
     .scroll { overflow-x: auto; }
+    @media (max-width: 720px) { .scroll > table { min-width: 620px; } }
     .foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-3); padding: var(--sp-3); }
     .note span { display: block; }
   `,

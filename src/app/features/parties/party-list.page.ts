@@ -9,6 +9,7 @@ import { ButtonComponent, CardComponent, IconComponent, InputComponent, PageHead
 import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
 import { dec, formatMoney } from '../../shared/util/decimal';
 import { listState } from '../../shared/util/load';
+import { ltr } from '../../shared/util/bidi';
 import { PartiesApi, PartyBalances, PartyKind, PartyRow, accountLink } from './parties.api';
 
 /** Customers or vendors: search, group and archive filters, and what each one owes. A row opens the account. */
@@ -97,7 +98,7 @@ export class PartyListPage {
     return [
       { field: 'name', header: 'Name' },
       { field: 'code', header: 'Code', width: '140px' },
-      { field: 'phone', header: 'Phone', width: '160px', format: (r) => r.phone || r.whatsapp || '' },
+      { field: 'phone', header: 'Phone', width: '160px', format: (r) => ltr(r.phone || r.whatsapp) },
       { field: 'email', header: 'Email' },
       {
         field: 'both',

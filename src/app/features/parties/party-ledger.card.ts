@@ -41,6 +41,7 @@ export function docLink(type: string, id: string): string[] | null {
       }
       @if (canPrint()) {
         <button class="end" erp-button type="button" [loading]="print.busy()" (click)="printStatement()">Print statement</button>
+        <button erp-button type="button" [disabled]="print.busy()" (click)="shareStatement()">WhatsApp</button>
       }
     </div>
     @if (error(); as err) {
@@ -121,6 +122,7 @@ export function docLink(type: string, id: string): string[] | null {
     .scroll {
       overflow-x: auto;
     }
+    @media (max-width: 720px) { .scroll > table { min-width: 620px; } }
     table {
       min-width: 640px;
     }
@@ -228,5 +230,9 @@ export class PartyLedgerComponent {
 
   protected printStatement(): void {
     this.print.print('acct.party_statement', this.partyId(), { from: this.from(), to: this.to(), side: this.side() });
+  }
+
+  protected shareStatement(): void {
+    this.print.whatsapp('acct.party_statement', this.partyId(), { from: this.from(), to: this.to(), side: this.side() });
   }
 }

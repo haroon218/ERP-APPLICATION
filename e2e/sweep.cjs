@@ -44,6 +44,7 @@ async function sweep(browser, tenant) {
     if (href) routes.add(href);
     else {
       await m.click();
+      await page.waitForTimeout(200); // the menu still shows the module before this one
       // The menu redraws after the click: read it only when it has settled, or the module before is read again.
       await page.waitForTimeout(400);
       for (const h of await page.locator('.menu a').evaluateAll((l) => l.map((a) => a.getAttribute('href')))) routes.add(h);

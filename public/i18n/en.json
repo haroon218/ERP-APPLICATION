@@ -257,7 +257,8 @@
       "accounts": "Expenses, bank, books and tax",
       "people": "Staff, attendance, leave and rosters",
       "payroll": "Pay runs, salaries and staff loans",
-      "settings": "Company, users, registers and integrations"
+      "settings": "Company, users, registers and integrations",
+      "reports": "Figures, lists and saved reports"
     }
   },
   "supervisor": {

@@ -468,7 +468,7 @@ export class ItemFormPage {
 
   protected loadStock(): void {
     const id = this.id();
-    if (!id || !this.hasStock()) return;
+    if (!id || !this.hasStock() || this.detail()?.deleted_at) return;
     this.api.stockDetail(id).subscribe({ next: (r) => this.stock.set(r), error: () => this.stock.set(null) });
   }
 

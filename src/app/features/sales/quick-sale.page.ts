@@ -200,6 +200,7 @@ export function quickSaleBody(f: QuickSaleForm): SaleRequest {
       <erp-saved-bar [title]="s.title" [detail]="s.detail" [closeLabel]="'sales.quick.close' | transloco" (closed)="saved.set(null)">
         @if (canPrint) {
           <button erp-button size="sm" type="button" [loading]="print.busy()" (click)="print.print('sales.invoice', s.id)">{{ 'sales.quick.print' | transloco }}</button>
+          <button erp-button type="button" size="sm" [disabled]="print.busy()" (click)="print.whatsapp('sales.invoice', s.id)">WhatsApp</button>
         }
         @if (canOpen) {
           <a erp-button size="sm" [routerLink]="['/sales/invoices', s.id]">{{ 'sales.quick.open' | transloco }}</a>

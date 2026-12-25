@@ -191,6 +191,7 @@ export function ruleProblem(name: string, rate: string): string | null {
     a { color: var(--brand-500); }
     .foot { display: flex; justify-content: flex-end; gap: var(--sp-2); }
     .scroll { overflow-x: auto; }
+    @media (max-width: 720px) { .scroll > table { min-width: 620px; } }
     .err { color: var(--danger); }
   `,
 })

@@ -61,6 +61,7 @@ export function loanOpen(items: OpenItem[]): Map<string, { open: string; next: s
     .scroll {
       overflow-x: auto;
     }
+    @media (max-width: 720px) { .scroll > table { min-width: 620px; } }
     .go {
       cursor: pointer;
     }

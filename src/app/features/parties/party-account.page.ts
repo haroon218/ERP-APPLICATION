@@ -27,6 +27,7 @@ import { LoansCardComponent } from '../credit/loans.card';
 import { WriteOffPanelComponent } from '../credit/write-off.panel';
 import { LedgerSide, PartiesApi, Party, PartyAddress, PartyContact, PartyKind, PartyOpenItem } from './parties.api';
 import { PartyLedgerComponent, docLink } from './party-ledger.card';
+import { ltr } from '../../shared/util/bidi';
 import { PartyPeopleComponent } from './party-people.card';
 
 /** Sums of a list of open items: bills still open, the late part, and advances or credit notes. */
@@ -208,6 +209,7 @@ export function openTotals(items: Pick<PartyOpenItem, 'open_amount' | 'due_date'
     .scroll {
       overflow-x: auto;
     }
+    @media (max-width: 720px) { .scroll > table { min-width: 620px; } }
     .pad {
       padding: var(--sp-4);
     }
@@ -282,7 +284,7 @@ export class PartyAccountPage {
 
   protected readonly subtitle = computed(() => {
     const p = this.party.data();
-    return p ? [p.code, p.phone, p.email].filter(Boolean).join(' · ') : '';
+    return p ? [p.code, ltr(p.phone), p.email].filter(Boolean).join(' · ') : '';
   });
   protected readonly tabs = computed<TabItem[]>(() => [
     { id: 'bills', label: this.isCustomer() ? 'Unpaid invoices' : 'Unpaid bills' },
@@ -307,7 +309,7 @@ export class PartyAccountPage {
     const limit = p.customer?.credit_limit;
     const main = this.addresses().find((a) => a.is_default) ?? this.addresses()[0];
     const out: [string, string][] = [
-      ['Phone', p.phone ?? ''],
+      ['Phone', ltr(p.phone)],
       ['Email', p.email ?? ''],
       ['Tax number', p.tax_id ?? ''],
       ['City', main?.city ?? ''],

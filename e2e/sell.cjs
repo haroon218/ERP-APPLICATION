@@ -95,7 +95,7 @@ async function selling(browser) {
   const { page } = s;
   const customer = `Test Buyer ${RUN}`;
   const code = `T${RUN}`;
-  let party, item, wh, invoice, order;
+  let party, item, seasonal, wh, invoice, order;
   const stock = async () => num((await s.get(`/inventory/items/${item.id}`)).qty_on_hand ?? (await s.rows(`/inventory/stock/${item.id}`)).reduce((n, r) => n + num(r.qty ?? r.on_hand), 0));
 
   await step(s, 'setup item with 100 in stock', async () => {
@@ -103,6 +103,9 @@ async function selling(browser) {
     wh = (await s.rows('/warehouses')).find((w) => w.is_default) ?? (await s.rows('/warehouses'))[0];
     await s.post('/inventory/opening-stock', { warehouse_id: wh.id, date: `${iso()}T00:00:00Z`, lines: [{ item_id: item.id, qty: '100', unit_cost: '60' }] });
     expect('stock', await stock(), 100);
+    // Made before any screen opens: the app keeps the category list it has read.
+    const cat = await s.post('/inventory/categories', { name: `Season ${RUN}` });
+    seasonal = await s.post('/inventory/items', { code: `M${RUN}`, name: `Season Item ${RUN}`, unit: 'pcs', cost_price: '60', sale_price: '200', category_id: cat.id });
   });
   await step(s, 'setup customer added on the form', async () => {
     await s.go('/parties/customers/new');
@@ -350,9 +353,7 @@ async function selling(browser) {
   });
 
   await step(s, 'markdown on a category applied and undone', async () => {
-    const cat = await s.post('/inventory/categories', { name: `Season ${RUN}` });
-    const it = await s.post('/inventory/items', { code: `M${RUN}`, name: `Season Item ${RUN}`, unit: 'pcs', cost_price: '60', sale_price: '200', category_id: cat.id });
-    const price = async () => num((await s.get(`/inventory/items/${it.id}`)).sale_price);
+    const price = async () => num((await s.get(`/inventory/items/${seasonal.id}`)).sale_price);
     await s.go('/inventory/markdowns');
     await s.drawer('[data-new-markdown]');
     await s.fill('Markdown name', `Clearance ${RUN}`);

@@ -82,6 +82,7 @@ export function deliveryLines(lines: OrderDetailLine[], qty: Record<string, stri
         }
         @if (canPrint) {
           <button erp-button type="button" [loading]="print.busy()" (click)="print.print('sales.sales_order', o.id)">Print</button>
+          <button erp-button type="button" [disabled]="print.busy()" (click)="print.whatsapp('sales.sales_order', o.id)">WhatsApp</button>
         }
         @if (canInvoice()) {
           <button erp-button type="button" [variant]="canDeliver() ? 'secondary' : 'primary'" (click)="startInvoice()">Invoice delivered goods</button>
@@ -218,6 +219,9 @@ export function deliveryLines(lines: OrderDetailLine[], qty: Record<string, stri
     </erp-dialog>
   `,
   styles: `
+    a[card-actions] {
+      color: var(--brand-500);
+    }
     .err {
       color: var(--danger);
     }
@@ -236,6 +240,7 @@ export function deliveryLines(lines: OrderDetailLine[], qty: Record<string, stri
     .scroll {
       overflow-x: auto;
     }
+    @media (max-width: 720px) { .scroll > table { min-width: 620px; } }
     .grow {
       flex: 1;
     }

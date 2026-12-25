@@ -78,6 +78,7 @@ export class RecoveryCodesComponent {
   `,
   styles: `
     ol {
+      list-style: decimal;
       display: grid;
       gap: var(--sp-2);
       margin: 0 0 var(--sp-4);

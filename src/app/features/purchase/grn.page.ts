@@ -207,8 +207,7 @@ export class GrnPage {
     return [
       ['Warehouse', this.places()[g.warehouse_id] ?? ''],
       ['Delivery note', g.vendor_ref ?? ''],
-      ['Order status', statusLabel(g.order_status)],
-      ['Received on', dateOnly(g.doc_date)],
+      ...(g.order_status ? [['Order status', statusLabel(g.order_status)] as [string, string]] : []),
     ];
   });
 

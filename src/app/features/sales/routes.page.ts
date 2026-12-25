@@ -94,7 +94,7 @@ export function moved<T>(list: T[], i: number, d: number): T[] {
     } @else if (tab() === 'routes') {
       <div class="kpis">
         <div><b>{{ active().length }}</b><span>Active routes</span></div>
-        <div><b>{{ todays() }}</b><span>Visited today</span></div>
+        <div><b>{{ todays() }}</b><span>To visit today</span></div>
         <div><b>{{ shops() }}</b><span>Customers on routes</span></div>
       </div>
       <erp-card [flush]="true"><div class="scroll">
@@ -107,7 +107,7 @@ export function moved<T>(list: T[], i: number, d: number): T[] {
                 <td><strong>{{ r.name }}</strong></td>
                 <td>@if (r.salesperson_name) {{{ r.salesperson_name }}} @else {<span class="muted">Nobody yet</span>}</td>
                 <td>@if (r.warehouse_name) {{{ r.warehouse_name }}} @else {<span class="muted">No van</span>}</td>
-                <td>{{ days(r.days) }}</td>
+                <td class="nowrap">{{ days(r.days) }}</td>
                 <td class="num">{{ r.customers }}</td>
                 <td><erp-badge [tone]="r.is_active ? 'success' : 'neutral'">{{ r.is_active ? 'Active' : 'Stopped' }}</erp-badge></td>
                 <td><div class="acts">
@@ -226,6 +226,8 @@ export function moved<T>(list: T[], i: number, d: number): T[] {
     .tabs { display: block; margin-bottom: var(--sp-4); }
     .foot { display: flex; justify-content: flex-end; gap: var(--sp-2); }
     .scroll { overflow-x: auto; }
+    @media (max-width: 720px) { .scroll > table { min-width: 620px; } }
+    .nowrap { white-space: nowrap; }
     .reach { display: flex; align-items: center; gap: var(--sp-2); }
     progress { width: 120px; height: 8px; accent-color: var(--warning); }
     progress.done { accent-color: var(--success); }

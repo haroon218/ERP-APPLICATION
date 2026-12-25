@@ -206,6 +206,7 @@ export function returnSavedText(r: ReturnResult, customer: string): string {
     .scroll {
       overflow-x: auto;
     }
+    @media (max-width: 720px) { .scroll > table { min-width: 620px; } }
     .small {
       margin: 0;
       font-size: 12.5px;

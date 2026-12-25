@@ -105,6 +105,7 @@ export function installmentState(i: LoanInstallment, on: string): { label: strin
     .scroll {
       overflow-x: auto;
     }
+    @media (max-width: 720px) { .scroll > table { min-width: 620px; } }
     .grow {
       flex: 1;
     }
