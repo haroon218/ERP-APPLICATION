@@ -107,6 +107,7 @@
       "mix": "خلط",
       "repack": "إعادة التعبئة",
       "workOrders": "أوامر العمل",
+      "projectEntries": "قيود المشاريع",
       "productionHistory": "سجل الإنتاج",
       "costingCard": "بطاقة التكلفة",
       "lotTrace": "تتبع الدفعات",
