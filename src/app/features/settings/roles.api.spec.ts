@@ -1,14 +1,16 @@
 import { NavGroup } from '../../core/layout/nav';
 import { activeGroup } from '../../core/layout/shell';
 import {
+  accessLevel,
+  accessModules,
   blankRole,
   byModule,
-  permissionLabel,
+  findAccess,
   roleBody,
   roleEditable,
   screenOn,
   screenSections,
-  toggleScreen,
+  setLevel,
   validateRole,
 } from './roles.api';
 import { Role } from './users.api';
@@ -40,23 +42,42 @@ describe('role editor helpers', () => {
     expect(sections[1].screens[0].permissions).toEqual(['core.company.view']);
   });
 
-  it('switches a whole screen on and off', () => {
-    const pos = screenSections(grantable, NAV_FIXTURE)[0].screens[0];
-    let perms = toggleScreen(['sales.quick_sale.post'], pos, true);
-    expect(perms).toEqual(['pos.sale.create', 'pos.shift.open', 'sales.quick_sale.post']);
-    expect(screenOn(pos, new Set(perms))).toBeTrue();
-    perms = toggleScreen(perms, pos, false);
-    expect(perms).toEqual(['sales.quick_sale.post']);
-    // One of the screen's permissions is enough for the menu to show it.
-    expect(screenOn(pos, new Set(['pos.shift.open']))).toBeTrue();
+  it('gives a module one level and tells which one it has', () => {
+    const sales = ['sales.order.create', 'sales.order.view', 'sales.quotation.view'];
+    expect(accessLevel(sales, new Set())).toBe('none');
+    const view = setLevel(['core.party.view'], sales, 'view');
+    expect(view).toEqual(['core.party.view', 'sales.order.view', 'sales.quotation.view']);
+    expect(accessLevel(sales, new Set(view))).toBe('view');
+    expect(accessLevel(sales, new Set(['sales.order.view']))).toBe('some');
+    const all = setLevel(view, sales, 'all');
+    expect(accessLevel(sales, new Set(all))).toBe('all');
+    expect(setLevel(all, sales, 'none')).toEqual(['core.party.view']);
   });
 
-  it('groups permissions by module and names them', () => {
+  it('lists only the modules the company has, and any other the role already holds', () => {
+    const codes = ['hr.shift.view', 'mfg.bom.view', 'pos.sale.create', 'pos.shift.open'];
+    const denied = new Set(['hr.shift.view', 'mfg.bom.view']);
+    expect(accessModules(codes, [], denied, NAV_FIXTURE).map((m) => m.module)).toEqual(['pos']);
+    const list = accessModules(codes, ['hr.shift.view'], denied, NAV_FIXTURE);
+    expect(list.map((m) => m.module)).toEqual(['pos', 'hr']);
+    expect(list[0].screens.map((x) => x.label)).toEqual(['Point of Sale']);
+    expect(list[0].rows[0]).toEqual({ resource: 'sale', label: 'Sale', base: { create: 'pos.sale.create' }, special: [] });
+    expect(list[0].rows[1].special).toEqual([{ code: 'pos.shift.open', label: 'Open' }]);
+  });
+
+  it('finds a record type or a whole module by name', () => {
+    const list = accessModules(['pos.sale.create', 'pos.shift.open', 'sales.order.view'], [], new Set(), NAV_FIXTURE);
+    const name = (m: string) => (m === 'sales' ? 'Selling' : 'Till');
+    expect(findAccess(list, 'shift', name).map((m) => m.rows.map((r) => r.resource))).toEqual([['shift']]);
+    expect(findAccess(list, 'sell', name).map((m) => m.module)).toEqual(['sales']);
+    expect(findAccess(list, ' ', name).length).toBe(2);
+  });
+
+  it('groups permissions by module', () => {
     expect(byModule(['sales.quick_sale.post', 'core.user.view', 'core.branch.view'])).toEqual([
       { module: 'core', permissions: ['core.branch.view', 'core.user.view'] },
       { module: 'sales', permissions: ['sales.quick_sale.post'] },
     ]);
-    expect(permissionLabel('sales.quick_sale.post')).toBe('Quick sale · post');
   });
 
   it('validates code and name like the server and builds the body', () => {

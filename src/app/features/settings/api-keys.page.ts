@@ -5,7 +5,9 @@ import { ContextStore } from '../../core/context/context.store';
 import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { ApiClient } from '../../core/http/api-client';
 import { ToastService } from '../../core/notify/toast.service';
-import { ButtonComponent, CardComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent } from '../../shared/ui';
+import { ButtonComponent, CardComponent, DialogComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent, SelectComponent } from '../../shared/ui';
+import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
+import { submitState } from '../../shared/util/submit';
 
 interface ApiKey {
   id: string;
@@ -33,60 +35,89 @@ export function keyScopes(access: string, grantable: string[], can: (p: string) 
 @Component({
   selector: 'erp-api-keys-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [DatePipe, ButtonComponent, CardComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent],
+  imports: [DataGridComponent, DatePipe, ButtonComponent, CardComponent, DialogComponent, FormFieldComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent, SelectComponent],
   template: `
-    <erp-page-header title="API Keys" subtitle="Let another program read or write this company's data" />
-    @if (error(); as err) {
-      <erp-error-state [problem]="err" (retry)="load()" />
-    } @else {
+    <erp-page-header title="API keys" subtitle="Let another program read or write this company's data">
+      @if (canCreate) {
+        <button erp-button variant="primary" type="button" (click)="add()">Make a key</button>
+      }
+    </erp-page-header>
+    <erp-card [flush]="true">
+      <erp-data-grid
+        [columns]="columns"
+        [rows]="keys()"
+        [loading]="loading()"
+        [error]="error()"
+        emptyTitle="No keys yet"
+        emptyMessage="Make one key for each program, so you can switch one off without touching the others."
+        (retry)="load()"
+        (rowClick)="selected.set($event)"
+      />
+    </erp-card>
+
+    <erp-dialog [title]="selected()?.name ?? ''" [side]="true" [visible]="!!selected()" (visibleChange)="$event || selected.set(null)" width="480px">
+      @if (selected(); as k) {
+        <div class="doc-stack">
+          <dl class="facts">
+            <div><dt>Starts with</dt><dd><code>{{ k.prefix }}</code></dd></div>
+            <div><dt>State</dt><dd>{{ stateText(k) }}</dd></div>
+            <div><dt>Last used</dt><dd>{{ k.last_used_at ? (k.last_used_at | date: 'yyyy-MM-dd HH:mm') : 'Never' }}</dd></div>
+            <div><dt>Stops on</dt><dd>{{ k.expires_at ? (k.expires_at | date: 'yyyy-MM-dd') : 'Never' }}</dd></div>
+          </dl>
+          <div>
+            <strong>It may ({{ (k.scopes ?? []).length }})</strong>
+            <p class="codes">{{ (k.scopes ?? []).join(', ') }}</p>
+          </div>
+        </div>
+      }
+      <ng-container dialog-footer>
+        <button erp-button type="button" (click)="selected.set(null)">Close</button>
+        @if (canRevoke && selected()?.status === 'active') {<button erp-button variant="danger" type="button" (click)="confirm.set(true)">Switch off</button>}
+      </ng-container>
+    </erp-dialog>
+    <erp-dialog title="Switch this key off?" [(visible)]="confirm">
+      <p>The program using {{ selected()?.name }} stops working at once. A key cannot be switched on again.</p>
+      <ng-container dialog-footer>
+        <button erp-button type="button" (click)="confirm.set(false)">Cancel</button>
+        <button erp-button variant="danger" type="button" (click)="revoke()">Switch off</button>
+      </ng-container>
+    </erp-dialog>
+
+    <erp-dialog [title]="fresh() ? 'Your new key' : 'Make a key'" [side]="true" [visible]="open()" (visibleChange)="$event || close()" width="480px">
       <div class="doc-stack">
-        @if (canCreate) {
-          <erp-card title="Make a key">
-            <div class="row">
-              <erp-form-field label="Name" hint="What will use it, like Web shop."><erp-input [(value)]="name" ariaLabel="Key name" /></erp-form-field>
-              <erp-form-field label="It may"><erp-select [options]="access" [(value)]="level" ariaLabel="Key access" /></erp-form-field>
-              <erp-form-field label="Stops working on" hint="Empty = never."><erp-input type="date" [(value)]="expires" ariaLabel="Key end date" /></erp-form-field>
-              <button erp-button variant="primary" type="button" data-make-key [loading]="busy()" (click)="make()">Make key</button>
-            </div>
-            @if (formError()) {<p class="err" role="alert">{{ formError() }}</p>}
-            @if (fresh(); as k) {
-              <div class="note" data-new-key>
-                <strong>Copy this key now. It is not shown again.</strong>
-                <code>{{ k }}</code>
-                <button erp-button size="sm" type="button" (click)="copy(k)">Copy</button>
-              </div>
-            }
-          </erp-card>
+        @if (fresh(); as k) {
+          <div class="note note-warning" data-new-key>
+            <strong>Copy this key now. It is not shown again.</strong>
+            <code class="key">{{ k }}</code>
+          </div>
+          <div><button erp-button type="button" (click)="copy(k)">Copy key</button></div>
+        } @else {
+          <erp-problem-note [problem]="submit.problem()" />
+          <erp-form-field label="Name" [required]="true" [error]="submit.errors()['name']" hint="What will use it, like Web shop."><erp-input [(value)]="name" ariaLabel="Key name" /></erp-form-field>
+          <erp-form-field label="It may"><erp-select [options]="access" [(value)]="level" ariaLabel="Key access" /></erp-form-field>
+          <erp-form-field label="Stops working on" hint="Empty means never."><erp-input type="date" [(value)]="expires" ariaLabel="Key end date" /></erp-form-field>
         }
-        <erp-card [flush]="true">
-          <table class="erp-table" aria-label="API keys">
-            <thead><tr><th>Name</th><th>Starts with</th><th>It may</th><th>Last used</th><th>Stops on</th><th>State</th><th></th></tr></thead>
-            <tbody>
-              @for (k of keys(); track k.id) {
-                <tr>
-                  <td>{{ k.name }}</td>
-                  <td><code>{{ k.prefix }}</code></td>
-                  <td>{{ (k.scopes ?? []).length }} permission(s)</td>
-                  <td>{{ k.last_used_at ? (k.last_used_at | date: 'mediumDate') : 'Never' }}</td>
-                  <td>{{ k.expires_at ? (k.expires_at | date: 'mediumDate') : 'Never' }}</td>
-                  <td>{{ k.status }}</td>
-                  <td class="acts">@if (canRevoke && k.status === 'active') {<button erp-button size="sm" variant="danger" type="button" (click)="revoke(k)">Switch off</button>}</td>
-                </tr>
-              } @empty {
-                <tr><td colspan="7" class="muted">No keys yet.</td></tr>
-              }
-            </tbody>
-          </table>
-        </erp-card>
       </div>
-    }
+      <ng-container dialog-footer>
+        @if (fresh()) {
+          <button erp-button variant="primary" type="button" (click)="close()">I have copied it</button>
+        } @else {
+          <button erp-button type="button" (click)="close()">Cancel</button>
+          <button erp-button variant="primary" type="button" data-make-key [loading]="submit.saving()" (click)="make()">Make key</button>
+        }
+      </ng-container>
+    </erp-dialog>
   `,
   styles: `
-    .row { display: flex; gap: var(--sp-3); align-items: flex-end; flex-wrap: wrap; }
-    .note { display: flex; gap: var(--sp-3); align-items: center; flex-wrap: wrap; margin-top: var(--sp-3); }
-    .note code { word-break: break-all; }
-    .acts { text-align: right; }
-    .err { color: var(--danger); }
+    .key,
+    .codes {
+      overflow-wrap: anywhere;
+    }
+    .codes {
+      margin: var(--sp-1) 0 0;
+      color: var(--text-muted);
+      font-size: 12px;
+    }
   `,
 })
 export class ApiKeysPage {
@@ -103,8 +134,19 @@ export class ApiKeysPage {
   protected readonly level = signal<string | null>('read');
   protected readonly expires = signal('');
   protected readonly fresh = signal('');
-  protected readonly formError = signal('');
-  protected readonly busy = signal(false);
+  protected readonly loading = signal(true);
+  protected readonly open = signal(false);
+  protected readonly confirm = signal(false);
+  protected readonly selected = signal<ApiKey | null>(null);
+  protected readonly submit = submitState();
+  protected readonly columns: GridColumn<ApiKey>[] = [
+    { field: 'name', header: 'Name' },
+    { field: 'prefix', header: 'Starts with', width: '150px' },
+    { field: 'scopes', header: 'It may', width: '150px', format: (k) => `${(k.scopes ?? []).length} permissions` },
+    { field: 'last_used_at', header: 'Last used', type: 'date', width: '120px' },
+    { field: 'expires_at', header: 'Stops on', type: 'date', width: '120px' },
+    { field: 'status', header: 'State', type: 'badge', width: '120px', format: (k) => this.stateText(k), tone: (k) => (k.status === 'active' ? 'success' : 'neutral') },
+  ];
   private grantable: string[] = [];
 
   constructor() {
@@ -120,42 +162,61 @@ export class ApiKeysPage {
 
   protected load(): void {
     this.error.set(null);
+    this.loading.set(true);
     this.http.get<{ items: ApiKey[] | null }>('/core/api-keys', undefined, { silent: true }).subscribe({
-      next: (r) => this.keys.set(r.items ?? []),
-      error: (e: unknown) => this.error.set(toProblem(e)),
+      next: (r) => {
+        this.keys.set(r.items ?? []);
+        this.loading.set(false);
+      },
+      error: (e: unknown) => {
+        this.error.set(toProblem(e));
+        this.loading.set(false);
+      },
     });
   }
 
+  protected stateText(k: ApiKey): string {
+    return k.status === 'active' ? 'On' : k.status === 'expired' ? 'Expired' : 'Off';
+  }
+
+  protected add(): void {
+    this.submit.reset();
+    this.name.set('');
+    this.expires.set('');
+    this.fresh.set('');
+    this.open.set(true);
+  }
+
+  protected close(): void {
+    this.fresh.set('');
+    this.open.set(false);
+  }
+
   protected make(): void {
-    if (!this.name().trim()) return this.formError.set('Give the key a name.');
     const scopes = keyScopes(this.level() ?? 'read', this.grantable, (p) => this.auth.can(p));
-    if (!scopes.length) return this.formError.set('You hold no permission this key could carry.');
-    this.busy.set(true);
+    const problem = !this.name().trim() ? 'Give the key a name.' : !scopes.length ? 'You hold no permission this key could carry.' : '';
+    if (!this.submit.check(problem ? { name: problem } : {})) return;
     const body = { name: this.name().trim(), scopes, expires_at: this.expires() ? `${this.expires()}T23:59:59Z` : undefined };
-    this.http.post<ApiKey>('/core/api-keys', body, { silent: true }).subscribe({
-      next: (k) => {
-        this.busy.set(false);
-        this.name.set('');
-        this.expires.set('');
-        this.formError.set('');
+    this.submit.run(
+      () => this.http.post<ApiKey>('/core/api-keys', body, { silent: true }),
+      (k) => {
         this.fresh.set(k.key ?? '');
         this.load();
       },
-      error: (e: unknown) => {
-        this.busy.set(false);
-        const pr = toProblem(e);
-        this.formError.set(pr.detail || pr.title);
-      },
-    });
+    );
   }
 
   protected copy(text: string): void {
     void navigator.clipboard?.writeText(text).then(() => this.toast.success('Copied'));
   }
 
-  protected revoke(k: ApiKey): void {
+  protected revoke(): void {
+    const k = this.selected();
+    if (!k) return;
+    this.confirm.set(false);
     this.http.post<ApiKey>(`/core/api-keys/${k.id}/revoke`, {}, { silent: true }).subscribe({
       next: () => {
+        this.selected.set(null);
         this.toast.success(`${k.name} switched off`);
         this.load();
       },

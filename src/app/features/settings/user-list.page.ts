@@ -22,8 +22,8 @@ import { UserRow, UsersApi, roleNames } from './users.api';
       <a *erpCan="'core.user.create'" erp-button variant="primary" routerLink="/settings/users/new">{{ 'settings.users.new' | transloco }} <kbd>Alt N</kbd></a>
     </erp-page-header>
     <erp-card [flush]="true">
-      <div class="bar">
-        <erp-input type="search" [value]="search()" (valueChange)="typed.next($event)" [placeholder]="'settings.users.search' | transloco" [ariaLabel]="'settings.users.search' | transloco" />
+      <div class="toolbar">
+        <erp-input class="search" type="search" [value]="search()" (valueChange)="typed.next($event)" [placeholder]="'settings.users.search' | transloco" [ariaLabel]="'settings.users.search' | transloco" />
       </div>
       <erp-data-grid
         [columns]="columns()"
@@ -37,12 +37,6 @@ import { UserRow, UsersApi, roleNames } from './users.api';
         (rowClick)="open($event)"
       />
     </erp-card>
-  `,
-  styles: `
-    .bar {
-      padding: var(--sp-3);
-      max-inline-size: 360px;
-    }
   `,
 })
 export class UserListPage {

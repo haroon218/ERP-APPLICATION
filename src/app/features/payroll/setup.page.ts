@@ -6,6 +6,7 @@ import { toProblem } from '../../core/errors/problem';
 import { ToastService } from '../../core/notify/toast.service';
 import { MoneyPipe } from '../../shared/pipes/format.pipes';
 import {
+  AutocompleteComponent,
   ButtonComponent,
   CardComponent,
   DecimalInputComponent,
@@ -18,20 +19,26 @@ import {
   SkeletonComponent,
   TabsComponent,
 } from '../../shared/ui';
+import { dateOnly } from '../../shared/util/dates';
 import { dec, toFixed } from '../../shared/util/decimal';
 import { loadState, today } from '../../shared/util/load';
-import { PayGroup, PayrollApi } from './payroll.api';
+import { Employee, HrApi, employeeName, employeeNumber } from '../hr/hr.api';
+import { PayGroup, PayPeriod, PayrollApi } from './payroll.api';
 import {
   ACCOUNT_ROLES,
   CALCS,
   COMPONENT_KINDS,
   FREQUENCIES,
   PK_PAYROLL,
-  PaySetupApi,
+  PayCalendar,
   PayComponent,
+  PaySetupApi,
+  PreviewBody,
+  PreviewResult,
   SlabRow,
   Structure,
   missingPayroll,
+  salaryFields,
   slabTax,
   slabsProblem,
   taxYearOf,
@@ -46,6 +53,13 @@ interface SetupData {
   starterSlabs: SlabRow[];
 }
 
+/** Body of a trial payslip: typed amounts of fixed components are values, those entered each month are inputs. */
+export function previewBody(structureId: string, components: PayComponent[], fields: { code: string; value: string }[], employeeId: string | undefined, date: string): PreviewBody {
+  const calc = new Map(components.map((c) => [c.code, c.calc]));
+  const pick = (input: boolean): Record<string, string> => Object.fromEntries(fields.filter((f) => f.value !== '' && (calc.get(f.code) === 'input') === input).map((f) => [f.code, f.value]));
+  return { structure_id: structureId, employee_id: employeeId, period_start: date || undefined, values: pick(false), inputs: pick(true) };
+}
+
 const label = (list: { value: string; label: string }[], v: string) => list.find((x) => x.value === v)?.label ?? v;
 
 /**
@@ -58,6 +72,7 @@ const label = (list: { value: string; label: string }[], v: string) => list.find
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     MoneyPipe,
+    AutocompleteComponent,
     ButtonComponent,
     CardComponent,
     DecimalInputComponent,
@@ -75,6 +90,9 @@ const label = (list: { value: string; label: string }[], v: string) => list.find
       @if (canComponent && starterLeft()) {
         <button erp-button type="button" [loading]="busy()" (click)="starter()">Add Pakistan payroll set</button>
       }
+      @if (tab() === 'components' && canComponent) {<button erp-button variant="primary" type="button" (click)="openComponent()">Add component</button>}
+      @if (tab() === 'structures' && canStructure) {<button erp-button variant="primary" type="button" (click)="openStructure()">Add structure</button>}
+      @if (tab() === 'groups' && canStructure) {<button erp-button variant="primary" type="button" (click)="openGroup()">Add pay group</button>}
     </erp-page-header>
     <erp-tabs [tabs]="tabs" [active]="tab()" (activeChange)="tab.set($any($event))" />
 
@@ -86,17 +104,17 @@ const label = (list: { value: string; label: string }[], v: string) => list.find
       @switch (tab()) {
         @case ('components') {
           <erp-card [flush]="true">
-            <div class="head">
+            <div class="toolbar">
               <span class="muted">Formulas use other codes (BASIC, HRA), attendance (PAID_DAYS, LOP_DAYS, OT_PAY_HOURS) and slab() for income tax.</span>
-              @if (canComponent) {<button erp-button size="sm" variant="primary" type="button" (click)="openComponent()">Add component</button>}
             </div>
+            <div class="scroll">
             <table class="erp-table" aria-label="Salary components">
               <thead><tr><th>Code</th><th>Name</th><th>Kind</th><th>Worked out</th><th>Taxed</th><th>Posted to</th></tr></thead>
               <tbody>
                 @for (x of d().components; track x.id) {
                   <tr>
                     <td><strong>{{ x.code }}</strong></td><td>{{ x.name }}</td><td>{{ kindLabel(x.kind) }}</td>
-                    <td>@if (x.calc === 'formula') {<code>{{ x.formula }}</code>} @else {<span>{{ calcLabel(x.calc) }}</span>}</td>
+                    <td>@if (x.calc === 'formula') {<code [title]="x.formula">{{ x.formula }}</code>} @else {<span>{{ calcLabel(x.calc) }}</span>}</td>
                     <td>{{ x.taxable ? 'Yes' : '' }}</td><td>{{ roleLabel(x.account_role) }}</td>
                   </tr>
                 } @empty {
@@ -104,56 +122,60 @@ const label = (list: { value: string; label: string }[], v: string) => list.find
                 }
               </tbody>
             </table>
+            </div>
           </erp-card>
         }
         @case ('structures') {
           <erp-card [flush]="true">
-            <div class="head">
+            <div class="toolbar">
               <span class="muted">A structure is the list of components a group of employees is paid on: staff, workers, sales team.</span>
-              @if (canStructure) {<button erp-button size="sm" variant="primary" type="button" (click)="openStructure()">Add structure</button>}
             </div>
+            <div class="scroll">
             <table class="erp-table" aria-label="Salary structures">
-              <thead><tr><th>Code</th><th>Name</th><th>Components</th></tr></thead>
+              <thead><tr><th>Code</th><th>Name</th><th>Components</th><th><span class="sr-only">Actions</span></th></tr></thead>
               <tbody>
                 @for (s of d().structures; track s.id) {
-                  <tr><td><strong>{{ s.code }}</strong></td><td>{{ s.name }}</td><td>{{ linesText(s) }}</td></tr>
+                  <tr><td><strong>{{ s.code }}</strong></td><td>{{ s.name }}</td><td>{{ linesText(s) }}</td><td class="act">@if (canStructure) {<button erp-button size="sm" type="button" (click)="openPreview(s)">Try it</button>}</td></tr>
                 } @empty {
-                  <tr><td colspan="3" class="muted">No structures yet.</td></tr>
+                  <tr><td colspan="4" class="muted">No structures yet. Add components first, then group them in a structure.</td></tr>
                 }
               </tbody>
             </table>
+            </div>
           </erp-card>
         }
         @case ('groups') {
           <erp-card [flush]="true">
-            <div class="head">
+            <div class="toolbar">
               <span class="muted">Employees in a pay group are paid together on the same calendar. Put each employee in one on their record.</span>
-              @if (canStructure) {<button erp-button size="sm" variant="primary" type="button" (click)="openGroup()">Add pay group</button>}
             </div>
+            <div class="scroll">
             <table class="erp-table" aria-label="Pay groups">
-              <thead><tr><th>Code</th><th>Name</th><th>Paid</th><th>Country</th><th>Tax year starts</th><th>Attendance</th><th class="num">Net rounded to</th></tr></thead>
+              <thead><tr><th>Code</th><th>Name</th><th>Paid</th><th>Country</th><th>Tax year starts</th><th>Attendance</th><th class="num">Net rounded to</th><th><span class="sr-only">Actions</span></th></tr></thead>
               <tbody>
                 @for (g of d().groups; track g.id) {
                   <tr>
                     <td><strong>{{ g.code }}</strong></td><td>{{ g.name }}</td><td>{{ freqLabel(g.frequency) }}</td><td>{{ g.country }}</td>
-                    <td>{{ monthName(g.tax_year_start_month) }}</td><td>{{ g.pay_without_attendance ? 'Not kept: full pay' : 'Kept: no punch is absent' }}</td><td class="num">{{ g.net_rounding }}</td>
+                    <td>{{ monthName(g.tax_year_start_month) }}</td><td>{{ g.pay_without_attendance ? 'Not kept: full pay' : 'Kept: no punch is absent' }}</td><td class="num">{{ g.net_rounding === '0' ? 'Not rounded' : g.net_rounding }}</td><td class="act"><button erp-button size="sm" type="button" (click)="showPeriods(g)">Periods</button></td>
                   </tr>
                 } @empty {
-                  <tr><td colspan="7" class="muted">No pay groups yet.</td></tr>
+                  <tr><td colspan="8" class="muted">No pay groups yet. Add one, then put employees in it on their record.</td></tr>
                 }
               </tbody>
             </table>
+            </div>
           </erp-card>
         }
         @case ('slabs') {
           <erp-card title="Income tax slabs">
-            <div class="row">
+            <div class="row start">
               <erp-form-field label="Country"><erp-input [(value)]="country" ariaLabel="Tax country" /></erp-form-field>
               <erp-form-field label="Tax year" hint="Named by the year it ends: July 2026 to June 2027 is 2027."><erp-input [(value)]="taxYear" ariaLabel="Tax year" /></erp-form-field>
               @if (slabs.data() && !slabs.data()!.length && country() === 'PK') {
-                <button erp-button size="sm" type="button" (click)="useStarterSlabs()">Fill in the Finance Act 2026 slabs</button>
+                <button erp-button type="button" class="fill" (click)="useStarterSlabs()">Fill in the Finance Act 2026 slabs</button>
               }
             </div>
+            <div class="scroll">
             <table class="erp-table" aria-label="Tax slabs">
               <thead><tr><th class="num">From</th><th class="num">To</th><th class="num">Fixed tax</th><th class="num">Rate % on the part above From</th><th></th></tr></thead>
               <tbody>
@@ -170,6 +192,7 @@ const label = (list: { value: string; label: string }[], v: string) => list.find
                 }
               </tbody>
             </table>
+            </div>
             <div class="row">
               <button erp-button size="sm" type="button" (click)="addRow()">Add slab</button>
               <span class="try">
@@ -179,13 +202,13 @@ const label = (list: { value: string; label: string }[], v: string) => list.find
               <button erp-button variant="primary" type="button" [disabled]="!canSlabs" [loading]="busy()" (click)="saveSlabs()">Save slabs</button>
             </div>
             @if (problem(); as msg) {<p class="err" role="alert">{{ msg }}</p>}
-            <p class="muted small">Check the slabs against the FBR's published rates each July. Payroll uses the slabs of the tax year a pay period ends in.</p>
+            <p class="muted">Check the slabs against the FBR's published rates each July. Payroll uses the slabs of the tax year a pay period ends in.</p>
           </erp-card>
         }
       }
     }
 
-    <erp-dialog title="New salary component" [(visible)]="compOpen" width="620px">
+    <erp-dialog title="New salary component" [side]="true" [(visible)]="compOpen" width="600px">
       <div class="grid">
         <erp-form-field label="Code" [required]="true" hint="Capitals, used in formulas."><erp-input [(value)]="cCode" ariaLabel="Component code" /></erp-form-field>
         <erp-form-field label="Name" [required]="true"><erp-input [(value)]="cName" ariaLabel="Component name" /></erp-form-field>
@@ -193,7 +216,7 @@ const label = (list: { value: string; label: string }[], v: string) => list.find
         <erp-form-field label="Worked out"><erp-select [options]="calcs" [value]="cCalc()" (valueChange)="cCalc.set($event ?? 'fixed')" ariaLabel="Calculation" /></erp-form-field>
         <erp-form-field label="Posted to"><erp-select [options]="roles" [value]="cRole()" (valueChange)="cRole.set($event ?? 'salary_expense')" ariaLabel="Account" /></erp-form-field>
         <erp-form-field label="Order on the payslip"><erp-decimal-input [(value)]="cSort" [precision]="0" ariaLabel="Order" /></erp-form-field>
-        <label class="chk"><input type="checkbox" [checked]="cTaxable()" (change)="cTaxable.set($any($event.target).checked)" /> Counts towards taxable income</label>
+        <div class="line full"><span id="c-tax">Counts towards taxable income</span><button class="sw" type="button" role="switch" aria-labelledby="c-tax" [attr.aria-checked]="cTaxable()" (click)="cTaxable.set(!cTaxable())"><i></i></button></div>
       </div>
       @if (cCalc() === 'formula') {
         <erp-form-field label="Formula" [required]="true"><erp-input [(value)]="cFormula" ariaLabel="Formula" /></erp-form-field>
@@ -203,13 +226,13 @@ const label = (list: { value: string; label: string }[], v: string) => list.find
         </div>
       }
       @if (problem(); as msg) {<p class="err" role="alert">{{ msg }}</p>}
-      <div dialog-footer>
-        <button erp-button type="button" (click)="compOpen.set(false)">Close</button>
+      <ng-container dialog-footer>
+        <button erp-button type="button" (click)="compOpen.set(false)">Cancel</button>
         <button erp-button variant="primary" type="button" [loading]="busy()" (click)="saveComponent()">Save component</button>
-      </div>
+      </ng-container>
     </erp-dialog>
 
-    <erp-dialog title="New salary structure" [(visible)]="structOpen" width="620px">
+    <erp-dialog title="New salary structure" [side]="true" [(visible)]="structOpen" width="600px">
       <div class="grid">
         <erp-form-field label="Code" [required]="true"><erp-input [(value)]="sCode" ariaLabel="Structure code" /></erp-form-field>
         <erp-form-field label="Name" [required]="true"><erp-input [(value)]="sName" ariaLabel="Structure name" /></erp-form-field>
@@ -227,13 +250,13 @@ const label = (list: { value: string; label: string }[], v: string) => list.find
         </tbody>
       </table>
       @if (problem(); as msg) {<p class="err" role="alert">{{ msg }}</p>}
-      <div dialog-footer>
-        <button erp-button type="button" (click)="structOpen.set(false)">Close</button>
+      <ng-container dialog-footer>
+        <button erp-button type="button" (click)="structOpen.set(false)">Cancel</button>
         <button erp-button variant="primary" type="button" [loading]="busy()" (click)="saveStructure()">Save structure</button>
-      </div>
+      </ng-container>
     </erp-dialog>
 
-    <erp-dialog title="New pay group" [(visible)]="groupOpen" width="560px">
+    <erp-dialog title="New pay group" [side]="true" [(visible)]="groupOpen" width="600px">
       <div class="grid">
         <erp-form-field label="Code" [required]="true"><erp-input [(value)]="gCode" ariaLabel="Pay group code" /></erp-form-field>
         <erp-form-field label="Name" [required]="true"><erp-input [(value)]="gName" ariaLabel="Pay group name" /></erp-form-field>
@@ -242,29 +265,104 @@ const label = (list: { value: string; label: string }[], v: string) => list.find
         <erp-form-field label="Tax year starts in"><erp-select [options]="months" [value]="gStart()" (valueChange)="gStart.set($event ?? '7')" ariaLabel="Tax year start month" /></erp-form-field>
         <erp-form-field label="Round net pay to"><erp-decimal-input [(value)]="gRound" [precision]="0" ariaLabel="Net rounding" /></erp-form-field>
       </div>
-      <label class="chk"><input type="checkbox" [checked]="gNoAtt()" (change)="gNoAtt.set($any($event.target).checked)" /> No attendance kept: pay the full salary; only days marked absent or unpaid leave are cut</label>
-      <p class="muted small">Leave it off where staff punch in (fingerprint machine): then a working day without a punch is unpaid.</p>
+      @if (gFreq() === 'monthly' || gFreq() === 'semi_monthly' || gFreq() === 'weekly' || gFreq() === 'biweekly') {
+        <div class="grid">
+          @if (gFreq() === 'monthly') {<erp-form-field label="Period starts on day" hint="1 is the calendar month; 26 runs to the 25th."><erp-decimal-input [(value)]="gStartDay" [precision]="0" ariaLabel="Period start day" /></erp-form-field>}
+          @if (gFreq() === 'semi_monthly') {<erp-form-field label="First half ends on day"><erp-decimal-input [(value)]="gSplit" [precision]="0" ariaLabel="Split day" /></erp-form-field>}
+          @if (gFreq() === 'weekly' || gFreq() === 'biweekly') {<erp-form-field label="A period starts on" hint="Any start date of a period."><erp-input type="date" [(value)]="gAnchor" ariaLabel="Period anchor" /></erp-form-field>}
+          <erp-form-field label="Attendance closes (days before the end)"><erp-decimal-input [(value)]="gCutoff" [precision]="0" ariaLabel="Cutoff days" /></erp-form-field>
+          <erp-form-field label="Paid (days after the end)"><erp-decimal-input [(value)]="gPayDay" [precision]="0" ariaLabel="Pay day offset" /></erp-form-field>
+        </div>
+      }
+      <div class="line"><span id="g-att">Full pay without attendance</span><button class="sw" type="button" role="switch" aria-labelledby="g-att" [attr.aria-checked]="gNoAtt()" (click)="gNoAtt.set(!gNoAtt())"><i></i></button></div>
+      <p class="muted">{{ gNoAtt() ? 'Only days marked absent or unpaid leave are cut.' : 'Staff punch in: a working day without a punch is unpaid.' }}</p>
       @if (problem(); as msg) {<p class="err" role="alert">{{ msg }}</p>}
-      <div dialog-footer>
-        <button erp-button type="button" (click)="groupOpen.set(false)">Close</button>
+      <ng-container dialog-footer>
+        <button erp-button type="button" (click)="groupOpen.set(false)">Cancel</button>
         <button erp-button variant="primary" type="button" [loading]="busy()" (click)="saveGroup()">Save pay group</button>
+      </ng-container>
+    </erp-dialog>
+
+    <erp-dialog [title]="'Try ' + (trying()?.name ?? '')" [side]="true" [visible]="!!trying()" (visibleChange)="$event || trying.set(null)" width="600px">
+      <p class="muted intro">Works out one payslip without saving anything. Choose an employee to use their attendance, salary, loans and tax so far, or type amounts.</p>
+      <div class="grid">
+        @if (canSalary) {
+          <erp-form-field label="Employee"><erp-autocomplete [search]="hr.searchEmployees" [display]="employeeName" [detail]="employeeNumber" [(selected)]="tryEmp" placeholder="Nobody: type amounts" ariaLabel="Try with employee" /></erp-form-field>
+        }
+        <erp-form-field label="Period that covers"><erp-input type="date" [(value)]="tryDate" ariaLabel="Try period" /></erp-form-field>
+        @for (f of tryFields(); track f.code) {
+          <erp-form-field [label]="f.name"><erp-decimal-input [value]="f.value" (valueChange)="setTry(f.code, $event)" [placeholder]="tryEmp() ? 'From the salary' : ''" [ariaLabel]="'Try ' + f.code" /></erp-form-field>
+        }
       </div>
+      <button erp-button variant="primary" type="button" [loading]="busy()" (click)="runPreview()">Work it out</button>
+      @if (problem(); as msg) {<p class="err" role="alert">{{ msg }}</p>}
+      @if (preview(); as v) {
+        <div class="result" role="status">
+          @for (e of v.errors ?? []; track $index) {<div class="note note-danger">{{ e.component ? e.component + ': ' : '' }}{{ e.message }}</div>}
+          @if (v.slip; as slip) {
+            <table class="erp-table" aria-label="Trial payslip">
+              <tbody>
+                @for (l of slip.lines ?? []; track l.code) {
+                  <tr><td>{{ l.name }}</td><td class="muted">{{ kindLabel(l.kind) }}</td><td class="num">{{ l.kind === 'deduction' ? '-' : '' }}{{ l.amount | money }}</td></tr>
+                }
+              </tbody>
+              <tfoot>
+                <tr><td colspan="2">Gross</td><td class="num">{{ slip.gross | money }}</td></tr>
+                <tr><td colspan="2">Net pay</td><td class="num">{{ slip.net | money }}</td></tr>
+              </tfoot>
+            </table>
+          }
+        </div>
+      }
+    </erp-dialog>
+
+    <erp-dialog [title]="'Periods of ' + (periodsOf()?.name ?? '')" [side]="true" [visible]="!!periodsOf()" (visibleChange)="$event || periodsOf.set(null)" width="560px">
+      @if (periods.error(); as err) {
+        <erp-error-state [problem]="err" (retry)="showPeriods(periodsOf()!)" />
+      } @else if (periods.loading()) {
+        <erp-skeleton [lines]="6" height="24px" />
+      } @else {
+        <div class="scroll">
+          <table class="erp-table periods" aria-label="Pay periods">
+            <thead><tr><th>Period</th><th>Attendance closes</th><th>Paid on</th><th>Run</th></tr></thead>
+            <tbody>
+              @for (x of periods.data() ?? []; track x.start) {
+                <tr><td>{{ day(x.start) }} to {{ day(x.end) }}</td><td>{{ day(x.cutoff) }}</td><td>{{ day(x.pay_date) }}</td><td>{{ x.run_no ?? '' }}</td></tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
     </erp-dialog>
   `,
   styles: `
-    .head {
-      display: flex;
-      justify-content: space-between;
-      gap: var(--sp-3);
-      align-items: center;
-      padding: var(--sp-3);
+    erp-tabs {
+      display: block;
+      margin-block-end: var(--sp-4);
+    }
+    .scroll {
+      overflow-x: auto;
     }
     .grid {
       display: grid;
-      grid-template-columns: 1fr 1fr;
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
       gap: var(--sp-3) var(--sp-4);
-      align-items: end;
-      margin-bottom: var(--sp-3);
+      align-items: start;
+      margin-block-end: var(--sp-4);
+    }
+    .intro {
+      margin: 0 0 var(--sp-3);
+    }
+    .periods td {
+      white-space: nowrap;
+    }
+    .start {
+      justify-content: flex-start;
+      align-items: start;
+      margin-block-start: 0;
+    }
+    .full {
+      grid-column: 1 / -1;
     }
     .row {
       display: flex;
@@ -274,28 +372,41 @@ const label = (list: { value: string; label: string }[], v: string) => list.find
       justify-content: space-between;
       margin: var(--sp-3) 0;
     }
+    .fill {
+      margin-block-start: 23px;
+    }
     .try {
       display: flex;
+      flex-wrap: wrap;
       gap: var(--sp-3);
       align-items: end;
     }
-    .chk {
+    .line {
       display: flex;
-      gap: var(--sp-2);
       align-items: center;
+      justify-content: space-between;
+      gap: var(--sp-3);
       font-size: 13px;
-      cursor: pointer;
+      font-weight: 550;
     }
     .act {
       width: 1%;
+      white-space: nowrap;
+    }
+    .result {
+      margin-block-start: var(--sp-4);
     }
     code {
+      display: -webkit-box;
+      max-width: 420px;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
       font-size: 12px;
-    }
-    .small {
-      font-size: 12px;
+      overflow-wrap: anywhere;
     }
     .err {
+      margin: var(--sp-3) 0 0;
       color: var(--danger);
       font-size: 13px;
     }
@@ -356,6 +467,25 @@ export class PayrollSetupPage {
   protected readonly gStart = signal('7');
   protected readonly gRound = signal('1');
   protected readonly gNoAtt = signal(true);
+  protected readonly gStartDay = signal('1');
+  protected readonly gSplit = signal('15');
+  protected readonly gAnchor = signal('');
+  protected readonly gCutoff = signal('0');
+  protected readonly gPayDay = signal('0');
+
+  protected readonly hr = inject(HrApi);
+  protected readonly employeeName = employeeName;
+  protected readonly employeeNumber = employeeNumber;
+  protected readonly day = dateOnly;
+  protected readonly canSalary = this.auth.can('payroll.salary.view');
+  protected readonly trying = signal<Structure | null>(null);
+  protected readonly tryEmp = signal<Employee | null>(null);
+  protected readonly tryDate = signal(today());
+  protected readonly tryFields = signal<{ code: string; name: string; value: string }[]>([]);
+  protected readonly preview = signal<PreviewResult | null>(null);
+
+  protected readonly periodsOf = signal<PayGroup | null>(null);
+  protected readonly periods = loadState<PayPeriod[]>();
 
   protected readonly country = signal('PK');
   protected readonly taxYear = signal(String(taxYearOf(today())));
@@ -405,6 +535,45 @@ export class PayrollSetupPage {
   }
   protected linesText(s: Structure): string {
     return (s.lines ?? []).map((l) => (l.default_value ? `${l.code} ${l.default_value}` : l.code)).join(', ');
+  }
+
+  protected openPreview(s: Structure): void {
+    this.problem.set(null);
+    this.preview.set(null);
+    this.tryEmp.set(null);
+    this.tryDate.set(today());
+    const entered = new Set(this.d().components.filter((x) => x.calc === 'input').map((x) => x.code));
+    this.tryFields.set([...salaryFields(s, this.d().components), ...(s.lines ?? []).filter((l) => entered.has(l.code)).map((l) => ({ code: l.code, name: l.name, value: '' }))]);
+    this.trying.set(s);
+  }
+
+  protected setTry(code: string, v: string): void {
+    this.tryFields.update((fs) => fs.map((f) => (f.code === code ? { ...f, value: v } : f)));
+  }
+
+  protected runPreview(): void {
+    const s = this.trying();
+    if (!s) return;
+    this.problem.set(null);
+    this.busy.set(true);
+    this.api.preview(previewBody(s.id, this.d().components, this.tryFields(), this.tryEmp()?.id, this.tryDate())).subscribe({
+      next: (v) => {
+        this.busy.set(false);
+        this.preview.set(v);
+      },
+      error: (e: unknown) => {
+        this.busy.set(false);
+        this.preview.set(null);
+        const p = toProblem(e);
+        this.problem.set(p.detail ?? p.title);
+      },
+    });
+  }
+
+  protected showPeriods(g: PayGroup): void {
+    if (this.periodsOf()?.id !== g.id) this.periods.set(null);
+    this.periodsOf.set(g);
+    this.periods.run(this.payroll.periods(g.id, `${today().slice(0, 4)}-01-01`, 14));
   }
 
   protected starter(): void {
@@ -507,6 +676,18 @@ export class PayrollSetupPage {
     this.groupOpen.set(true);
   }
 
+  private calendar(): PayCalendar {
+    const n = (v: string): number | undefined => Number(v) || undefined;
+    const f = this.gFreq();
+    return {
+      start_day: f === 'monthly' ? n(this.gStartDay()) : undefined,
+      split_day: f === 'semi_monthly' ? n(this.gSplit()) : undefined,
+      anchor_date: f === 'weekly' || f === 'biweekly' ? this.gAnchor() || undefined : undefined,
+      cutoff_days: n(this.gCutoff()),
+      pay_day_offset: n(this.gPayDay()),
+    };
+  }
+
   protected saveGroup(): void {
     if (!this.gCode().trim() || !this.gName().trim()) return this.problem.set('Enter a code and a name.');
     if (this.gCountry().trim().length !== 2) return this.problem.set('Enter the two-letter country, for example PK.');
@@ -520,6 +701,7 @@ export class PayrollSetupPage {
         tax_year_start_month: Number(this.gStart()),
         net_rounding: this.gRound() || '0',
         pay_without_attendance: this.gNoAtt(),
+        calendar: this.calendar(),
       })
       .subscribe({ next: () => this.done('Pay group added', () => this.groupOpen.set(false)), error: (e: unknown) => this.fail(e) });
   }

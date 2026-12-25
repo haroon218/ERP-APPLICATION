@@ -1,11 +1,11 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { TranslocoPipe } from '@jsverse/transloco';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { forkJoin } from 'rxjs';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ProblemDetails, fieldErrors, toProblem } from '../../core/errors/problem';
 import { translator } from '../../core/i18n/translator';
-import { navGroupKey, navItemKey } from '../../core/layout/nav';
+import { navItemKey } from '../../core/layout/nav';
 import { ToastService } from '../../core/notify/toast.service';
 import { ShortcutService } from '../../core/shortcuts/shortcut.service';
 import {
@@ -13,33 +13,39 @@ import {
   CardComponent,
   DialogComponent,
   ErrorStateComponent,
+  FormActionsComponent,
   FormFieldComponent,
+  FormSectionComponent,
   InputComponent,
   PageHeaderComponent,
   ProblemNoteComponent,
+  SelectComponent,
   SkeletonComponent,
 } from '../../shared/ui';
-import { SETTINGS_FORM_STYLES, problemText } from './settings-shared';
+import { IconComponent } from '../../shared/ui/icon';
+import { RECORD_FORM_STYLES, problemText } from './settings-shared';
 import {
   RoleForm,
   RolesApi,
-  ScreenChoice,
+  AccessLevel,
+  AccessModule,
+  BASE_ACTIONS,
+  accessLevel,
+  accessModules,
   blankRole,
-  byModule,
-  permissionLabel,
+  findAccess,
   roleBody,
   roleEditable,
   roleToForm,
   screenOn,
-  screenSections,
-  toggleScreen,
+  setLevel,
   validateRole,
 } from './roles.api';
 import { Role } from './users.api';
 
 /**
- * Settings → Roles & Permissions → new or edit. "What this role sees" switches whole screens of the
- * sidebar; "Detailed permissions" lists every permission a role can carry, by module.
+ * Settings → Roles & Permissions → new or edit. Each module the company has gets a level
+ * (no access, view only, everything); opened, it lists single permissions by record type.
  */
 @Component({
   selector: 'erp-role-form-page',
@@ -51,20 +57,20 @@ import { Role } from './users.api';
     CardComponent,
     DialogComponent,
     ErrorStateComponent,
+    FormActionsComponent,
     FormFieldComponent,
+    FormSectionComponent,
+    IconComponent,
+    SelectComponent,
     InputComponent,
     PageHeaderComponent,
     ProblemNoteComponent,
     SkeletonComponent,
   ],
   template: `
-    <erp-page-header [title]="(id() ? 'settings.roles.edit' : 'settings.roles.new') | transloco" [subtitle]="before()?.name ?? ''">
-      <a erp-button routerLink="/settings/roles">{{ 'common.cancel' | transloco }}</a>
+    <erp-page-header [title]="before()?.name ?? ((id() ? 'settings.roles.edit' : 'settings.roles.new') | transloco)" [subtitle]="before()?.code ?? ''" back="/settings/roles" [backLabel]="'settings.roles.title' | transloco">
       @if (canDelete()) {
-        <button erp-button variant="danger" type="button" (click)="confirmDelete.set(true)">{{ 'settings.roles.delete' | transloco }}</button>
-      }
-      @if (editable()) {
-        <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">{{ 'common.save' | transloco }} <kbd>Ctrl S</kbd></button>
+        <button erp-button variant="ghost" type="button" (click)="confirmDelete.set(true)">{{ 'settings.roles.delete' | transloco }}</button>
       }
     </erp-page-header>
 
@@ -83,8 +89,11 @@ import { Role } from './users.api';
           <div class="note note-warning">{{ 'settings.roles.builtInEditNote' | transloco }}</div>
         }
 
-        <erp-card>
-          <div class="doc-head">
+        <erp-card [flush]="true">
+          <erp-form-section [title]="'settings.sec.role' | transloco" [help]="'settings.sec.roleHelp' | transloco">
+            <erp-form-field [label]="'settings.field.name' | transloco" [required]="true" [error]="errors()['name']">
+              <erp-input [value]="v().name" (valueChange)="set('name', $event)" [invalid]="!!errors()['name']" [disabled]="!editable()" [ariaLabel]="'settings.field.name' | transloco" />
+            </erp-form-field>
             <erp-form-field [label]="'settings.field.code' | transloco" [required]="!id()" [hint]="id() ? '' : ('settings.roles.codeHint' | transloco)" [error]="errors()['code']">
               @if (id()) {
                 <span class="readonly">{{ v().code }}</span>
@@ -92,59 +101,87 @@ import { Role } from './users.api';
                 <erp-input [value]="v().code" (valueChange)="set('code', $event)" [invalid]="!!errors()['code']" [ariaLabel]="'settings.field.code' | transloco" />
               }
             </erp-form-field>
-            <erp-form-field [label]="'settings.field.name' | transloco" [required]="true" [error]="errors()['name']">
-              <erp-input [value]="v().name" (valueChange)="set('name', $event)" [invalid]="!!errors()['name']" [disabled]="!editable()" [ariaLabel]="'settings.field.name' | transloco" />
-            </erp-form-field>
-          </div>
+            @if (!id()) {
+              <erp-form-field [label]="'settings.roles.copyFrom' | transloco" [hint]="'settings.roles.copyHint' | transloco">
+                <erp-select [options]="copies()" [value]="copied()" (valueChange)="copy($event ?? '')" [ariaLabel]="'settings.roles.copyFrom' | transloco" />
+              </erp-form-field>
+            }
+          </erp-form-section>
         </erp-card>
 
         @if (!isOwner()) {
-          <erp-card [title]="'settings.roles.screensTitle' | transloco">
-            <p class="muted lead">{{ 'settings.roles.screensHint' | transloco }}</p>
-            <div class="sections">
-              @for (s of sections(); track s.label) {
-                <fieldset class="section">
-                  <legend>
-                    <span>{{ groupKey(s) | transloco }}</span>
-                    @if (editable()) {
-                      <button type="button" class="link-btn" (click)="setSection(s.screens, !allOn(s.screens))">
-                        {{ (allOn(s.screens) ? 'settings.roles.none' : 'settings.roles.all') | transloco }}
-                      </button>
-                    }
-                  </legend>
-                  @for (sc of s.screens; track sc.route) {
-                    <label class="screen">
-                      <input type="checkbox" [checked]="isOn(sc)" [disabled]="!editable()" (change)="setScreen(sc, $any($event.target).checked)" />
-                      <span>{{ itemKey(sc) | transloco }}</span>
-                    </label>
-                  }
-                </fieldset>
-              }
+          <erp-card [title]="'settings.roles.accessTitle' | transloco" [flush]="true">
+            <div class="toolbar">
+              <erp-input class="search" type="search" [(value)]="find" [placeholder]="'settings.roles.find' | transloco" [ariaLabel]="'settings.roles.find' | transloco" />
+              <span class="end muted">{{ 'settings.roles.permissionCount' | transloco: { n: v().permissions.length } }}</span>
             </div>
-          </erp-card>
-
-          <erp-card>
-            <details [open]="detailsOpen()" (toggle)="detailsOpen.set($any($event.target).open)">
-              <summary>
-                <strong>{{ 'settings.roles.detailTitle' | transloco }}</strong>
-                <span class="muted"> · {{ 'settings.roles.permissionCount' | transloco: { n: v().permissions.length } }}</span>
-              </summary>
-              <p class="muted lead">{{ 'settings.roles.detailHint' | transloco }}</p>
-              <div class="modules">
-                @for (m of modules(); track m.module) {
-                  <fieldset class="module">
-                    <legend>{{ m.module }}</legend>
-                    @for (p of m.permissions; track p) {
-                      <label class="perm" [title]="p">
-                        <input type="checkbox" [checked]="held().has(p)" [disabled]="!editable()" (change)="setPermission(p, $any($event.target).checked)" />
-                        <span>{{ label(p) }}</span>
-                      </label>
+            <p class="muted lead">{{ 'settings.roles.accessHint' | transloco }} {{ 'settings.roles.hiddenModules' | transloco }}</p>
+            @for (m of shown(); track m.module) {
+              <section class="mod">
+                <div class="mod-head">
+                  <button type="button" class="opener" [attr.aria-expanded]="isOpen(m.module)" (click)="flip(m.module)">
+                    <erp-icon [name]="isOpen(m.module) ? 'down' : 'right'" [size]="16" />
+                    <strong>{{ moduleName(m.module) }}</strong>
+                    <span class="muted">{{ 'settings.roles.held' | transloco: { n: heldIn(m), total: m.permissions.length } }}</span>
+                  </button>
+                  <div class="seg" role="radiogroup" [attr.aria-label]="'settings.roles.levelOf' | transloco: { module: moduleName(m.module) }">
+                    @for (l of levels; track l) {
+                      <button type="button" role="radio" [attr.aria-checked]="levelOf(m) === l" [disabled]="!editable()" (click)="setModule(m, l)">{{ 'settings.roles.level.' + l | transloco }}</button>
                     }
-                  </fieldset>
+                  </div>
+                </div>
+                @if (isOpen(m.module)) {
+                  <div class="body">
+                    <p class="muted">{{ 'settings.roles.opens' | transloco }}: {{ opens(m) || ('settings.roles.opensNone' | transloco) }}</p>
+                    <div class="scroll">
+                      <table class="erp-table">
+                        <thead>
+                          <tr>
+                            <th>{{ 'settings.roles.record' | transloco }}</th>
+                            @for (a of actionsOf(m); track a) {
+                              <th class="c">{{ 'settings.roles.act.' + a | transloco }}</th>
+                            }
+                            @if (hasSpecial(m)) {
+                              <th>{{ 'settings.roles.special' | transloco }}</th>
+                            }
+                          </tr>
+                        </thead>
+                        <tbody>
+                          @for (r of m.rows; track r.resource) {
+                            <tr>
+                              <td class="name">{{ r.label }}</td>
+                              @for (a of actionsOf(m); track a) {
+                                <td class="c">
+                                  @if (r.base[a]; as code) {
+                                    <input type="checkbox" [checked]="held().has(code)" [disabled]="!editable()" [title]="code" [attr.aria-label]="r.label + ': ' + ('settings.roles.act.' + a | transloco)" (change)="setPermission(code, $any($event.target).checked)" />
+                                  }
+                                </td>
+                              }
+                              @if (hasSpecial(m)) {
+                                <td>
+                                  @for (x of r.special; track x.code) {
+                                    <label class="perm" [title]="x.code"><input type="checkbox" [checked]="held().has(x.code)" [disabled]="!editable()" (change)="setPermission(x.code, $any($event.target).checked)" />{{ x.label }}</label>
+                                  }
+                                </td>
+                              }
+                            </tr>
+                          }
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
                 }
-              </div>
-            </details>
+              </section>
+            } @empty {
+              <p class="muted lead">{{ 'settings.roles.noFind' | transloco }}</p>
+            }
           </erp-card>
+        }
+        @if (editable()) {
+          <erp-form-actions>
+            <a erp-button routerLink="/settings/roles">{{ 'common.cancel' | transloco }}</a>
+            <button erp-button variant="primary" type="submit" [loading]="saving()">{{ 'common.save' | transloco }} <kbd>Ctrl S</kbd></button>
+          </erp-form-actions>
         }
       </form>
     }
@@ -152,81 +189,67 @@ import { Role } from './users.api';
     <erp-dialog [title]="'settings.roles.delete' | transloco" [(visible)]="confirmDelete">
       <p>{{ 'settings.roles.deleteConfirm' | transloco: { name: before()?.name ?? '' } }}</p>
       <erp-problem-note [problem]="deleteError()" />
-      <div class="dialog-actions">
+      <ng-container dialog-footer>
         <button erp-button type="button" (click)="confirmDelete.set(false)">{{ 'common.cancel' | transloco }}</button>
         <button erp-button variant="danger" type="button" [loading]="deleting()" (click)="remove()">{{ 'settings.roles.delete' | transloco }}</button>
-      </div>
+      </ng-container>
     </erp-dialog>
   `,
   styles: [
-    SETTINGS_FORM_STYLES,
+    RECORD_FORM_STYLES,
     `
-      form {
-        max-width: 1100px;
-      }
       .lead {
-        margin: 0 0 var(--sp-4);
-      }
-      .sections {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-        gap: var(--sp-4) var(--sp-5);
-      }
-      fieldset {
         margin: 0;
-        padding: 0;
-        border: 0;
-        min-width: 0;
+        padding: var(--sp-3) var(--sp-4);
       }
-      legend {
+      .mod {
+        border-block-start: 1px solid var(--border);
+      }
+      .mod-head {
         display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: var(--sp-2);
-        width: 100%;
-        padding: 0 0 var(--sp-2);
-        margin-bottom: var(--sp-1);
-        border-bottom: 1px solid var(--border);
-        font-weight: 600;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--sp-2) var(--sp-4);
+        padding: 8px var(--sp-4);
       }
-      .link-btn {
-        border: 0;
-        background: none;
-        padding: 0;
-        color: var(--brand-500);
-        font: inherit;
-        font-size: 12px;
-        font-weight: 500;
-        cursor: pointer;
-      }
-      .screen,
-      .perm {
+      .opener {
         display: flex;
+        flex: 1;
         align-items: center;
         gap: var(--sp-2);
-        padding: 5px 0;
+        min-block-size: 36px;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        text-align: start;
         cursor: pointer;
+      }
+      .opener strong {
+        font-weight: 600;
+      }
+      .body {
+        padding: 0 var(--sp-4) var(--sp-4);
+      }
+      .body p {
+        margin: 0 0 var(--sp-2);
+      }
+      .scroll {
+        overflow-x: auto;
+      }
+      .c {
+        text-align: center;
+      }
+      .name {
+        min-width: 130px;
       }
       .perm {
-        font-size: 13px;
-      }
-      summary {
-        cursor: pointer;
-        padding: var(--sp-1) 0;
-      }
-      .modules {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-        gap: var(--sp-4) var(--sp-5);
-      }
-      .module legend {
-        text-transform: capitalize;
-      }
-      .dialog-actions {
-        display: flex;
-        justify-content: flex-end;
-        gap: var(--sp-2);
-        margin-top: var(--sp-4);
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        margin-inline-end: var(--sp-3);
+        white-space: nowrap;
       }
     `,
   ],
@@ -241,9 +264,8 @@ export class RoleFormPage {
   /** Route parameter; empty for a new role. */
   readonly id = input<string>('');
 
-  protected readonly itemKey = navItemKey;
-  protected readonly groupKey = navGroupKey;
-  protected readonly label = permissionLabel;
+  private readonly i18n = inject(TranslocoService);
+  protected readonly levels = ['none', 'view', 'all'] as const;
 
   protected readonly v = signal<RoleForm>(blankRole());
   protected readonly before = signal<Role | null>(null);
@@ -253,7 +275,11 @@ export class RoleFormPage {
   protected readonly saving = signal(false);
   protected readonly loadError = signal<ProblemDetails | null>(null);
   protected readonly saveError = signal<ProblemDetails | null>(null);
-  protected readonly detailsOpen = signal(false);
+  private readonly roles = signal<Role[]>([]);
+  /** New role: the role its permissions were copied from. */
+  protected readonly copied = signal('');
+  protected readonly find = signal('');
+  private readonly opened = signal<ReadonlySet<string>>(new Set());
   protected readonly confirmDelete = signal(false);
   protected readonly deleting = signal(false);
   protected readonly deleteError = signal<ProblemDetails | null>(null);
@@ -271,10 +297,16 @@ export class RoleFormPage {
   });
 
   protected readonly held = computed(() => new Set(this.v().permissions));
-  private readonly grantableSet = computed(() => new Set(this.grantable()));
-  protected readonly sections = computed(() => screenSections(this.grantableSet()));
-  /** Every grantable permission plus any the role holds that is no longer offered (still shown, so it can be removed). */
-  protected readonly modules = computed(() => byModule([...new Set([...this.grantable(), ...this.v().permissions.filter((p) => p !== '*')])]));
+  protected readonly copies = computed(() => [
+    { value: '', label: this.t()('settings.roles.blank') },
+    ...this.roles()
+      .filter((r) => !r.permissions.includes('*'))
+      .map((r) => ({ value: r.id, label: r.name })),
+  ]);
+  private readonly modules = computed(() =>
+    accessModules(this.grantable(), [...this.v().permissions, ...(this.before()?.permissions ?? [])], new Set(this.auth.me()?.denied_permissions ?? [])),
+  );
+  protected readonly shown = computed(() => findAccess(this.modules(), this.find(), (m) => this.moduleName(m)));
 
   constructor() {
     inject(ShortcutService).registerFor(inject(DestroyRef), [{ combo: 'ctrl+s', description: 'Save', handler: () => this.save() }]);
@@ -290,6 +322,7 @@ export class RoleFormPage {
     forkJoin({ roles: this.api.roles(), perms: this.api.permissions() }).subscribe({
       next: ({ roles, perms }) => {
         this.grantable.set(perms);
+        this.roles.set(roles);
         const id = this.id();
         if (id) {
           const r = roles.find((x) => x.id === id);
@@ -318,22 +351,56 @@ export class RoleFormPage {
     if (this.errors()[key]) this.errors.update(({ [key]: _, ...rest }) => rest);
   }
 
-  protected isOn(s: ScreenChoice): boolean {
-    return screenOn(s, this.held());
+  protected moduleName(m: string): string {
+    const key = `settings.roles.mod.${m}`;
+    const text = this.t()(key);
+    return text === key ? m : text;
   }
 
-  protected allOn(screens: ScreenChoice[]): boolean {
-    return screens.every((s) => screenOn(s, this.held()));
+  /** A search opens what it finds. */
+  protected isOpen(m: string): boolean {
+    return !!this.find().trim() || this.opened().has(m);
   }
 
-  protected setScreen(s: ScreenChoice, on: boolean): void {
-    this.set('permissions', toggleScreen(this.v().permissions, s, on));
+  protected flip(m: string): void {
+    this.opened.update((s) => {
+      const next = new Set(s);
+      if (!next.delete(m)) next.add(m);
+      return next;
+    });
   }
 
-  protected setSection(screens: ScreenChoice[], on: boolean): void {
-    let perms = this.v().permissions;
-    for (const s of screens) perms = toggleScreen(perms, s, on);
-    this.set('permissions', perms);
+  protected levelOf(m: AccessModule): AccessLevel {
+    return accessLevel(m.permissions, this.held());
+  }
+
+  protected heldIn(m: AccessModule): number {
+    return m.permissions.filter((p) => this.held().has(p)).length;
+  }
+
+  protected setModule(m: AccessModule, level: 'none' | 'view' | 'all'): void {
+    this.set('permissions', setLevel(this.v().permissions, m.permissions, level));
+  }
+
+  protected opens(m: AccessModule): string {
+    return m.screens
+      .filter((s) => screenOn(s, this.held()))
+      .map((s) => this.i18n.translate(navItemKey(s)))
+      .join(', ');
+  }
+
+  protected actionsOf(m: AccessModule): string[] {
+    return BASE_ACTIONS.filter((a) => m.rows.some((r) => r.base[a]));
+  }
+
+  protected hasSpecial(m: AccessModule): boolean {
+    return m.rows.some((r) => r.special.length > 0);
+  }
+
+  protected copy(id: string): void {
+    this.copied.set(id);
+    const can = new Set(this.grantable());
+    this.set('permissions', (this.roles().find((r) => r.id === id)?.permissions ?? []).filter((p) => can.has(p)));
   }
 
   protected setPermission(p: string, on: boolean): void {

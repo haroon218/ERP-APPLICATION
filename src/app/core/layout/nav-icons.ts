@@ -119,6 +119,8 @@ const SCREEN_ICON: Record<string, IconName> = {
   '/settings/payment-terms': 'calendar',
   '/settings/users': 'users',
   '/settings/roles': 'shield',
+  '/settings/sign-in-security': 'lock',
+  '/settings/audit-log': 'history',
   '/settings/pos-registers': 'till',
   '/settings/offline-receipts': 'clock',
   '/settings/fiscal': 'print',
@@ -128,6 +130,7 @@ const SCREEN_ICON: Record<string, IconName> = {
   '/settings/import': 'upload',
   '/settings/api-keys': 'key',
   '/settings/webhooks': 'plug',
+  '/settings/background-jobs': 'clock',
 };
 
 export function screenIcon(route: string): IconName {

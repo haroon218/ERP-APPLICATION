@@ -190,6 +190,8 @@ export const NAV: NavGroup[] = [
       { label: 'Payment Terms', route: '/settings/payment-terms', sub: 'Business', permission: 'core.party.edit', keywords: 'credit days net 30 due' },
       { label: 'Users', route: '/settings/users', sub: 'Users and access', permission: 'core.user.view', keywords: 'staff login sign in password role access two-factor pin' },
       { label: 'Roles & Permissions', route: '/settings/roles', sub: 'Users and access', permission: 'core.role.view', keywords: 'access menu sidebar what each role sees' },
+      { label: 'Sign-in Security', route: '/settings/sign-in-security', sub: 'Users and access', permission: 'core.settings.manage', keywords: 'two-factor mfa 2fa authenticator policy' },
+      { label: 'Audit Log', route: '/settings/audit-log', sub: 'Users and access', permission: 'audit.log.view', keywords: 'history who changed trail log' },
       { label: 'POS Registers', route: '/settings/pos-registers', sub: 'Registers', permission: 'pos.register.manage', keywords: 'till terminal counter cashier receipt printer' },
       { label: 'Offline Receipts', route: '/settings/offline-receipts', sub: 'Registers', permission: ['pos.override.grant', 'pos.shift.view'], keywords: 'sync conflict review offline till held failed receipt' },
       { label: 'Fiscal Devices', route: '/settings/fiscal', sub: 'Registers', permission: 'pos.fiscal.manage', keywords: 'fbr zatca tax authority fiscal invoice number qr pos id integration receipt report' },
@@ -199,6 +201,7 @@ export const NAV: NavGroup[] = [
       { label: 'Import', route: '/settings/import', sub: 'Data and integrations', permission: 'core.import.create', keywords: 'csv excel spreadsheet upload bring in items customers opening stock' },
       { label: 'API Keys', route: '/settings/api-keys', sub: 'Data and integrations', permission: 'core.api_key.view', keywords: 'integration token connect program developer' },
       { label: 'Webhooks', route: '/settings/webhooks', sub: 'Data and integrations', permission: 'core.webhook.view', keywords: 'integration notify program callback developer' },
+      { label: 'Background Jobs', route: '/settings/background-jobs', sub: 'Data and integrations', permission: 'core.job_run.view', keywords: 'job scheduler nightly cron failed worker' },
     ],
   },
 ];

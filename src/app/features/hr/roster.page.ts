@@ -9,19 +9,26 @@ import { ToastService } from '../../core/notify/toast.service';
 import {
   ButtonComponent,
   CardComponent,
+  DecimalInputComponent,
+  DialogComponent,
   EmptyStateComponent,
   ErrorStateComponent,
+  FormFieldComponent,
+  IconComponent,
   InputComponent,
   PageHeaderComponent,
   ProblemNoteComponent,
+  SelectComponent,
   SkeletonComponent,
 } from '../../shared/ui';
+import { submitState } from '../../shared/util/submit';
 import { Employee, Holiday, LeaveRequestRow, RosterApi, Shift } from './hr.api';
 import {
   CellValue,
   Cells,
   Conflict,
   OFF,
+  RotationStep,
   addDays,
   cellConflicts,
   cellKey,
@@ -30,6 +37,7 @@ import {
   onLeave,
   rosterCells,
   rosterChanges,
+  rotationPattern,
   weekDates,
   weekStart,
   weekday,
@@ -45,14 +53,26 @@ const today = (): string => new Date().toISOString().slice(0, 10);
 @Component({
   selector: 'erp-roster-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoPipe, ButtonComponent, CardComponent, EmptyStateComponent, ErrorStateComponent, InputComponent, PageHeaderComponent, ProblemNoteComponent, SkeletonComponent],
+  imports: [
+    TranslocoPipe,
+    ButtonComponent,
+    CardComponent,
+    DecimalInputComponent,
+    DialogComponent,
+    EmptyStateComponent,
+    ErrorStateComponent,
+    FormFieldComponent,
+    IconComponent,
+    InputComponent,
+    PageHeaderComponent,
+    ProblemNoteComponent,
+    SelectComponent,
+    SkeletonComponent,
+  ],
   template: `
     <erp-page-header [title]="'roster.title' | transloco" [subtitle]="'roster.subtitle' | transloco">
-      <button erp-button type="button" (click)="move(-7)" [attr.aria-label]="'roster.prevWeek' | transloco">‹</button>
-      <erp-input type="date" [value]="start()" (valueChange)="goTo($event)" [ariaLabel]="'roster.week' | transloco" />
-      <button erp-button type="button" (click)="goTo(today())">{{ 'roster.thisWeek' | transloco }}</button>
-      <button erp-button type="button" (click)="move(7)" [attr.aria-label]="'roster.nextWeek' | transloco">›</button>
       @if (canEdit) {
+        <button erp-button type="button" [disabled]="!employees().length" (click)="openRotation()">{{ 'roster.rotation.open' | transloco }}</button>
         <button erp-button type="button" [loading]="copying()" [disabled]="!employees().length" (click)="copyPrevious()">{{ 'roster.copyPrev' | transloco }}</button>
         <button erp-button variant="primary" type="button" [loading]="saving()" [disabled]="!changes().entries.length" (click)="save()">
           {{ 'roster.save' | transloco: { n: changes().entries.length } }}
@@ -70,12 +90,18 @@ const today = (): string => new Date().toISOString().slice(0, 10);
       }
 
       <erp-card [flush]="true">
-        <div class="bar">
-          <erp-input type="search" [(value)]="search" (enter)="loadMasters()" [placeholder]="'roster.search' | transloco" [ariaLabel]="'roster.search' | transloco" />
-          <span class="legend">
-            <span class="sw leave"></span>{{ 'roster.conflict.leave' | transloco }}
-            <span class="sw overlap"></span>{{ 'roster.conflict.overlap' | transloco }}
-            <span class="sw dirty"></span>{{ 'roster.unsaved' | transloco }}
+        <div class="toolbar">
+          <div class="week">
+            <button erp-button variant="ghost" type="button" (click)="move(-7)" [attr.aria-label]="'roster.prevWeek' | transloco"><erp-icon class="flip" name="left" [size]="16" /></button>
+            <erp-input type="date" [value]="start()" (valueChange)="goTo($event)" [ariaLabel]="'roster.week' | transloco" />
+            <button erp-button variant="ghost" type="button" (click)="move(7)" [attr.aria-label]="'roster.nextWeek' | transloco"><erp-icon class="flip" name="right" [size]="16" /></button>
+          </div>
+          <button erp-button type="button" (click)="goTo(today())">{{ 'roster.thisWeek' | transloco }}</button>
+          <erp-input class="search" type="search" [(value)]="search" (enter)="loadMasters()" [placeholder]="'roster.search' | transloco" [ariaLabel]="'roster.search' | transloco" />
+          <span class="legend end">
+            <span class="key leave"></span>{{ 'roster.conflict.leave' | transloco }}
+            <span class="key overlap"></span>{{ 'roster.conflict.overlap' | transloco }}
+            <span class="key dirty"></span>{{ 'roster.unsaved' | transloco }}
           </span>
           @if (conflictCount()) {
             <strong class="bad">{{ 'roster.conflicts' | transloco: { n: conflictCount() } }}</strong>
@@ -93,12 +119,12 @@ const today = (): string => new Date().toISOString().slice(0, 10);
             <p class="note">{{ 'roster.noShifts' | transloco }}</p>
           }
           <div class="scroll">
-            <table class="erp-table grid">
+            <table class="erp-table plan">
               <thead>
                 <tr>
                   <th scope="col">{{ 'roster.employee' | transloco }}</th>
                   @for (d of dates(); track d) {
-                    <th scope="col" [class.hol]="holidayOn(d)" [attr.title]="holidayOn(d)?.name ?? null">
+                    <th scope="col" [class.today]="d === today()" [class.hol]="holidayOn(d)" [attr.title]="holidayOn(d)?.name ?? null">
                       {{ 'roster.day.' + dow(d) | transloco }}<br /><span class="muted">{{ d.slice(5) }}</span>
                       @if (holidayOn(d); as h) {
                         <br /><span class="hol-name">{{ h.name }}</span>
@@ -140,14 +166,53 @@ const today = (): string => new Date().toISOString().slice(0, 10);
         }
       </erp-card>
     </div>
+
+    <erp-dialog [title]="'roster.rotation.title' | transloco" [side]="true" [(visible)]="rotOpen" width="500px">
+      <div class="doc-stack">
+        <span class="muted">{{ 'roster.rotation.help' | transloco }}</span>
+        <erp-problem-note [problem]="rotation.problem()" />
+        <div class="doc-head">
+          <erp-form-field [label]="'roster.rotation.from' | transloco" [error]="rotation.errors()['range']"><erp-input type="date" [(value)]="rotFrom" [ariaLabel]="'roster.rotation.from' | transloco" /></erp-form-field>
+          <erp-form-field [label]="'roster.rotation.to' | transloco"><erp-input type="date" [(value)]="rotTo" [ariaLabel]="'roster.rotation.to' | transloco" /></erp-form-field>
+        </div>
+        <div class="steps">
+          <strong>{{ 'roster.rotation.pattern' | transloco }}</strong>
+          @for (s of rotSteps(); track $index; let i = $index) {
+            <div class="step">
+              <erp-select [options]="stepOptions()" [value]="s.shift" (valueChange)="setStep(i, { shift: $event ?? OFF })" [ariaLabel]="('roster.rotation.pattern' | transloco) + ' ' + (i + 1)" />
+              <erp-decimal-input [precision]="0" [value]="'' + s.days" (valueChange)="setStep(i, { days: +$event })" [ariaLabel]="('roster.rotation.days' | transloco) + ' ' + (i + 1)" />
+              <span class="muted">{{ 'roster.rotation.days' | transloco }}</span>
+              <button erp-button size="sm" variant="ghost" type="button" [disabled]="rotSteps().length < 2" (click)="removeStep(i)" [attr.aria-label]="'roster.rotation.removeStep' | transloco"><erp-icon name="trash" [size]="15" /></button>
+            </div>
+          }
+          <div><button erp-button size="sm" type="button" (click)="addStep()">{{ 'roster.rotation.addStep' | transloco }}</button></div>
+          <span class="muted">{{ 'roster.rotation.cycle' | transloco: { n: pattern().length } }}</span>
+          @if (rotation.errors()['pattern']; as e) {<span class="bad" role="alert">{{ e }}</span>}
+        </div>
+        <div class="who" role="group" [attr.aria-label]="'roster.rotation.who' | transloco">
+          <label><input type="checkbox" [checked]="rotWho().size === employees().length" (change)="allWho($any($event.target).checked)" /> <strong>{{ 'roster.rotation.all' | transloco: { n: employees().length } }}</strong></label>
+          @for (e of employees(); track e.id) {
+            <label><input type="checkbox" [checked]="rotWho().has(e.id)" (change)="toggleWho(e.id)" /> {{ e.name }} <span class="muted">{{ e.employee_no }}</span></label>
+          }
+        </div>
+        @if (rotation.errors()['who']; as e) {<span class="bad" role="alert">{{ e }}</span>}
+      </div>
+      <ng-container dialog-footer>
+        <button erp-button type="button" (click)="rotOpen.set(false)">{{ 'roster.rotation.cancel' | transloco }}</button>
+        <button erp-button variant="primary" type="button" [loading]="rotation.saving()" (click)="planRotation()">{{ 'roster.rotation.run' | transloco }}</button>
+      </ng-container>
+    </erp-dialog>
   `,
   styles: `
-    .bar {
+    .week {
       display: flex;
-      flex-wrap: wrap;
-      gap: var(--sp-3);
       align-items: center;
-      padding: var(--sp-3);
+    }
+    .week erp-input {
+      width: 150px;
+    }
+    :host-context([dir='rtl']) .flip {
+      transform: scaleX(-1);
     }
     .legend {
       display: inline-flex;
@@ -155,22 +220,22 @@ const today = (): string => new Date().toISOString().slice(0, 10);
       align-items: center;
       font-size: 12px;
     }
-    .sw {
+    .key {
       display: inline-block;
       width: 12px;
       height: 12px;
       border-radius: 3px;
       margin-inline-start: var(--sp-2);
     }
-    .sw.leave,
+    .key.leave,
     td.leave {
       background: color-mix(in srgb, var(--warning, #b7791f) 22%, var(--surface));
     }
-    .sw.overlap,
+    .key.overlap,
     td.overlap {
       background: color-mix(in srgb, var(--danger) 20%, var(--surface));
     }
-    .sw.dirty {
+    .key.dirty {
       outline: 2px solid var(--brand-500);
     }
     td.dirty .cell {
@@ -183,14 +248,55 @@ const today = (): string => new Date().toISOString().slice(0, 10);
     .scroll {
       overflow: auto;
     }
-    .grid th[scope='row'] {
+    .plan th[scope='row'] {
       position: sticky;
       inset-inline-start: 0;
       background: var(--surface);
       white-space: nowrap;
       text-align: start;
     }
-    .grid td {
+    .plan thead th:first-child {
+      inset-inline-start: 0;
+      z-index: 3;
+    }
+    .plan tbody th {
+      border-bottom: 1px solid var(--border);
+      color: var(--text);
+      z-index: 2;
+    }
+    .plan tbody th .muted {
+      display: block;
+      font-weight: 400;
+    }
+    .plan .today {
+      box-shadow: inset 0 2px 0 var(--brand-500);
+    }
+    .steps {
+      display: grid;
+      gap: var(--sp-2);
+    }
+    .step {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 70px auto auto;
+      gap: var(--sp-2);
+      align-items: center;
+    }
+    .who {
+      display: grid;
+      gap: 2px;
+      max-height: 220px;
+      overflow: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--r-md);
+      padding: var(--sp-2) var(--sp-3);
+    }
+    .who label {
+      display: flex;
+      gap: var(--sp-2);
+      padding: 3px 0;
+      font-size: 13px;
+    }
+    .plan td {
       padding: 4px;
       min-width: 120px;
       vertical-align: top;
@@ -273,6 +379,18 @@ export class RosterPage {
     return out;
   });
   protected readonly conflictCount = computed(() => this.conflicts().size);
+
+  protected readonly rotOpen = signal(false);
+  protected readonly rotFrom = signal('');
+  protected readonly rotTo = signal('');
+  protected readonly rotSteps = signal<RotationStep[]>([]);
+  protected readonly rotWho = signal<ReadonlySet<string>>(new Set());
+  protected readonly rotation = submitState();
+  protected readonly pattern = computed(() => rotationPattern(this.rotSteps()));
+  protected readonly stepOptions = computed(() => [
+    ...this.shifts().map((s) => ({ value: s.id, label: `${s.code} ${s.start_time}–${s.end_time}` })),
+    { value: OFF as string, label: this.t()('roster.off') },
+  ]);
 
   constructor() {
     this.loadMasters();
@@ -392,6 +510,57 @@ export class RosterPage {
         this.actionError.set(toProblem(e));
       },
     });
+  }
+
+  protected openRotation(): void {
+    this.rotation.reset();
+    this.rotFrom.set(this.start());
+    this.rotTo.set(addDays(this.start(), 27));
+    if (!this.rotSteps().length) this.rotSteps.set([{ shift: this.shifts()[0]?.id ?? OFF, days: 6 }, { shift: OFF, days: 1 }]);
+    this.rotWho.set(new Set(this.employees().map((e) => e.id)));
+    this.rotOpen.set(true);
+  }
+
+  protected setStep(i: number, change: Partial<RotationStep>): void {
+    this.rotSteps.update((l) => l.map((s, k) => (k === i ? { ...s, ...change } : s)));
+  }
+
+  protected addStep(): void {
+    this.rotSteps.update((l) => [...l, { shift: this.shifts()[0]?.id ?? OFF, days: 1 }]);
+  }
+
+  protected removeStep(i: number): void {
+    this.rotSteps.update((l) => l.filter((_, k) => k !== i));
+  }
+
+  protected toggleWho(id: string): void {
+    this.rotWho.update((s) => {
+      const next = new Set(s);
+      if (!next.delete(id)) next.add(id);
+      return next;
+    });
+  }
+
+  protected allWho(on: boolean): void {
+    this.rotWho.set(new Set(on ? this.employees().map((e) => e.id) : []));
+  }
+
+  protected planRotation(): void {
+    const t = this.t();
+    const errors: Record<string, string> = {};
+    const [from, to] = [this.rotFrom(), this.rotTo()];
+    if (!from || !to || to < from || addDays(from, 399) < to) errors['range'] = t('roster.rotation.badRange');
+    if (!this.pattern().length || this.rotSteps().some((s) => !(s.days >= 1))) errors['pattern'] = t('roster.rotation.needSteps');
+    if (!this.rotWho().size) errors['who'] = t('roster.rotation.needWho');
+    if (!this.rotation.check(errors)) return;
+    this.rotation.run(
+      () => this.api.rotation([...this.rotWho()], from, to, this.pattern()),
+      (r) => {
+        this.rotOpen.set(false);
+        this.toast.success(this.t()('roster.rotation.done', { n: r.written }));
+        this.loadWeek(this.dates()[0], this.dates()[6]);
+      },
+    );
   }
 
   protected save(): void {

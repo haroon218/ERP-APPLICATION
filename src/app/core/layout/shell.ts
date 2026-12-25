@@ -178,11 +178,14 @@ export function activeGroup(groups: NavGroup[], url: string): string | null {
               <button type="button" class="icon-btn" (click)="toggle('notif')" [attr.aria-expanded]="open() === 'notif'" [attr.aria-label]="'shell.notifications' | transloco">
                 <erp-icon name="bell" />
                 @if (unread() > 0) {
-                  <span class="dot">{{ unread() }}</span>
+                  <span class="dot">{{ unread() > 99 ? '99+' : unread() }}</span>
                 }
               </button>
               @if (open() === 'notif') {
                 <div class="dropdown wide" role="region" [attr.aria-label]="'shell.notifications' | transloco">
+                  @if (unread() > 0) {
+                    <button type="button" class="all-read" (click)="markAllRead()">{{ 'shell.markAllRead' | transloco }}</button>
+                  }
                   @for (n of notifications(); track n.id) {
                     <button type="button" class="notif" [class.unread]="!n.read_at" (click)="markRead(n)">
                       <strong>{{ n.title }}</strong>
@@ -213,6 +216,9 @@ export function activeGroup(groups: NavGroup[], url: string): string | null {
                       <button type="button" [attr.data-lang]="l.id" [attr.aria-pressed]="l.id === language.lang()" (click)="setLang(l.id)">{{ l.label }}</button>
                     }
                   </div>
+                  @if (!auth.operatorAccount()) {
+                    <a class="line" routerLink="/account" (click)="open.set(null)"><erp-icon name="user" [size]="16" />{{ 'shell.myAccount' | transloco }}</a>
+                  }
                   <button type="button" class="line" (click)="auth.logout()">
                     <erp-icon class="flip" name="out" [size]="16" />{{ (auth.operatorAccount() ? 'shell.backToConsole' : 'shell.signOut') | transloco }}
                   </button>
@@ -254,7 +260,8 @@ export class ShellComponent {
   protected readonly palette = signal(false);
   protected readonly open = signal<'new' | 'notif' | 'user' | null>(null);
   protected readonly notifications = signal<AppNotification[]>([]);
-  protected readonly unread = computed(() => this.notifications().filter((n) => !n.read_at).length);
+  /** All unread ones, also those older than the 20 in the list. */
+  protected readonly unread = signal(0);
 
   protected readonly groups = computed(() => visibleNav((p) => this.auth.can(p)));
   protected readonly creates = computed(() => CREATES.filter((c) => this.auth.can(c.permission)));
@@ -374,10 +381,19 @@ export class ShellComponent {
   protected markRead(n: AppNotification): void {
     if (n.read_at) return;
     this.notifications.update((list) => list.map((x) => (x.id === n.id ? { ...x, read_at: new Date().toISOString() } : x)));
+    this.unread.update((c) => Math.max(0, c - 1));
     this.api.post<void>(`/core/notifications/${n.id}/read`, {}, { silent: true }).subscribe({ error: () => undefined });
   }
 
+  protected markAllRead(): void {
+    const at = new Date().toISOString();
+    this.notifications.update((list) => list.map((x) => ({ ...x, read_at: x.read_at ?? at })));
+    this.unread.set(0);
+    this.api.post<unknown>('/core/notifications/read-all', {}, { silent: true }).subscribe({ error: () => this.loadNotifications() });
+  }
+
   private loadNotifications(): void {
+    this.api.get<{ unread: number }>('/core/notifications/unread-count', undefined, { silent: true }).subscribe({ next: (r) => this.unread.set(r.unread ?? 0), error: () => undefined });
     this.api
       .list<AppNotification>('/core/notifications', { limit: 20 }, { silent: true })
       .subscribe({ next: (p) => this.notifications.set(p.data), error: () => undefined });

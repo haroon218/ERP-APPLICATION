@@ -45,6 +45,7 @@ export const routes: Routes = [
     loadComponent: () => import('./core/layout/shell').then((m) => m.ShellComponent),
     children: [
       { path: '', pathMatch: 'full', redirectTo: 'home' },
+      { path: 'account', title: 'My account', loadComponent: () => import('./features/auth/account.page').then((m) => m.AccountPage) },
       {
         path: 'home',
         title: 'Dashboard',

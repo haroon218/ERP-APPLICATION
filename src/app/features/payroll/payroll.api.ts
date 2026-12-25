@@ -46,6 +46,19 @@ export interface PayGroup {
   version: number;
 }
 
+/** GET /payroll/pay-groups/{id}/periods item: one pay period, with the regular run that covers it. */
+export interface PayPeriod {
+  start: string;
+  end: string;
+  /** Attendance and inputs close on this day. */
+  cutoff: string;
+  pay_date: string;
+  days: number;
+  run_id?: string;
+  run_no?: string;
+  run_status?: string;
+}
+
 export interface RunRequest {
   pay_group_id: string;
   period_start: string;
@@ -123,6 +136,11 @@ export class PayrollApi {
   /** Needs payroll.structure.view. */
   payGroups(): Observable<PayGroup[]> {
     return this.api.list<PayGroup>('/payroll/pay-groups', { limit: 500 }, { silent: true }).pipe(map((p) => p.data));
+  }
+
+  /** Pay periods of a group from the one that covers `from` (YYYY-MM-DD). */
+  periods(groupId: string, from: string, count: number): Observable<PayPeriod[]> {
+    return this.api.get<PayPeriod[] | null>(`/payroll/pay-groups/${groupId}/periods`, { from, count }, { silent: true }).pipe(map((l) => l ?? []));
   }
 
   runs(cursor: string | null): Observable<Page<Run>> {

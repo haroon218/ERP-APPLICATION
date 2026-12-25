@@ -18,6 +18,9 @@ import {
   PageHeaderComponent,
   SelectComponent,
   SkeletonComponent,
+  FormActionsComponent,
+  FormSectionComponent,
+  ProblemNoteComponent,
 } from '../../shared/ui';
 import {
   Branch,
@@ -31,7 +34,7 @@ import {
   warehouseBody,
   warehouseToForm,
 } from './settings.api';
-import { SETTINGS_FORM_STYLES, problemText } from './settings-shared';
+import { RECORD_FORM_STYLES, problemText } from './settings-shared';
 
 /** Settings → Warehouses → new or edit. Warehouses are not deleted; a closed one stays for its history. */
 @Component({
@@ -40,6 +43,9 @@ import { SETTINGS_FORM_STYLES, problemText } from './settings-shared';
   imports: [
     TranslocoPipe,
     RouterLink,
+    ProblemNoteComponent,
+    FormSectionComponent,
+    FormActionsComponent,
     ButtonComponent,
     CardComponent,
     ErrorStateComponent,
@@ -50,11 +56,7 @@ import { SETTINGS_FORM_STYLES, problemText } from './settings-shared';
     SkeletonComponent,
   ],
   template: `
-    <erp-page-header [title]="(id() ? 'settings.warehouses.edit' : 'settings.warehouses.new') | transloco" [subtitle]="before()?.name ?? ''">
-      <a erp-button routerLink="/settings/warehouses">{{ 'common.cancel' | transloco }}</a>
-      @if (!locked()) {
-        <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">{{ 'common.save' | transloco }} <kbd>Ctrl S</kbd></button>
-      }
+    <erp-page-header [title]="before()?.name ?? ((id() ? 'settings.warehouses.edit' : 'settings.warehouses.new') | transloco)" [subtitle]="before()?.code ?? ''" back="/settings/warehouses" [backLabel]="'settings.warehouses.title' | transloco">
     </erp-page-header>
 
     @if (loadError(); as err) {
@@ -63,22 +65,12 @@ import { SETTINGS_FORM_STYLES, problemText } from './settings-shared';
       <erp-card><erp-skeleton [lines]="5" height="36px" /></erp-card>
     } @else {
       <form class="doc-stack" (submit)="$event.preventDefault(); save()" novalidate>
-        @if (saveError(); as p) {
-          <div class="note note-danger" role="alert">
-            <strong>{{ p.title }}</strong>
-            @if (p.detail) {
-              <span>{{ p.detail }}</span>
-            }
-            @if (p.fix) {
-              <span>{{ p.fix }}</span>
-            }
-          </div>
-        }
+        <erp-problem-note [problem]="saveError()" />
         @if (locked()) {
           <div class="note note-info">{{ 'settings.viewOnly' | transloco }}</div>
         }
-        <erp-card>
-          <div class="doc-head">
+        <erp-card [flush]="true">
+          <erp-form-section [title]="'settings.sec.warehouse' | transloco" [help]="'settings.sec.warehouseHelp' | transloco">
             <erp-form-field [label]="'settings.field.branch' | transloco" [required]="true" [error]="errors()['branch_id']">
               <erp-select [options]="branchOptions()" [value]="v().branch_id || null" (valueChange)="set('branch_id', $event ?? '')" [invalid]="!!errors()['branch_id']" [disabled]="locked()" [ariaLabel]="'settings.field.branch' | transloco" />
             </erp-form-field>
@@ -88,24 +80,31 @@ import { SETTINGS_FORM_STYLES, problemText } from './settings-shared';
             <erp-form-field [label]="'settings.field.name' | transloco" [required]="true" [error]="errors()['name']">
               <erp-input [value]="v().name" (valueChange)="set('name', $event)" [invalid]="!!errors()['name']" [disabled]="locked()" [ariaLabel]="'settings.field.name' | transloco" />
             </erp-form-field>
+          </erp-form-section>
+          <erp-form-section [title]="'settings.sec.bins' | transloco" [help]="'settings.sec.binsHelp' | transloco">
             <erp-form-field [label]="'settings.field.kind' | transloco" [hint]="'settings.kindHint.' + v().kind | transloco" [error]="errors()['kind']">
               <erp-select [options]="kinds()" [value]="v().kind" (valueChange)="set('kind', $event ?? 'normal')" [disabled]="locked()" [ariaLabel]="'settings.field.kind' | transloco" />
             </erp-form-field>
             <erp-form-field [label]="'settings.field.binDepth' | transloco" [hint]="'settings.warehouses.binHint' | transloco" [error]="errors()['bin_depth']">
               <erp-select [options]="depths()" [value]="v().bin_depth" (valueChange)="set('bin_depth', $event ?? 0)" [disabled]="locked()" [ariaLabel]="'settings.field.binDepth' | transloco" />
             </erp-form-field>
-          </div>
+          </erp-form-section>
           @if (id()) {
-            <label class="check">
-              <input type="checkbox" [checked]="v().is_active" (change)="set('is_active', $any($event.target).checked)" [disabled]="locked()" />
-              {{ 'settings.warehouses.open' | transloco }}
-            </label>
+            <erp-form-section [title]="'settings.field.status' | transloco" [help]="'settings.sec.statusHelp' | transloco">
+              <div class="switch full"><button class="sw" type="button" role="switch" aria-labelledby="is-active" [attr.aria-checked]="v().is_active" [disabled]="locked()" (click)="set('is_active', !v().is_active)"><i></i></button><span id="is-active">{{ 'settings.warehouses.open' | transloco }}</span></div>
+            </erp-form-section>
           }
         </erp-card>
+        @if (!locked()) {
+          <erp-form-actions>
+            <a erp-button routerLink="/settings/warehouses">{{ 'common.cancel' | transloco }}</a>
+            <button erp-button variant="primary" type="submit" [loading]="saving()">{{ 'common.save' | transloco }} <kbd>Ctrl S</kbd></button>
+          </erp-form-actions>
+        }
       </form>
     }
   `,
-  styles: SETTINGS_FORM_STYLES,
+  styles: RECORD_FORM_STYLES,
 })
 export class WarehouseFormPage {
   private readonly api = inject(SettingsApi);

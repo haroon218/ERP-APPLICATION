@@ -74,7 +74,7 @@ describe('AuthStore, guards and context', () => {
 
   function signIn(me: Me = ME, body: object = TOKENS, forCompany?: Me): Me | undefined {
     let got: Me | undefined;
-    auth.login({ tenant: 'demo', email: me.user.email, password: 'pw' }).subscribe((m) => (got = m));
+    auth.login({ tenant: 'demo', email: me.user.email, password: 'pw' }).subscribe((m) => (got = m as Me));
     const login = ctrl.expectOne('/api/v1/auth/login');
     expect(login.request.method).toBe('POST');
     expect(login.request.body).toEqual({ tenant: 'demo', email: me.user.email, password: 'pw' });
@@ -133,7 +133,7 @@ describe('AuthStore, guards and context', () => {
   it('asks /auth/me again for the active company and keeps that answer', () => {
     const tenantWide: Me = { ...ME, permissions: ['*'] };
     let got: Me | undefined;
-    auth.login({ tenant: 'demo', email: ME.user.email, password: 'pw' }).subscribe((m) => (got = m));
+    auth.login({ tenant: 'demo', email: ME.user.email, password: 'pw' }).subscribe((m) => (got = m as Me));
     ctrl.expectOne('/api/v1/auth/login').flush(TOKENS);
     ctrl.expectOne('/api/v1/auth/me').flush(tenantWide);
     expect(got).toBeUndefined(); // sign-in finishes with the company's permissions, not the tenant's
@@ -145,7 +145,7 @@ describe('AuthStore, guards and context', () => {
 
   it('keeps the tenant-level answer when the company call fails', () => {
     let got: Me | undefined;
-    auth.login({ tenant: 'demo', email: ME.user.email, password: 'pw' }).subscribe((m) => (got = m));
+    auth.login({ tenant: 'demo', email: ME.user.email, password: 'pw' }).subscribe((m) => (got = m as Me));
     ctrl.expectOne('/api/v1/auth/login').flush(TOKENS);
     ctrl.expectOne('/api/v1/auth/me').flush(ME);
     ctrl.expectOne('/api/v1/auth/me').flush({ code: 'no_company_access', title: 'No access', status: 403 }, { status: 403, statusText: 'Forbidden' });

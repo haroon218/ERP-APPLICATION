@@ -1,14 +1,14 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { Router } from '@angular/router';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { ToastService } from '../../core/notify/toast.service';
 import {
+  BadgeComponent,
   ButtonComponent,
   CardComponent,
   DialogComponent,
   ErrorStateComponent,
-  FactsComponent,
   FormFieldComponent,
   InputComponent,
   PageHeaderComponent,
@@ -19,9 +19,8 @@ import {
 } from '../../shared/ui';
 import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
 import { dateOnly } from '../../shared/util/dates';
-import { formatMoney } from '../../shared/util/decimal';
 import { listState, loadState, today } from '../../shared/util/load';
-import { statusLabel } from '../../shared/util/status';
+import { statusLabel, statusTone } from '../../shared/util/status';
 import { saveText } from '../../shared/util/download';
 import { Payslip, PayrollApi, RUN_STEPS, Run, RunAction, runActions } from './payroll.api';
 import { PaySetupApi, RunSummary } from './setup.api';
@@ -42,13 +41,12 @@ const ACTIONS: Record<RunAction, { label: string; perm: string; text: string }> 
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     MoneyPipe,
-    RouterLink,
+    BadgeComponent,
     ButtonComponent,
     CardComponent,
     DialogComponent,
     ErrorStateComponent,
-    FactsComponent,
-    FormFieldComponent,
+      FormFieldComponent,
     InputComponent,
     PageHeaderComponent,
     ProblemNoteComponent,
@@ -66,13 +64,13 @@ const ACTIONS: Record<RunAction, { label: string; perm: string; text: string }> 
       <erp-card><erp-skeleton [lines]="6" height="24px" /></erp-card>
     } @else {
       @let r = state.data()!;
-      <erp-page-header [title]="'Payroll run ' + r.doc_no" [subtitle]="day(r.period_start) + ' – ' + day(r.period_end)">
-        <a erp-button routerLink="/payroll/runs">All runs</a>
+      <erp-page-header [title]="r.kind === 'regular' ? 'Payroll run ' + r.doc_no : label(r.kind) + ' ' + r.doc_no" [subtitle]="day(r.period_start) + ' to ' + day(r.period_end)" back="/payroll/runs" backLabel="Payroll runs">
+        <erp-badge header-badge [tone]="tone(r.status)">{{ label(r.status) }}</erp-badge>
         @if (canExport && (r.status === 'posted' || r.status === 'paid')) {
           <button erp-button type="button" [loading]="downloading()" (click)="bankFile()">Bank file</button>
         }
         @for (a of actions(); track a) {
-          <button erp-button [variant]="a === 'reverse' ? 'danger' : a === 'unlock' ? 'secondary' : 'primary'" type="button" [loading]="busy() === a" (click)="ask(a)">{{ actionLabel(a) }}</button>
+          <button erp-button [variant]="a === primary() ? 'primary' : a === 'reverse' ? 'ghost' : 'secondary'" type="button" [loading]="busy() === a" (click)="ask(a)">{{ actionLabel(a) }}</button>
         }
       </erp-page-header>
 
@@ -81,32 +79,36 @@ const ACTIONS: Record<RunAction, { label: string; perm: string; text: string }> 
         @if (r.error_count) {
           <div class="note note-danger">{{ r.error_count }} payslip(s) could not be worked out. Open them to see why, fix the data and work out pay again.</div>
         }
-        <erp-card>
-          <erp-status-stepper [steps]="steps" [current]="r.status" />
-          <erp-facts [facts]="facts()" />
-        </erp-card>
+        <erp-status-stepper [steps]="steps" [current]="r.status" />
+        <div class="kpis">
+          <div><b>{{ r.employee_count }}</b><span>Staff paid</span></div>
+          <div><b>{{ r.gross | money }}</b><span>Gross pay</span></div>
+          <div><b>{{ r.deductions | money }}</b><span>Deductions</span></div>
+          <div class="good"><b>{{ r.net | money }}</b><span>Net pay</span></div>
+          <div><b>{{ r.employer_contributions | money }}</b><span>Employer contributions</span></div>
+        </div>
         @if (summary(); as sm) {
           @if (sm.components?.length) {
             <div class="sum">
               <erp-card title="By department" [flush]="true">
-                <table class="erp-table" aria-label="Totals by department">
+                <div class="scroll"><table class="erp-table" aria-label="Totals by department">
                   <thead><tr><th>Department</th><th class="num">Staff</th><th class="num">Gross</th><th class="num">Deductions</th><th class="num">Net</th></tr></thead>
                   <tbody>
                     @for (d of sm.departments ?? []; track $index) {
                       <tr><td>{{ d.name || 'No department' }}</td><td class="num">{{ d.headcount }}</td><td class="num">{{ d.gross | money }}</td><td class="num">{{ d.deductions | money }}</td><td class="num">{{ d.net | money }}</td></tr>
                     }
                   </tbody>
-                </table>
+                </table></div>
               </erp-card>
               <erp-card title="By component" [flush]="true">
-                <table class="erp-table" aria-label="Totals by component">
+                <div class="scroll"><table class="erp-table" aria-label="Totals by component">
                   <thead><tr><th>Component</th><th class="num">Staff</th><th class="num">Amount</th></tr></thead>
                   <tbody>
                     @for (c of sm.components ?? []; track c.code) {
                       <tr><td>{{ c.name }} <span class="muted">{{ c.code }}</span></td><td class="num">{{ c.employees }}</td><td class="num">{{ c.amount | money }}</td></tr>
                     }
                   </tbody>
-                </table>
+                </table></div>
               </erp-card>
             </div>
           }
@@ -140,16 +142,22 @@ const ACTIONS: Record<RunAction, { label: string; perm: string; text: string }> 
           <erp-input type="date" [(value)]="date" ariaLabel="Date" />
         </erp-form-field>
       }
-      <div dialog-footer>
+      <ng-container dialog-footer>
         <button erp-button type="button" (click)="confirmOpen.set(false)">Go back</button>
         <button erp-button [variant]="confirm() === 'reverse' ? 'danger' : 'primary'" type="button" (click)="run()">{{ confirm() ? actionLabel(confirm()!) : '' }}</button>
-      </div>
+      </ng-container>
     </erp-dialog>
   `,
   styles: `
+    .kpis {
+      margin: 0;
+    }
+    .scroll {
+      overflow-x: auto;
+    }
     .sum {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
       gap: var(--sp-4);
     }
   `,
@@ -166,6 +174,8 @@ export class RunDetailPage {
   private readonly canSlips = this.auth.can('payroll.payslip.view');
   protected readonly steps: string[] = RUN_STEPS;
   protected readonly day = dateOnly;
+  protected readonly label = statusLabel;
+  protected readonly tone = statusTone;
   protected readonly methods: { value: 'bank' | 'cash'; label: string }[] = [
     { value: 'bank', label: 'Bank' },
     { value: 'cash', label: 'Cash' },
@@ -187,27 +197,19 @@ export class RunDetailPage {
     const r = this.state.data();
     return r ? runActions(r.status).filter((a) => this.auth.can(ACTIONS[a].perm)) : [];
   });
-  protected readonly facts = computed<[string, string][]>(() => {
-    const r = this.state.data();
-    if (!r) return [];
-    return [
-      ['Status', statusLabel(r.status)],
-      ['Kind', statusLabel(r.kind)],
-      ['Staff', String(r.employee_count)],
-      ['Gross pay', formatMoney(r.gross)],
-      ['Deductions', formatMoney(r.deductions)],
-      ['Employer contributions', formatMoney(r.employer_contributions)],
-      ['Net pay', formatMoney(r.net)],
-    ];
+  /** The one step forward: compute first, then approve, post, pay. */
+  protected readonly primary = computed(() => {
+    const next: Record<string, RunAction> = { draft: 'compute', computed: 'approve', approved: 'post', posted: 'pay' };
+    return next[this.state.data()?.status ?? ''] ?? null;
   });
   protected readonly columns: GridColumn<Payslip>[] = [
-    { field: 'employee_no', header: 'No.', width: '110px' },
     { field: 'name', header: 'Employee' },
+    { field: 'employee_no', header: 'Number', width: '130px' },
     { field: 'gross', header: 'Gross', type: 'money' },
     { field: 'deductions', header: 'Deductions', type: 'money' },
     { field: 'tax', header: 'Tax', type: 'money' },
     { field: 'net', header: 'Net pay', type: 'money' },
-    { field: 'error', header: '', type: 'badge', format: (p) => (p.error ? 'Error' : ''), tone: () => 'danger' },
+    { field: 'error', header: 'Problem', width: '100px', type: 'badge', format: (p) => (p.error ? 'Error' : ''), tone: () => 'danger' },
   ];
 
   constructor() {

@@ -21,8 +21,8 @@ import { Branch, SettingsApi, WarehouseRow } from './settings.api';
       <a *erpCan="'core.warehouse.create'" erp-button variant="primary" routerLink="/settings/warehouses/new">{{ 'settings.warehouses.new' | transloco }} <kbd>Alt N</kbd></a>
     </erp-page-header>
     <erp-card [flush]="true">
-      <div class="bar">
-        <erp-select [options]="branchOptions()" [(value)]="branchId" [ariaLabel]="'settings.field.branch' | transloco" />
+      <div class="toolbar">
+        <erp-select class="filter" [options]="branchOptions()" [(value)]="branchId" [ariaLabel]="'settings.field.branch' | transloco" />
       </div>
       <erp-data-grid
         [columns]="columns()"
@@ -34,12 +34,6 @@ import { Branch, SettingsApi, WarehouseRow } from './settings.api';
         (rowClick)="open($event)"
       />
     </erp-card>
-  `,
-  styles: `
-    .bar {
-      padding: var(--sp-3);
-      max-inline-size: 320px;
-    }
   `,
 })
 export class WarehouseListPage {

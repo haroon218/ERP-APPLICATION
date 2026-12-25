@@ -32,6 +32,9 @@ const promotions = () => import('./promotions.page').then((m) => m.PromotionsPag
 const loyalty = () => import('./loyalty.page').then((m) => m.LoyaltyPage);
 const fiscal = () => import('./fiscal.page').then((m) => m.FiscalPage);
 const coupons = () => import('./coupons.page').then((m) => m.CouponsPage);
+const auditLog = () => import('./audit-log.page').then((m) => m.AuditLogPage);
+const jobRuns = () => import('./job-runs.page').then((m) => m.JobRunsPage);
+const securityPolicy = () => import('./security-policy.page').then((m) => m.SecurityPolicyPage);
 const kitchens = () => import('./kitchens.page').then((m) => m.KitchensPage);
 
 /** Company, branch and warehouse setup, users and POS registers. Text comes from the `settings` scope. */
@@ -73,6 +76,9 @@ export const SETTINGS_ROUTES: Routes = [
       { path: 'api-keys', title: 'API Keys', canActivate: [permissionGuard('core.api_key.view')], loadComponent: apiKeys },
       { path: 'webhooks', title: 'Webhooks', canActivate: [permissionGuard('core.webhook.view')], loadComponent: webhooks },
       { path: 'extra-fields', title: 'Extra Fields', canActivate: [permissionGuard('core.custom_field.view')], loadComponent: customFields },
+      { path: 'sign-in-security', title: 'Sign-in Security', canActivate: [permissionGuard('core.settings.manage')], loadComponent: securityPolicy },
+      { path: 'audit-log', title: 'Audit Log', canActivate: [permissionGuard('audit.log.view')], loadComponent: auditLog },
+      { path: 'background-jobs', title: 'Background Jobs', canActivate: [permissionGuard('core.job_run.view')], loadComponent: jobRuns },
       { path: 'payment-terms', title: 'Payment Terms', canActivate: [permissionGuard('core.party.view')], loadComponent: paymentTerms },
       { path: 'promotions', title: 'Promotions', canActivate: [permissionGuard('inventory.promotion.view')], loadComponent: promotions },
       { path: 'loyalty', title: 'Loyalty and gift cards', canActivate: [permissionGuard('pos.stored_value.manage')], loadComponent: loyalty },

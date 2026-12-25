@@ -22,7 +22,8 @@ async function sweep(browser, tenant) {
   await signIn(page, tenant, process.env.ERP_EMAIL || 'owner@example.com', process.env.ERP_PASSWORD || 'DemoPassw0rd1');
   await page.waitForURL('**/home');
   await page.locator('.rail .mod').first().waitFor({ state: 'attached' });
-  if (!lang) {
+  // On a phone the rail is in a closed drawer and its names cannot be read.
+  if (!lang && width > 900) {
     const mods = await page.evaluate(async () => {
       const s = await fetch('/api/v1/auth/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: sessionStorage.getItem('erp.refresh') }) }).then((r) => r.json());
       sessionStorage.setItem('erp.refresh', s.refresh_token);
@@ -43,6 +44,8 @@ async function sweep(browser, tenant) {
     if (href) routes.add(href);
     else {
       await m.click();
+      // The menu redraws after the click: read it only when it has settled, or the module before is read again.
+      await page.waitForTimeout(400);
       for (const h of await page.locator('.menu a').evaluateAll((l) => l.map((a) => a.getAttribute('href')))) routes.add(h);
     }
   }
@@ -61,7 +64,8 @@ async function sweep(browser, tenant) {
       main: (() => { const m = document.querySelector('#main, main'); return m ? m.scrollWidth - m.clientWidth : 0; })(),
       raw: [...document.body.innerText.matchAll(/\b(?:nav|shell|common|sales|pos|settings|purchase|credit|roster|scanner|platform)\.[a-z]\w*(?:\.\w+)+/g)].map((x) => x[0]).slice(0, 3),
     }));
-    const why = [...new Set(page.problems)];
+    // The server answers 404 until a company has saved its fiscal settings; the screen then shows an empty form.
+    const why = [...new Set(page.problems)].filter((p) => p !== '404 GET /api/v1/pos/fiscal/settings');
     if (at !== r && !(r === '/m' || at.startsWith(r))) why.push('went to ' + at);
     if (seen.error) why.push('error state: ' + seen.error);
     if (seen.wide > 1 || seen.main > 1) why.push(`wider than the window by ${Math.max(seen.wide, seen.main)}px`);
