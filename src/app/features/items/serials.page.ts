@@ -14,7 +14,7 @@ export interface SerialRow {
   serial_no: string;
   item_code: string;
   item_name: string;
-  status: 'in_stock' | 'sold' | 'returned' | 'scrapped';
+  status: 'in_stock' | 'qc' | 'sold' | 'returned' | 'scrapped';
   cost: string;
   purchased_at: string | null;
   bill_no: string;
@@ -66,7 +66,7 @@ export function eventText(kind: string): string {
   return EVENT_TEXT[kind] ?? kind.replace(/_/g, ' ');
 }
 
-const STATUS_TEXT: Record<SerialRow['status'], string> = { in_stock: 'In stock', sold: 'Sold', returned: 'Back to vendor', scrapped: 'Scrapped' };
+const STATUS_TEXT: Record<SerialRow['status'], string> = { in_stock: 'In stock', qc: 'Waiting for check', sold: 'Sold', returned: 'Back to vendor', scrapped: 'Scrapped' };
 
 /** The printable warranty card of a sold unit. */
 export function warrantyCardHtml(company: string, r: SerialRow): string {

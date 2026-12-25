@@ -20,7 +20,7 @@ import {
 } from '../../shared/ui';
 import { opt } from '../../shared/util/body';
 import { dec, div, toFixed } from '../../shared/util/decimal';
-import { trimZeros } from '../../shared/util/doc-lines';
+import { serialList, trimZeros } from '../../shared/util/doc-lines';
 import { loadState, today } from '../../shared/util/load';
 import { submitState } from '../../shared/util/submit';
 import { unitCodes } from './doc-bits';
@@ -35,6 +35,14 @@ export interface ReceiveRow {
   expiry_date: string;
   /** Pieces counted, for items kept in two measures. */
   qty2?: string;
+  /** Serial numbers as typed or scanned, for items kept by serial number. */
+  serials?: string;
+}
+
+/** How many serial numbers a line needs: one for each unit in the item's base unit. */
+export function serialsNeeded(r: Pick<ReceiveRow, 'line' | 'qty'>): string {
+  const factor = dec(r.line.uom_factor).gt(0) ? r.line.uom_factor : '1';
+  return dec(r.qty || '0').times(dec(factor)).toString();
 }
 
 /** Rows of the receive screen: open order lines, prefilled with what is still to come. */
@@ -64,6 +72,7 @@ export function receiveBody(docDate: string, vendorRef: string, rows: ReceiveRow
         lot_no: opt(r.lot_no),
         expiry_date: opt(r.expiry_date),
         ...(r.qty2 && dec(r.qty2).gt(0) ? { qty2: r.qty2 } : {}),
+        ...(r.serials ? { serials: serialList(r.serials) } : {}),
       })),
   };
 }
@@ -128,6 +137,7 @@ export function receiveBody(docDate: string, vendorRef: string, rows: ReceiveRow
                   <th class="num">Still to come</th>
                   <th class="num">Received now</th>
                   @if (duals()) {<th class="num">Pieces counted</th>}
+                  @if (units()) {<th>Serial numbers</th>}
                   @if (batches()) {<th>Batch number</th><th>Expiry</th>}
                 </tr>
               </thead>
@@ -144,6 +154,14 @@ export function receiveBody(docDate: string, vendorRef: string, rows: ReceiveRow
                       <td class="cell">
                         @if (items()[r.line.item_id]?.track_mode === 'dual') {
                           <erp-decimal-input [compact]="true" [value]="r.qty2 ?? ''" (valueChange)="set(i, 'qty2', $event)" [precision]="3" [suffix]="items()[r.line.item_id].secondary_uom_code ?? ''" [ariaLabel]="'Pieces, ' + r.line.item_name" />
+                        }
+                      </td>
+                    }
+                    @if (units()) {
+                      <td class="serials">
+                        @if (serial(r)) {
+                          <erp-input [compact]="true" [value]="r.serials ?? ''" (valueChange)="set(i, 'serials', $event)" placeholder="Scan or type, with a space between" [invalid]="!!errors()['lines[' + i + '].serials']" [ariaLabel]="'Serial numbers, ' + r.line.item_name" />
+                          <span class="count" [class.ok]="entered(r) === needed(r)">{{ entered(r) }} of {{ needed(r) }}</span>
                         }
                       </td>
                     }
@@ -173,6 +191,16 @@ export function receiveBody(docDate: string, vendorRef: string, rows: ReceiveRow
     .cell {
       width: 170px;
       min-width: 130px;
+    }
+    .serials {
+      min-width: 240px;
+    }
+    .count {
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+    .count.ok {
+      color: var(--success);
     }
     .chk {
       display: flex;
@@ -207,6 +235,8 @@ export class ReceivePage {
   protected readonly arriving = computed(() => this.rows().filter((r) => dec(r.qty || '0').gt(0)).length);
   protected readonly items = signal<Record<string, ItemRef>>({});
   protected readonly batches = computed(() => this.rows().some((r) => this.batch(r)));
+  protected readonly units = computed(() => this.rows().some((r) => this.serial(r)));
+  protected readonly needed = serialsNeeded;
   protected readonly duals = computed(() => this.rows().some((r) => this.items()[r.line.item_id]?.track_mode === 'dual'));
   protected readonly lineError = computed(() => Object.entries(this.errors()).find(([k]) => k.startsWith('lines'))?.[1] ?? '');
   private readonly codes = unitCodes();
@@ -237,6 +267,14 @@ export class ReceivePage {
     return this.items()[r.line.item_id]?.tracking === 'lot';
   }
 
+  protected serial(r: ReceiveRow): boolean {
+    return this.items()[r.line.item_id]?.tracking === 'serial';
+  }
+
+  protected entered(r: ReceiveRow): string {
+    return String(serialList(r.serials).length);
+  }
+
   protected unit(r: ReceiveRow): string {
     return this.codes()[r.line.entered_uom_id] ?? '';
   }
@@ -245,7 +283,7 @@ export class ReceivePage {
     this.rows.update((list) => list.map((r) => ({ ...r, qty: how === 'all' ? r.open : '' })));
   }
 
-  protected set(i: number, key: 'qty' | 'qty2' | 'lot_no' | 'expiry_date', value: string): void {
+  protected set(i: number, key: 'qty' | 'qty2' | 'serials' | 'lot_no' | 'expiry_date', value: string): void {
     this.rows.update((list) => list.map((r, j) => (j === i ? { ...r, [key]: value } : r)));
   }
 
@@ -255,6 +293,7 @@ export class ReceivePage {
     if (!this.arriving()) errors['lines'] = 'Enter the quantity received on at least one line.';
     this.rows().forEach((r, i) => {
       if (dec(r.qty || '0').gt(0) && this.items()[r.line.item_id]?.has_expiry && !r.expiry_date) errors[`lines[${i}].expiry_date`] = `${r.line.item_name}: enter the expiry date of the batch.`;
+      if (this.serial(r) && dec(r.qty || '0').gt(0) && this.entered(r) !== serialsNeeded(r)) errors[`lines[${i}].serials`] = `${r.line.item_name}: enter ${serialsNeeded(r)} serial numbers, one for each unit. ${this.entered(r)} entered.`;
     });
     if (!this.submit.check(errors)) return;
     this.submit.run(

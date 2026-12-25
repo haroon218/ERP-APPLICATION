@@ -25,7 +25,7 @@ import { loadState, today } from '../../shared/util/load';
 import { statusLabel, statusTone } from '../../shared/util/status';
 import { submitState } from '../../shared/util/submit';
 import { PrintButtonComponent, warehouseNames } from './doc-bits';
-import { Grn, GrnLine, PurchaseApi } from './purchase.api';
+import { Grn, GrnCheckLine, GrnLine, PurchaseApi } from './purchase.api';
 
 /** Where a received line stands with its quality check, in words. */
 export function checkText(l: Pick<GrnLine, 'qc_required' | 'qc_status' | 'qty_rejected'>): string {
@@ -34,14 +34,18 @@ export function checkText(l: Pick<GrnLine, 'qc_required' | 'qc_status' | 'qty_re
   return l.qc_status === 'accepted' ? 'Accepted' : l.qc_status === 'rejected' ? 'Rejected' : `${trimZeros(l.qty_rejected)} rejected`;
 }
 
-/** The accepted and rejected amounts of each waiting line; an error text when they are more than waits. */
-export function checkLines(lines: GrnLine[], rejected: Record<string, string | undefined>): { lines: { grn_line_id: string; accepted: string; rejected: string }[]; error: string } {
-  const out: { grn_line_id: string; accepted: string; rejected: string }[] = [];
+/**
+ * The accepted and rejected amounts of each waiting line; an error text when they are more than waits.
+ * Of a serial item the units themselves are ticked, so `units` says how many are rejected.
+ */
+export function checkLines(lines: GrnLine[], rejected: Record<string, string | undefined>, units: Record<string, string[] | undefined> = {}): { lines: GrnCheckLine[]; error: string } {
+  const out: GrnCheckLine[] = [];
   for (const l of lines) {
     if (!dec(l.qty_pending || '0').gt(0)) continue;
-    const bad = dec(rejected[l.id] || '0');
+    const picked = l.serials?.length ? (units[l.id] ?? []) : null;
+    const bad = picked ? dec(picked.length) : dec(rejected[l.id] || '0');
     if (bad.gt(dec(l.qty_pending))) return { lines: [], error: `${l.item_name}: only ${trimZeros(l.qty_pending)} wait for the check.` };
-    out.push({ grn_line_id: l.id, accepted: dec(l.qty_pending).minus(bad).toString(), rejected: bad.toString() });
+    out.push({ grn_line_id: l.id, accepted: dec(l.qty_pending).minus(bad).toString(), rejected: bad.toString(), ...(picked?.length ? { rejected_serials: picked } : {}) });
   }
   return { lines: out, error: '' };
 }
@@ -81,7 +85,7 @@ export function checkLines(lines: GrnLine[], rejected: Record<string, string | u
       <erp-page-header [title]="g.doc_no" [subtitle]="g.vendor_name" back="/purchase/grns" backLabel="Goods receipts">
         <erp-badge header-badge [tone]="tone(g.status)">{{ label(g.status) }}</erp-badge>
         <erp-print-button doc="purchase.grn" [id]="g.id" />
-        @if (g.status === 'posted') {
+        @if (live()) {
           @if (canPutAway) {<a erp-button routerLink="/warehouse/putaway" [queryParams]="{ grn_id: g.id }">Put away</a>}
           @if (canCancel && !anyBilled()) {<button erp-button variant="danger" type="button" data-cancel-grn (click)="askCancel()">Cancel receipt</button>}
           @if (waiting() && canCheck) {<button erp-button type="button" data-check-grn [variant]="toBill() ? 'secondary' : 'primary'" (click)="askCheck()">Quality check</button>}
@@ -92,7 +96,7 @@ export function checkLines(lines: GrnLine[], rejected: Record<string, string | u
       <div class="kpis">
         <div><b>{{ g.total_value | money }}</b><span>Stock value</span></div>
         <div><b>{{ g.doc_date | day }}</b><span>Received on</span></div>
-        <div [class.warn]="toBill() > 0" [class.good]="!toBill() && g.status === 'posted'"><b>{{ toBill() || 'None' }}</b><span>Lines not billed yet</span></div>
+        <div [class.warn]="toBill() > 0" [class.good]="!toBill() && live()"><b>{{ toBill() || 'None' }}</b><span>Lines not billed yet</span></div>
         @if (waiting()) {<div class="warn"><b>{{ waiting() }}</b><span>Lines waiting for a check</span></div>}
       </div>
 
@@ -106,7 +110,7 @@ export function checkLines(lines: GrnLine[], rejected: Record<string, string | u
               <tbody>
                 @for (l of g.lines; track l.id) {
                   <tr>
-                    <td><a [routerLink]="['/items', l.item_id]">{{ l.item_name }}</a></td>
+                    <td><a [routerLink]="['/items', l.item_id]">{{ l.item_name }}</a>@if (l.serials?.length) {<div class="serials">{{ l.serials!.join(', ') }}</div>}</td>
                     <td class="num">{{ l.qty | qty }}</td>
                     <td class="num">{{ l.qty_billed | qty }}</td>
                     <td class="num">{{ l.unit_cost | money: 2 }}</td>
@@ -135,8 +139,22 @@ export function checkLines(lines: GrnLine[], rejected: Record<string, string | u
             <tr>
               <td>{{ l.item_name }}</td>
               <td class="num">{{ l.qty_pending | qty }}</td>
-              <td class="cell"><erp-decimal-input [compact]="true" [value]="rejected()[l.id] ?? ''" (valueChange)="reject(l.id, $event)" [precision]="6" [ariaLabel]="'Rejected, ' + l.item_name" /></td>
+              <td class="cell">
+                @if (l.serials?.length) {<div class="num">{{ (units()[l.id] ?? []).length }}</div>} @else {
+                <erp-decimal-input [compact]="true" [value]="rejected()[l.id] ?? ''" (valueChange)="reject(l.id, $event)" [precision]="6" [ariaLabel]="'Rejected, ' + l.item_name" />
+                }
+              </td>
             </tr>
+            @if (l.serials?.length) {
+              <tr>
+                <td colspan="3">
+                  <span class="muted">Tick the rejected units</span>
+                  <div class="ticks">
+                    @for (n of l.serials; track n) {<label><input type="checkbox" [checked]="units()[l.id]?.includes(n)" (change)="tick(l.id, n)" /> {{ n }}</label>}
+                  </div>
+                </td>
+              </tr>
+            }
           }
         </tbody>
       </table>
@@ -164,6 +182,22 @@ export function checkLines(lines: GrnLine[], rejected: Record<string, string | u
     }
     .cell {
       width: 140px;
+    }
+    .serials {
+      font-size: 12.5px;
+      color: var(--text-muted);
+      overflow-wrap: anywhere;
+    }
+    .ticks {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0 var(--sp-4);
+    }
+    .ticks label {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--sp-2);
+      min-height: 36px;
     }
     .more {
       display: inline-block;
@@ -195,10 +229,12 @@ export class GrnPage {
   private readonly places = warehouseNames();
   private readonly lines = computed(() => this.grn.data()?.lines ?? []);
   protected readonly pending = computed(() => this.lines().filter((l) => dec(l.qty_pending || '0').gt(0)));
-  protected readonly waiting = computed(() => (this.grn.data()?.status === 'posted' ? this.pending().length : 0));
+  /** In stock: posted, or with lines that still wait for the quality check. */
+  protected readonly live = computed(() => ['posted', 'qc_pending'].includes(this.grn.data()?.status ?? ''));
+  protected readonly waiting = computed(() => (this.live() ? this.pending().length : 0));
   protected readonly checked = computed(() => this.lines().some((l) => l.qc_required));
   protected readonly toBill = computed(() =>
-    this.grn.data()?.status === 'posted' ? this.lines().filter((l) => dec(l.qty).minus(sum([l.qty_billed, l.qty_rejected || '0', l.qty_pending || '0'])).gt(0)).length : 0,
+    this.live() ? this.lines().filter((l) => dec(l.qty).minus(sum([l.qty_billed, l.qty_rejected || '0', l.qty_pending || '0'])).gt(0)).length : 0,
   );
   protected readonly anyBilled = computed(() => this.lines().some((l) => dec(l.qty_billed).gt(0)));
   protected readonly facts = computed<[string, string][]>(() => {
@@ -215,6 +251,8 @@ export class GrnPage {
   protected readonly checkOpen = signal(false);
   protected readonly cancelOpen = signal(false);
   protected readonly rejected = signal<Record<string, string | undefined>>({});
+  /** Rejected units of serial items, by line. */
+  protected readonly units = signal<Record<string, string[] | undefined>>({});
   protected readonly reason = signal('');
   protected readonly date = signal(today());
 
@@ -233,15 +271,23 @@ export class GrnPage {
     this.rejected.update((r) => ({ ...r, [id]: v }));
   }
 
+  protected tick(line: string, serial: string): void {
+    this.units.update((u) => {
+      const now = u[line] ?? [];
+      return { ...u, [line]: now.includes(serial) ? now.filter((s) => s !== serial) : [...now, serial] };
+    });
+  }
+
   protected askCheck(): void {
     this.submit.reset();
     this.rejected.set({});
+    this.units.set({});
     this.reason.set('');
     this.checkOpen.set(true);
   }
 
   protected saveCheck(): void {
-    const r = checkLines(this.lines(), this.rejected());
+    const r = checkLines(this.lines(), this.rejected(), this.units());
     if (!this.submit.check(r.error ? { lines: r.error } : {})) return;
     this.submit.run(
       (key) => this.api.checkGrn(this.id(), { doc_date: today(), reason: opt(this.reason()), lines: r.lines }, key),
