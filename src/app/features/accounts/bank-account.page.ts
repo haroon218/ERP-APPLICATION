@@ -1,225 +1,152 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { AuthStore } from '../../core/auth/auth.store';
-import { toProblem } from '../../core/errors/problem';
-import { ToastService } from '../../core/notify/toast.service';
+import { ContextStore } from '../../core/context/context.store';
 import { MoneyPipe } from '../../shared/pipes/format.pipes';
-import { BadgeComponent, ButtonComponent, CardComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent, SkeletonComponent, TabsComponent } from '../../shared/ui';
-import { dateOnly } from '../../shared/util/dates';
-import { formatMoney } from '../../shared/util/decimal';
+import { BadgeComponent, ButtonComponent, CardComponent, EmptyStateComponent, ErrorStateComponent, IconComponent, PageHeaderComponent, SkeletonComponent, TabsComponent } from '../../shared/ui';
+import { dateOnly, monthRange } from '../../shared/util/dates';
 import { loadState, today } from '../../shared/util/load';
-import { AccountRow, BankAccount, BankRegister, LedgerApi, Reconciliation, StatementLineRow, matchCandidates, postingAccounts } from './ledger.api';
+import { printTable } from '../reports/print-table';
+import { BankFormComponent, moneyKind } from './bank-form';
+import { BankAccount, BankRegister, LedgerApi } from './ledger.api';
+import { PeriodPickerComponent } from './period-picker';
+import { ReconcileComponent } from './reconcile';
+import { sheetPrint } from './sheet';
+import { StatementLinesComponent } from './statement-lines';
+import { LINKS } from '../reports/link-style';
+
+type Tab = 'register' | 'reconcile' | 'lines';
 
 /**
- * One cash or bank account: its register (every movement with a running balance) and, for a bank,
- * reconciliation against the bank's statement: import the CSV, match lines (automatically, or one by
- * one), post bank charges and profit straight from a statement line, and see the difference fall to zero.
+ * One cash or bank account: its register (every movement with a running balance) and, for a bank or a
+ * wallet, reconciliation against the bank's statement and the statement lines imported so far.
  */
 @Component({
   selector: 'erp-bank-account-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, MoneyPipe, BadgeComponent, ButtonComponent, CardComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent, SkeletonComponent, TabsComponent],
+  imports: [RouterLink, MoneyPipe, BadgeComponent, ButtonComponent, CardComponent, EmptyStateComponent, ErrorStateComponent, IconComponent, PageHeaderComponent, SkeletonComponent, TabsComponent, BankFormComponent, PeriodPickerComponent, ReconcileComponent, StatementLinesComponent],
   template: `
-    <erp-page-header [title]="acc()?.name ?? 'Account'" [subtitle]="acc() ? 'Balance in the books ' + money(acc()!.balance) : ''">
-      <a erp-button routerLink="/accounts/bank">All accounts</a>
+    <erp-page-header [title]="acc.data()?.name ?? 'Account'" [subtitle]="about()" back="/accounts/bank" backLabel="Bank and cash">
+      @if (acc.data(); as a) {
+        <erp-badge header-badge tone="neutral">{{ kind(a.kind) }}</erp-badge>
+      }
+      @if (acc.data() && canEdit) {
+        <button erp-button type="button" (click)="form.set(true)">Change details</button>
+      }
     </erp-page-header>
-    <erp-tabs [tabs]="tabs" [active]="tab()" (activeChange)="tab.set($any($event))" />
-
-    @if (tab() === 'register') {
-      <erp-card>
-        <div class="bar">
-          <erp-form-field label="From"><erp-input type="date" [(value)]="from" ariaLabel="From date" /></erp-form-field>
-          <erp-form-field label="To"><erp-input type="date" [(value)]="to" ariaLabel="To date" /></erp-form-field>
-        </div>
-        @if (reg.error(); as err) {
-          <erp-error-state [problem]="err" (retry)="loadRegister()" />
-        } @else if (reg.loading() || !reg.data()) {
-          <erp-skeleton [lines]="6" height="28px" />
-        } @else {
-          @let d = reg.data()!;
-          <table class="erp-table" aria-label="Register">
-            <thead><tr><th>Date</th><th>Journal</th><th>Note</th><th>From / to</th><th>Cheque</th><th class="num">Money in</th><th class="num">Money out</th><th class="num">Balance</th><th>Bank</th></tr></thead>
-            <tbody>
-              <tr class="sub"><td colspan="7">Opening balance</td><td class="num">{{ d.opening_balance | money }}</td><td></td></tr>
-              @for (r of d.items; track r.line_id) {
-                <tr>
-                  <td>{{ day(r.date) }}</td>
-                  <td><a [routerLink]="['/accounts/journals', r.journal_id]">{{ r.doc_no }}</a></td>
-                  <td>{{ r.memo }}</td>
-                  <td>{{ r.party_name ?? '' }}</td>
-                  <td>{{ r.cheque_no }}</td>
-                  <td class="num">{{ r.debit === '0' ? '' : (r.debit | money) }}</td>
-                  <td class="num">{{ r.credit === '0' ? '' : (r.credit | money) }}</td>
-                  <td class="num">{{ r.balance | money }}</td>
-                  <td>@if (r.cleared) {<erp-badge tone="success">Cleared</erp-badge>}</td>
-                </tr>
-              }
-            </tbody>
-            <tfoot><tr><th colspan="5">Closing balance</th><th class="num">{{ d.period_debit | money }}</th><th class="num">{{ d.period_credit | money }}</th><th class="num">{{ d.closing_balance | money }}</th><th></th></tr></tfoot>
-          </table>
-        }
-      </erp-card>
+    @if (acc.error(); as err) {
+      <erp-error-state [problem]="err" (retry)="loadAccount()" />
     } @else {
-      <erp-card title="Bank statement">
-        <div class="bar">
-          <erp-form-field label="Statement up to"><erp-input type="date" [(value)]="asOf" ariaLabel="Reconcile as of" /></erp-form-field>
-          @if (canImport) {
-            <erp-form-field label="Dates in the file">
-              <erp-select [options]="dateFormats" [value]="dateFormat()" (valueChange)="dateFormat.set($event ?? '')" ariaLabel="Date format" />
-            </erp-form-field>
-            <erp-form-field label="Statement file (CSV)" hint="The CSV your bank's internet banking exports.">
-              <input type="file" accept=".csv,text/csv" (change)="upload($any($event.target))" aria-label="Statement file" />
-            </erp-form-field>
-            <div class="go"><button erp-button type="button" [loading]="busy()" (click)="autoMatch()">Match automatically</button></div>
-          }
-        </div>
-        @if (rec.error(); as err) {
-          <erp-error-state [problem]="err" (retry)="loadRec()" />
-        } @else if (rec.loading() || !rec.data()) {
-          <erp-skeleton [lines]="6" height="28px" />
-        } @else {
-          @let r = rec.data()!;
-          <div class="two">
-            <table class="erp-table" aria-label="Bank side">
-              <tbody>
-                <tr><td>Balance as per bank statement</td><td class="num">{{ r.statement_balance | money }}</td></tr>
-                <tr><td>Add: deposits not yet in the bank</td><td class="num">{{ r.deposits_in_transit | money }}</td></tr>
-                <tr><td>Less: cheques not yet presented</td><td class="num">{{ r.outstanding_payments | money }}</td></tr>
-              </tbody>
-              <tfoot><tr><th>Adjusted bank balance</th><th class="num">{{ r.adjusted_bank_balance | money }}</th></tr></tfoot>
-            </table>
-            <table class="erp-table" aria-label="Book side">
-              <tbody>
-                <tr><td>Balance as per books</td><td class="num">{{ r.book_balance | money }}</td></tr>
-                <tr><td>Add: money in not yet entered</td><td class="num">{{ r.unrecorded_receipts | money }}</td></tr>
-                <tr><td>Less: charges not yet entered</td><td class="num">{{ r.unrecorded_payments | money }}</td></tr>
-              </tbody>
-              <tfoot><tr><th>Adjusted book balance</th><th class="num">{{ r.adjusted_book_balance | money }}</th></tr></tfoot>
-            </table>
-          </div>
-          <p class="state">
-            @if (r.reconciled) {
-              <erp-badge tone="success">Reconciled</erp-badge>
-            } @else {
-              <erp-badge tone="warning">Difference {{ r.difference | money }}</erp-badge>
-            }
-          </p>
+      @if (tabs().length > 1) {
+        <erp-tabs [tabs]="tabs()" [active]="tab()" (activeChange)="go($event)" />
+      }
+      @switch (tab()) {
+        @case ('reconcile') {
+          <erp-reconcile [id]="id()" (changed)="loadAccount()" />
         }
-      </erp-card>
-      @if (rec.data(); as r) {
-        <erp-card title="Statement lines not matched" [flush]="true">
-          @if (!r.unmatched_statement_lines.length) {
-            <p class="muted pad">Every imported line is matched.</p>
-          } @else {
-            <table class="erp-table" aria-label="Unmatched statement lines">
-              <thead><tr><th>Date</th><th>Description</th><th>Reference</th><th class="num">Amount</th><th>Match to the books</th><th>Or post it to</th></tr></thead>
-              <tbody>
-                @for (s of r.unmatched_statement_lines; track s.id) {
-                  <tr>
-                    <td>{{ day(s.txn_date) }}</td>
-                    <td>{{ s.description }}</td>
-                    <td>{{ s.reference }}</td>
-                    <td class="num">{{ s.amount | money }}</td>
-                    <td>
-                      @if (candidates(s).length) {
-                        <erp-select [options]="candidates(s)" [value]="null" (valueChange)="match(s, $event)" [compact]="true" placeholder="Pick the entry" [ariaLabel]="'Match ' + s.description" />
-                      } @else {
-                        <span class="muted">No entry of this amount</span>
-                      }
-                    </td>
-                    <td>
-                      @if (canPost) {
-                        <erp-select [options]="accounts()" [value]="null" (valueChange)="post(s, $event)" [compact]="true" placeholder="Bank charges, profit…" [ariaLabel]="'Post ' + s.description" />
-                      }
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
-          }
-        </erp-card>
-        <erp-card title="Entries in the books not on the statement yet" [flush]="true">
-          @if (!r.uncleared_book_lines.length) {
-            <p class="muted pad">Nothing outstanding.</p>
-          } @else {
-            <table class="erp-table" aria-label="Uncleared book lines">
-              <thead><tr><th>Date</th><th>Journal</th><th>Note</th><th class="num">Amount</th></tr></thead>
-              <tbody>
-                @for (b of r.uncleared_book_lines; track b.line_id) {
-                  <tr><td>{{ day(b.date) }}</td><td><a [routerLink]="['/accounts/journals', b.journal_id]">{{ b.doc_no }}</a></td><td>{{ b.memo }}</td><td class="num">{{ b.amount | money }}</td></tr>
-                }
-              </tbody>
-            </table>
-          }
-        </erp-card>
+        @case ('lines') {
+          <erp-statement-lines [id]="id()" />
+        }
+        @default {
+          <div class="kpis">
+            <div><b>{{ acc.data()?.balance ?? '0' | money }}</b><span>Balance in the books today</span></div>
+            <div><b>{{ reg.data()?.opening_balance ?? '0' | money }}</b><span>Opening, {{ from() }}</span></div>
+            <div class="good"><b>{{ reg.data()?.period_debit ?? '0' | money }}</b><span>Money in</span></div>
+            <div><b>{{ reg.data()?.period_credit ?? '0' | money }}</b><span>Money out</span></div>
+            <div><b>{{ reg.data()?.closing_balance ?? '0' | money }}</b><span>Closing, {{ to() }}</span></div>
+          </div>
+          <erp-card [flush]="true">
+            <div class="toolbar">
+              <erp-period-picker [(from)]="from" [(to)]="to" />
+              <button class="end" erp-button size="sm" type="button" [disabled]="!reg.data()?.items?.length" (click)="print()"><erp-icon name="print" [size]="15" /> Print</button>
+            </div>
+            @if (reg.error(); as err) {
+              <erp-error-state [problem]="err" (retry)="loadRegister()" />
+            } @else if (!reg.data()) {
+              <div class="pad"><erp-skeleton [lines]="6" height="28px" /></div>
+            } @else if (!reg.data()!.items.length) {
+              <erp-empty-state title="No money moved in these dates" message="Choose another period. Receipts, payments and expenses paid from this account show here." />
+            } @else {
+              @let d = reg.data()!;
+              <div class="scroll">
+                <table class="erp-table" aria-label="Register">
+                  <thead>
+                    <tr><th>Date</th><th>Journal</th><th>What for</th><th>From or to</th><th class="num">Money in</th><th class="num">Money out</th><th class="num">Balance</th><th>Bank</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr class="open"><td colspan="6">Opening balance</td><td class="num">{{ d.opening_balance | money }}</td><td></td></tr>
+                    @for (r of d.items; track r.line_id) {
+                      <tr>
+                        <td>{{ day(r.date) }}</td>
+                        <td><a [routerLink]="['/accounts/journals', r.journal_id]">{{ r.doc_no }}</a></td>
+                        <td>{{ r.memo }}{{ r.cheque_no ? ' · cheque ' + r.cheque_no : '' }}</td>
+                        <td>{{ r.party_name ?? '' }}</td>
+                        <td class="num">{{ r.debit === '0' ? '' : (r.debit | money) }}</td>
+                        <td class="num">{{ r.credit === '0' ? '' : (r.credit | money) }}</td>
+                        <td class="num">{{ r.balance | money }}</td>
+                        <td>@if (r.cleared) {<erp-badge tone="success">Cleared</erp-badge>}</td>
+                      </tr>
+                    }
+                  </tbody>
+                  <tfoot><tr><th colspan="4">Closing balance</th><th class="num">{{ d.period_debit | money }}</th><th class="num">{{ d.period_credit | money }}</th><th class="num">{{ d.closing_balance | money }}</th><th></th></tr></tfoot>
+                </table>
+              </div>
+            }
+          </erp-card>
+        }
       }
     }
+    <erp-bank-form [account]="acc.data()" [(visible)]="form" (saved)="loadAccount()" />
   `,
-  styles: `
-    .bar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--sp-4);
-      align-items: flex-end;
-      margin-bottom: var(--sp-4);
-    }
-    .go {
-      padding-bottom: 22px;
-    }
-    .two {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: var(--sp-5);
-    }
-    .sub td {
-      font-weight: 500;
-    }
-    .state {
-      margin: var(--sp-3) 0 0;
-    }
+  styles: [
+    LINKS,
+    `
     .pad {
-      padding: var(--sp-3);
-      margin: 0;
+      padding: var(--sp-4);
+    }
+    .scroll {
+      overflow-x: auto;
+    }
+    table {
+      min-width: 900px;
+    }
+    .open td {
+      font-weight: 550;
     }
   `,
+  ],
 })
 export class BankAccountPage {
   private readonly api = inject(LedgerApi);
-  private readonly toast = inject(ToastService);
+  private readonly router = inject(Router);
+  private readonly ctx = inject(ContextStore);
   private readonly auth = inject(AuthStore);
-  protected readonly canImport = this.auth.can('acct.bank_reconciliation.create');
-  protected readonly canPost = this.auth.can('acct.bank_reconciliation.post');
+  protected readonly canEdit = this.auth.can('acct.bank_account.edit');
+  protected readonly kind = moneyKind;
 
   readonly id = input.required<string>();
+  readonly tabParam = input<string | undefined>(undefined, { alias: 'tab' });
 
-  protected readonly tabs = [
-    { id: 'register', label: 'Register' },
-    { id: 'reconcile', label: 'Reconcile with the bank' },
-  ];
-  protected readonly tab = signal<'register' | 'reconcile'>('register');
-  protected readonly dateFormats = [
-    { value: '', label: 'Detect' },
-    { value: 'DD/MM/YYYY', label: '31/01/2027' },
-    { value: 'YYYY-MM-DD', label: '2027-01-31' },
-    { value: 'MM/DD/YYYY', label: '01/31/2027' },
-    { value: 'DD-MON-YYYY', label: '31-Jan-2027' },
-  ];
-  protected readonly dateFormat = signal('');
-  protected readonly from = signal(`${today().slice(0, 7)}-01`);
-  protected readonly to = signal(today());
-  protected readonly asOf = signal(today());
-  protected readonly busy = signal(false);
-  protected readonly acc = signal<BankAccount | null>(null);
+  protected readonly acc = loadState<BankAccount>();
   protected readonly reg = loadState<BankRegister>();
-  protected readonly rec = loadState<Reconciliation>();
-  private readonly chart = loadState<AccountRow[]>([]);
-  protected readonly accounts = computed(() => postingAccounts((this.chart.data() ?? []).filter((a) => a.type === 'expense' || a.type === 'income')));
+  protected readonly form = signal(false);
+  protected readonly from = signal(monthRange(today()).from);
+  protected readonly to = signal(today());
+  /** Cash has no statement to agree with. */
+  protected readonly tabs = computed(() => {
+    const rec = this.acc.data() && this.acc.data()!.kind !== 'cash' && this.auth.can('acct.bank_reconciliation.view');
+    return [{ id: 'register', label: 'Register' }, ...(rec ? [{ id: 'reconcile', label: 'Reconcile' }, { id: 'lines', label: 'Statement lines' }] : [])];
+  });
+  protected readonly tab = computed<Tab>(() => (this.tabs().some((t) => t.id === this.tabParam()) ? (this.tabParam() as Tab) : 'register'));
+  protected readonly about = computed(() => {
+    const a = this.acc.data();
+    return a ? [a.bank_name, a.branch_name, a.account_number, a.iban].filter(Boolean).join(' · ') || `Account ${a.code}` : '';
+  });
 
   constructor() {
-    this.chart.run(this.api.chart(false));
     effect(() => {
-      const id = this.id();
-      untracked(() => this.api.banks().subscribe({ next: (all) => this.acc.set(all.find((a) => a.id === id) ?? null), error: () => undefined }));
+      this.id();
+      untracked(() => this.loadAccount());
     });
     effect(() => {
       this.id();
@@ -227,81 +154,44 @@ export class BankAccountPage {
       this.to();
       if (this.tab() === 'register') untracked(() => this.loadRegister());
     });
-    effect(() => {
-      this.id();
-      this.asOf();
-      if (this.tab() === 'reconcile') untracked(() => this.loadRec());
-    });
+  }
+
+  protected loadAccount(): void {
+    this.acc.run(this.api.bank(this.id()));
   }
 
   protected loadRegister(): void {
-    this.reg.run(this.api.register(this.id(), this.from(), this.to()));
+    if (this.from() && this.to()) this.reg.run(this.api.register(this.id(), this.from(), this.to()));
   }
 
-  protected loadRec(): void {
-    this.rec.run(this.api.reconciliation(this.id(), this.asOf()));
-  }
-
-  protected money(v: string): string {
-    return formatMoney(v);
+  protected go(tab: string): void {
+    void this.router.navigate([], { queryParams: { tab } });
   }
 
   protected day(s: string | null): string {
     return dateOnly(s);
   }
 
-  protected candidates(s: StatementLineRow): { value: string; label: string }[] {
-    return matchCandidates(s, this.rec.data()?.uncleared_book_lines ?? []).map((b) => ({ value: b.line_id, label: `${dateOnly(b.date)} · ${b.doc_no}${b.memo ? ' · ' + b.memo : ''}` }));
-  }
-
-  protected upload(el: HTMLInputElement): void {
-    const file = el.files?.[0];
-    if (!file) return;
-    this.busy.set(true);
-    file.text().then((csv) =>
-      this.api.importStatement(this.id(), file.name, csv, this.dateFormat()).subscribe({
-        next: (r) => {
-          this.busy.set(false);
-          el.value = '';
-          this.toast.success(`${r.lines} lines imported`, `${r.matched} matched${r.duplicates ? `, ${r.duplicates} already imported` : ''}`);
-          this.loadRec();
-        },
-        error: (e: unknown) => {
-          this.busy.set(false);
-          this.toast.problem(toProblem(e));
-        },
-      }),
+  protected print(): void {
+    const d = this.reg.data()!;
+    const n = (label: string): { label: string; num: true } => ({ label, num: true });
+    printTable(
+      sheetPrint(
+        [
+          {
+            label: 'Register',
+            columns: [{ label: 'Date' }, { label: 'Journal' }, { label: 'What for' }, { label: 'From or to' }, n('Money in'), n('Money out'), n('Balance')],
+            rows: [
+              { kind: 'sub', cells: ['Opening balance', null, null, null, null, null, d.opening_balance] },
+              ...d.items.map((r) => ({ kind: 'line' as const, cells: [dateOnly(r.date), r.doc_no, r.memo, r.party_name, r.debit, r.credit, r.balance] })),
+              { kind: 'total', cells: ['Closing balance', null, null, null, d.period_debit, d.period_credit, d.closing_balance] },
+            ],
+          },
+        ],
+        this.acc.data()?.name ?? 'Register',
+        `${this.from()} to ${this.to()}`,
+        this.ctx.company()?.name ?? '',
+      ),
     );
-  }
-
-  protected autoMatch(): void {
-    this.busy.set(true);
-    this.api.autoMatch(this.id()).subscribe({
-      next: (r) => {
-        this.busy.set(false);
-        this.toast.success(`${r.matched} lines matched`);
-        this.loadRec();
-      },
-      error: (e: unknown) => {
-        this.busy.set(false);
-        this.toast.problem(toProblem(e));
-      },
-    });
-  }
-
-  protected match(s: StatementLineRow, lineId: string | null): void {
-    if (!lineId) return;
-    this.api.match(s.id, lineId).subscribe({ next: () => this.loadRec(), error: (e: unknown) => this.toast.problem(toProblem(e)) });
-  }
-
-  protected post(s: StatementLineRow, accountId: string | null): void {
-    if (!accountId) return;
-    this.api.postStatementLine(s.id, accountId, s.description).subscribe({
-      next: () => {
-        this.toast.success('Posted and matched');
-        this.loadRec();
-      },
-      error: (e: unknown) => this.toast.problem(toProblem(e)),
-    });
   }
 }

@@ -1,30 +1,52 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
-import { Router } from '@angular/router';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
 import { AuthStore } from '../../core/auth/auth.store';
-import { toProblem } from '../../core/errors/problem';
-import { ToastService } from '../../core/notify/toast.service';
-import { ButtonComponent, CardComponent, DialogComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent } from '../../shared/ui';
+import { ContextStore } from '../../core/context/context.store';
+import { MoneyPipe } from '../../shared/pipes/format.pipes';
+import { ButtonComponent, CardComponent, PageHeaderComponent } from '../../shared/ui';
 import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
+import { dec, sum, toFixed } from '../../shared/util/decimal';
 import { loadState } from '../../shared/util/load';
-import { BankAccount, LedgerApi, bankProblem } from './ledger.api';
+import { BankFormComponent, moneyKind } from './bank-form';
+import { BankAccount, LedgerApi } from './ledger.api';
 
-export const MONEY_KINDS = [
-  { value: 'cash', label: 'Cash box' },
-  { value: 'bank', label: 'Bank account' },
-  { value: 'wallet', label: 'Mobile wallet (JazzCash, Easypaisa)' },
-];
+/** Money in the books by kind of account: cash, bank, wallet; kinds not in use are left out. */
+export function moneyTotals(accounts: BankAccount[]): { label: string; total: string; n: number }[] {
+  return [
+    { kind: 'cash', label: 'In cash boxes' },
+    { kind: 'bank', label: 'At banks' },
+    { kind: 'wallet', label: 'In wallets' },
+  ]
+    .map((k) => ({ ...k, of: accounts.filter((a) => a.kind === k.kind) }))
+    .filter((k) => k.of.length)
+    .map((k) => ({ label: k.label, n: k.of.length, total: toFixed(sum(k.of.map((a) => a.balance)), 2) }));
+}
 
 /** Accounts → Bank and cash: every cash box, bank account and wallet with its balance. A row opens its register. */
 @Component({
   selector: 'erp-bank-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [ButtonComponent, CardComponent, DialogComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent, DataGridComponent],
+  imports: [RouterLink, MoneyPipe, ButtonComponent, CardComponent, PageHeaderComponent, DataGridComponent, BankFormComponent],
   template: `
     <erp-page-header title="Bank and cash" subtitle="Cash boxes, bank accounts and wallets, with their balance in the books">
+      @if (canCheques) {
+        <a erp-button routerLink="/accounts/cheques">Cheques</a>
+      }
       @if (canCreate) {
-        <button erp-button variant="primary" type="button" (click)="add()">Add account</button>
+        <button erp-button variant="primary" type="button" (click)="form.set(true)">Add account</button>
       }
     </erp-page-header>
+    @if (list.data()?.length) {
+      <div class="kpis">
+        <div><b>{{ all() | money }}</b><span>Money in the business</span></div>
+        @for (t of totals(); track t.label) {
+          <div><b>{{ t.total | money }}</b><span>{{ t.label }}</span></div>
+        }
+        @if (minus()) {
+          <div class="bad"><b>{{ minus() }}</b><span>Below zero</span></div>
+        }
+      </div>
+    }
     <erp-card [flush]="true">
       <erp-data-grid
         [columns]="columns"
@@ -37,120 +59,44 @@ export const MONEY_KINDS = [
         (rowClick)="open($event)"
       />
     </erp-card>
-
-    <erp-dialog title="New bank or cash account" [(visible)]="dialog" width="600px">
-      <div class="form">
-        <erp-form-field label="Kind" [required]="true">
-          <erp-select [options]="kinds" [value]="kind()" (valueChange)="kind.set($event)" ariaLabel="Kind" />
-        </erp-form-field>
-        <erp-form-field label="Short code" [required]="true" hint="e.g. MCB-1">
-          <erp-input [(value)]="code" ariaLabel="Code" />
-        </erp-form-field>
-        <erp-form-field label="Name" [required]="true" hint="As staff will see it, e.g. MCB current account">
-          <erp-input [(value)]="name" ariaLabel="Name" />
-        </erp-form-field>
-        @if (kind() === 'bank') {
-          <erp-form-field label="Bank"><erp-input [(value)]="bankName" ariaLabel="Bank name" /></erp-form-field>
-          <erp-form-field label="Account title"><erp-input [(value)]="title" ariaLabel="Account title" /></erp-form-field>
-          <erp-form-field label="Account number"><erp-input [(value)]="number" ariaLabel="Account number" /></erp-form-field>
-          <erp-form-field label="IBAN"><erp-input [(value)]="iban" ariaLabel="IBAN" /></erp-form-field>
-        }
-        @if (problem(); as msg) {
-          <p class="err" role="alert">{{ msg }}</p>
-        }
-      </div>
-      <div dialog-footer>
-        <button erp-button type="button" (click)="dialog.set(false)">Close</button>
-        <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">Save</button>
-      </div>
-    </erp-dialog>
-  `,
-  styles: `
-    .form {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: var(--sp-3) var(--sp-4);
-    }
-    .err {
-      grid-column: 1 / -1;
-      color: var(--danger);
-      font-size: 13px;
-      margin: 0;
-    }
+    <erp-bank-form [(visible)]="form" (saved)="load()" />
   `,
 })
 export class BankPage {
   private readonly api = inject(LedgerApi);
   private readonly router = inject(Router);
-  private readonly toast = inject(ToastService);
-  protected readonly canCreate = inject(AuthStore).can('acct.bank_account.create');
-  protected readonly kinds = MONEY_KINDS;
+  private readonly ctx = inject(ContextStore);
+  private readonly auth = inject(AuthStore);
+  protected readonly canCreate = this.auth.can('acct.bank_account.create');
+  protected readonly canCheques = this.auth.can('acct.cheque.view');
 
   protected readonly list = loadState<BankAccount[]>();
-  protected readonly dialog = signal(false);
-  protected readonly kind = signal<string | null>('bank');
-  protected readonly code = signal('');
-  protected readonly name = signal('');
-  protected readonly bankName = signal('');
-  protected readonly title = signal('');
-  protected readonly number = signal('');
-  protected readonly iban = signal('');
-  protected readonly saving = signal(false);
-  protected readonly problem = signal<string | null>(null);
+  protected readonly form = signal(false);
+  protected readonly totals = computed(() => moneyTotals(this.list.data() ?? []));
+  protected readonly all = computed(() => toFixed(sum((this.list.data() ?? []).map((a) => a.balance)), 2));
+  protected readonly minus = computed(() => (this.list.data() ?? []).filter((a) => dec(a.balance).lt(0)).length);
 
   protected readonly columns: GridColumn<BankAccount>[] = [
-    { field: 'code', header: 'Code', width: '110px' },
     { field: 'name', header: 'Account' },
-    { field: 'kind', header: 'Kind', width: '150px', format: (a) => MONEY_KINDS.find((k) => k.value === a.kind)?.label.split(' (')[0] ?? a.kind },
-    { field: 'bank_name', header: 'Bank', width: '160px' },
-    { field: 'account_number', header: 'Number', width: '180px' },
-    { field: 'balance', header: 'Balance', type: 'money', width: '150px' },
+    { field: 'kind', header: 'Kind', width: '150px', format: (a) => moneyKind(a.kind) },
+    { field: 'bank_name', header: 'Bank and number', format: (a) => [a.bank_name, a.account_number].filter(Boolean).join(' · ') },
+    { field: 'code', header: 'Code', width: '110px' },
+    { field: 'is_active', header: 'Status', type: 'badge', width: '110px', format: (a) => (a.is_active ? '' : 'Not used') },
+    { field: 'balance', header: 'Balance', type: 'money', width: '170px' },
   ];
 
   constructor() {
-    this.load();
+    effect(() => {
+      this.ctx.companyId();
+      untracked(() => this.load());
+    });
   }
 
   protected load(): void {
     this.list.run(this.api.banks());
   }
 
-  protected add(): void {
-    for (const s of [this.code, this.name, this.bankName, this.title, this.number, this.iban]) s.set('');
-    this.kind.set('bank');
-    this.problem.set(null);
-    this.dialog.set(true);
-  }
-
   protected open(a: BankAccount): void {
     void this.router.navigate(['/accounts/bank', a.id]);
-  }
-
-  protected save(): void {
-    const msg = bankProblem({ code: this.code(), name: this.name(), kind: this.kind() });
-    this.problem.set(msg);
-    if (msg || this.saving()) return;
-    this.saving.set(true);
-    const bank = this.kind() === 'bank';
-    this.api
-      .saveBank(null, {
-        code: this.code().trim(),
-        name: this.name().trim(),
-        kind: this.kind()!,
-        ...(bank ? { bank_name: this.bankName().trim(), account_title: this.title().trim(), account_number: this.number().trim(), iban: this.iban().trim() } : {}),
-      })
-      .subscribe({
-        next: (a) => {
-          this.saving.set(false);
-          this.dialog.set(false);
-          this.toast.success(`${a.name} added`);
-          this.load();
-        },
-        error: (e: unknown) => {
-          this.saving.set(false);
-          const p = toProblem(e);
-          this.problem.set(p.detail ?? p.title);
-        },
-      });
   }
 }

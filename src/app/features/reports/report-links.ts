@@ -25,6 +25,8 @@ const DOCS: Record<string, (id: string) => AppLink> = {
   'mfg.work_order': (id) => ({ route: `/make/work-orders/${id}` }),
   'acct.expense': (id) => ({ route: `/accounts/expenses/${id}` }),
   'acct.journal': (id) => ({ route: `/accounts/journals/${id}` }),
+  'acct.cheque': (id) => ({ route: `/accounts/cheques/${id}` }),
+  'mfg.subcontract': () => ({ route: '/make/subcontracting' }),
   'payroll.payslip': (id) => ({ route: `/payroll/payslips/${id}` }),
   'payroll.run': (id) => ({ route: `/payroll/runs/${id}` }),
   'wms.count': (id) => ({ route: `/warehouse/counts/${id}` }),

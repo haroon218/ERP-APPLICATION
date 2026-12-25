@@ -1,14 +1,22 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { Router } from '@angular/router';
 import { ContextStore } from '../../core/context/context.store';
+import { ToastService } from '../../core/notify/toast.service';
 import { MoneyPipe } from '../../shared/pipes/format.pipes';
-import { CardComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent, SkeletonComponent, TabsComponent } from '../../shared/ui';
-import { dateOnly } from '../../shared/util/dates';
-import { dec, toFixed } from '../../shared/util/decimal';
+import { AutocompleteComponent, BadgeComponent, ButtonComponent, CardComponent, EmptyStateComponent, ErrorStateComponent, IconComponent, InputComponent, PageHeaderComponent, SkeletonComponent, TabsComponent } from '../../shared/ui';
+import { addDays } from '../../shared/util/dates';
+import { dec, percent } from '../../shared/util/decimal';
+import { csvName, saveText } from '../../shared/util/download';
 import { loadState, today } from '../../shared/util/load';
-import { AccountRow, BalanceSheet, CashBook, GeneralLedger, LedgerApi, ProfitLoss, Section, TrialBalance, postingAccounts } from './ledger.api';
+import { printTable } from '../reports/print-table';
+import { accountCode, accountSearch, accountText } from './account-pick';
+import { AccountRow, BalanceSheet, CashBook, GeneralLedger, LedgerApi, ProfitLoss, TrialBalance } from './ledger.api';
+import { PeriodPickerComponent } from './period-picker';
+import { Sheet, SheetComponent, sheetCsv, sheetPrint } from './sheet';
+import { balanceSheets, cashBookSheet, ledgerSheet, previousPeriod, profitLossSheet, trialBalanceSheet } from './statement-sheets';
+import { LINKS } from '../reports/link-style';
 
-type Tab = 'tb' | 'pl' | 'bs' | 'gl' | 'cash';
+type Tab = 'pl' | 'bs' | 'tb' | 'gl' | 'cash';
 
 /** The first day of the year a date falls in (a calendar-year default for the from date). */
 export function yearStart(d: string): string {
@@ -16,276 +24,261 @@ export function yearStart(d: string): string {
 }
 
 /**
- * Accounts → Financial statements: trial balance, profit and loss, balance sheet, the ledger of one
- * account and the cash and bank book. Each reads the posted journals as of the dates chosen.
+ * Accounts → Financial statements: profit and loss, balance sheet, trial balance, the ledger of one
+ * account and the cash and bank book. Each reads the posted journals; every account line opens its
+ * ledger for the same dates. Profit and loss and the balance sheet compare with the period before.
  */
 @Component({
   selector: 'erp-statements-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, MoneyPipe, CardComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent, SkeletonComponent, TabsComponent],
+  imports: [MoneyPipe, AutocompleteComponent, BadgeComponent, ButtonComponent, CardComponent, EmptyStateComponent, ErrorStateComponent, IconComponent, InputComponent, PageHeaderComponent, SkeletonComponent, TabsComponent, PeriodPickerComponent, SheetComponent],
   template: `
-    <erp-page-header title="Financial statements" subtitle="From the posted journals, for the dates you choose" />
+    <erp-page-header title="Financial statements" subtitle="From the posted journals, for the dates you choose">
+      <button erp-button type="button" [disabled]="!sheets().length" (click)="print()"><erp-icon name="print" [size]="16" /> Print</button>
+      <button erp-button type="button" [disabled]="!sheets().length" (click)="download()"><erp-icon name="download" [size]="16" /> Download</button>
+    </erp-page-header>
     <erp-tabs [tabs]="tabs" [active]="tab()" (activeChange)="go($any($event))" />
-    <erp-card>
-      <div class="bar">
-        @if (tab() === 'pl' || tab() === 'gl' || tab() === 'cash') {
-          <erp-form-field label="From"><erp-input type="date" [(value)]="from" ariaLabel="From date" /></erp-form-field>
-        }
-        <erp-form-field [label]="tab() === 'tb' || tab() === 'bs' ? 'As of' : 'To'"><erp-input type="date" [(value)]="to" ariaLabel="To date" /></erp-form-field>
-        @if (tab() === 'gl') {
-          <erp-form-field label="Account"><erp-select [options]="accounts()" [value]="account()" (valueChange)="account.set($event)" placeholder="Choose an account" ariaLabel="Ledger account" /></erp-form-field>
+
+    @if (kpis().length) {
+      <div class="kpis">
+        @for (k of kpis(); track k.label) {
+          <div [class.bad]="k.bad" [class.good]="k.good"><b>{{ k.value | money }}</b><span>{{ k.label }}</span></div>
         }
       </div>
-
-      @if (state().error(); as err) {
+    }
+    <erp-card [flush]="true">
+      <div class="toolbar">
+        @if (tab() === 'gl') {
+          <erp-autocomplete class="acct" [search]="search" [display]="accountText" [detail]="accountCode" [selected]="picked()" (picked)="account.set($event.id)" placeholder="Account: type its name or code" ariaLabel="Ledger account" />
+        }
+        @if (tab() === 'bs') {
+          <span class="muted">As of</span>
+          <erp-input class="day" type="date" [(value)]="to" ariaLabel="To date" />
+        } @else {
+          <erp-period-picker [(from)]="from" [(to)]="to" />
+        }
+        @if (tab() === 'pl' || tab() === 'bs') {
+          <label class="cmp end">
+            <button type="button" class="sw" role="switch" [attr.aria-checked]="compare()" aria-label="Compare with the period before" (click)="compare.set(!compare())"><i></i></button>
+            Compare with {{ prevText() }}
+          </label>
+        }
+        @if (tab() === 'tb' && tb.data(); as d) {
+          <span class="end"><erp-badge [tone]="d.balanced ? 'success' : 'danger'">{{ d.balanced ? 'Balanced' : 'Not balanced' }}</erp-badge></span>
+        }
+        @if (tab() === 'bs' && bs.data() && !bs.data()!.balanced) {
+          <erp-badge tone="danger">Out by {{ bs.data()!.difference | money }}</erp-badge>
+        }
+      </div>
+      @if (tab() === 'gl' && !account()) {
+        <erp-empty-state title="Choose an account" message="Type its name or code above, or open one from the trial balance or any statement." />
+      } @else if (state().error(); as err) {
         <erp-error-state [problem]="err" (retry)="run()" />
-      } @else if (state().loading()) {
-        <erp-skeleton [lines]="8" height="28px" />
+      } @else if (state().loading() || !sheets().length) {
+        <div class="pad"><erp-skeleton [lines]="10" height="26px" /></div>
       } @else {
-        @switch (tab()) {
-          @case ('tb') {
-            @if (tb.data(); as d) {
-              <table class="erp-table" aria-label="Trial balance">
-                <thead><tr><th>Code</th><th>Account</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead>
-                <tbody>
-                  @for (r of d.rows; track r.account_id) {
-                    <tr>
-                      <td>{{ r.code }}</td>
-                      <td><a [routerLink]="[]" [queryParams]="{ tab: 'gl', account: r.account_id }">{{ r.name }}</a></td>
-                      <td class="num">{{ r.closing_debit === '0' ? '' : (r.closing_debit | money) }}</td>
-                      <td class="num">{{ r.closing_credit === '0' ? '' : (r.closing_credit | money) }}</td>
-                    </tr>
-                  }
-                </tbody>
-                <tfoot><tr><th colspan="2">{{ d.balanced ? 'Balanced' : 'Not balanced' }}</th><th class="num">{{ d.totals.closing_debit | money }}</th><th class="num">{{ d.totals.closing_credit | money }}</th></tr></tfoot>
-              </table>
-            }
+        <div [class.two]="sheets().length > 1 && !compare()">
+          @for (s of sheets(); track s.label) {
+            <erp-sheet [sheet]="s" />
           }
-          @case ('pl') {
-            @if (pl.data(); as d) {
-              <table class="erp-table stmt" aria-label="Profit and loss">
-                <tbody>
-                  @for (s of d.sections; track s.key) {
-                    <tr class="head"><th colspan="2">{{ s.title }}</th></tr>
-                    @for (l of s.lines; track $index) {
-                      <tr><td>{{ l.name }} <span class="muted">{{ l.code }}</span></td><td class="num">{{ l.amount | money }}</td></tr>
-                    }
-                    <tr class="sub"><td>Total {{ s.title.toLowerCase() }}</td><td class="num">{{ s.total | money }}</td></tr>
-                  }
-                </tbody>
-                <tfoot>
-                  <tr><th>Net sales</th><th class="num">{{ d.net_sales | money }}</th></tr>
-                  <tr><th>Gross profit</th><th class="num">{{ d.gross_profit | money }}</th></tr>
-                  <tr class="total"><th>{{ isLoss(d.net_profit) ? 'Net loss' : 'Net profit' }}</th><th class="num">{{ d.net_profit | money }}</th></tr>
-                </tfoot>
-              </table>
-            }
-          }
-          @case ('bs') {
-            @if (bs.data(); as d) {
-              <div class="two">
-                <table class="erp-table stmt" aria-label="Assets">
-                  <tbody>
-                    @for (s of d.assets; track s.key) {
-                      <tr class="head"><th colspan="2">{{ s.title }}</th></tr>
-                      @for (l of s.lines; track $index) {
-                        <tr><td>{{ l.name }} <span class="muted">{{ l.code }}</span></td><td class="num">{{ l.amount | money }}</td></tr>
-                      }
-                      <tr class="sub"><td>Total {{ s.title.toLowerCase() }}</td><td class="num">{{ s.total | money }}</td></tr>
-                    }
-                  </tbody>
-                  <tfoot><tr class="total"><th>Total assets</th><th class="num">{{ d.total_assets | money }}</th></tr></tfoot>
-                </table>
-                <table class="erp-table stmt" aria-label="Liabilities and equity">
-                  <tbody>
-                    @for (s of liabEquity(d); track s.key) {
-                      <tr class="head"><th colspan="2">{{ s.title }}</th></tr>
-                      @for (l of s.lines; track $index) {
-                        <tr><td>{{ l.name }} <span class="muted">{{ l.code }}</span></td><td class="num">{{ l.amount | money }}</td></tr>
-                      }
-                      <tr class="sub"><td>Total {{ s.title.toLowerCase() }}</td><td class="num">{{ s.total | money }}</td></tr>
-                    }
-                  </tbody>
-                  <tfoot><tr class="total"><th>Total liabilities and equity</th><th class="num">{{ sumLE(d) | money }}</th></tr></tfoot>
-                </table>
-              </div>
-              @if (!d.balanced) {
-                <p class="bad">Out by {{ d.difference | money }}.</p>
-              }
-            }
-          }
-          @case ('gl') {
-            @if (!account()) {
-              <p class="muted">Choose an account, or click one in the trial balance.</p>
-            } @else if (gl.data(); as d) {
-              <table class="erp-table" aria-label="General ledger">
-                <thead><tr><th>Date</th><th>Journal</th><th>Note</th><th>Customer or vendor</th><th class="num">Debit</th><th class="num">Credit</th><th class="num">Balance</th></tr></thead>
-                <tbody>
-                  <tr class="sub"><td colspan="6">Opening balance</td><td class="num">{{ d.opening_balance | money }}</td></tr>
-                  @for (r of d.items; track r.line_id) {
-                    <tr>
-                      <td>{{ day(r.date) }}</td>
-                      <td><a [routerLink]="['/accounts/journals', r.journal_id]">{{ r.doc_no }}</a></td>
-                      <td>{{ r.memo }}</td>
-                      <td>{{ r.party_name ?? '' }}</td>
-                      <td class="num">{{ r.debit === '0' ? '' : (r.debit | money) }}</td>
-                      <td class="num">{{ r.credit === '0' ? '' : (r.credit | money) }}</td>
-                      <td class="num">{{ r.balance | money }}</td>
-                    </tr>
-                  }
-                </tbody>
-                <tfoot><tr><th colspan="4">Closing balance</th><th class="num">{{ d.period_debit | money }}</th><th class="num">{{ d.period_credit | money }}</th><th class="num">{{ d.closing_balance | money }}</th></tr></tfoot>
-              </table>
-              @if (d.truncated) {
-                <p class="muted">Showing the first {{ d.items.length }} lines; narrow the dates to see the rest.</p>
-              }
-            }
-          }
-          @case ('cash') {
-            @if (cash.data(); as d) {
-              <table class="erp-table" aria-label="Cash and bank book">
-                <thead><tr><th>Account</th><th class="num">Opening</th><th class="num">Money in</th><th class="num">Money out</th><th class="num">Closing</th></tr></thead>
-                <tbody>
-                  @for (a of d.accounts; track a.account.id) {
-                    <tr>
-                      <td><a [routerLink]="[]" [queryParams]="{ tab: 'gl', account: a.account.id }">{{ a.account.name }}</a> <span class="muted">{{ a.kind }}</span></td>
-                      <td class="num">{{ a.opening_balance | money }}</td>
-                      <td class="num">{{ a.period_debit | money }}</td>
-                      <td class="num">{{ a.period_credit | money }}</td>
-                      <td class="num">{{ a.closing_balance | money }}</td>
-                    </tr>
-                  }
-                </tbody>
-                <tfoot><tr><th>All cash and bank</th><th class="num">{{ d.opening | money }}</th><th class="num">{{ d.receipts | money }}</th><th class="num">{{ d.payments | money }}</th><th class="num">{{ d.closing | money }}</th></tr></tfoot>
-              </table>
-            }
-          }
+        </div>
+        @if (tab() === 'gl' && gl.data()?.truncated) {
+          <p class="more muted">Showing the first {{ gl.data()!.items.length }} postings. Choose a shorter period to see the rest.</p>
         }
       }
     </erp-card>
-
   `,
-  styles: `
-    .bar {
-      display: flex;
-      gap: var(--sp-4);
-      flex-wrap: wrap;
-      margin-bottom: var(--sp-4);
+  styles: [
+    LINKS,
+    `
+    .pad {
+      padding: var(--sp-4);
     }
-    .bar erp-form-field {
-      min-width: 170px;
+    .acct {
+      flex: 0 1 320px;
     }
-    .stmt .head th {
-      text-align: left;
-      background: var(--surface-2, transparent);
-      padding-top: var(--sp-3);
+    .day {
+      width: 150px;
     }
-    .stmt td:first-child {
-      padding-left: var(--sp-5);
-    }
-    .sub td {
-      font-weight: 500;
-      border-top: 1px solid var(--border);
-    }
-    .total th {
-      font-size: 15px;
-      border-top: 2px solid var(--text);
+    .cmp {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 13px;
+      color: var(--text-muted);
     }
     .two {
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: var(--sp-5);
-      align-items: start;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+    .two > :last-child {
+      border-inline-start: 1px solid var(--border);
+    }
+    .more {
+      margin: 0;
+      padding: 10px 16px;
+      font-size: 13px;
     }
     @media (max-width: 1000px) {
       .two {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .two > :last-child {
+        border: 0;
       }
     }
-    .bad {
-      color: var(--danger);
-    }
   `,
+  ],
 })
 export class StatementsPage {
   private readonly api = inject(LedgerApi);
   private readonly router = inject(Router);
   private readonly ctx = inject(ContextStore);
+  private readonly toast = inject(ToastService);
+  protected readonly accountText = accountText;
+  protected readonly accountCode = accountCode;
 
-  /** Query parameters: which statement, and the account of the ledger. */
+  /** Query parameters: which statement, its dates and the account of the ledger. */
   readonly tabParam = input<string | undefined>(undefined, { alias: 'tab' });
   readonly accountParam = input<string | undefined>(undefined, { alias: 'account' });
+  readonly fromParam = input<string | undefined>(undefined, { alias: 'from' });
+  readonly toParam = input<string | undefined>(undefined, { alias: 'to' });
 
   protected readonly tabs = [
-    { id: 'tb', label: 'Trial balance' },
     { id: 'pl', label: 'Profit and loss' },
     { id: 'bs', label: 'Balance sheet' },
+    { id: 'tb', label: 'Trial balance' },
     { id: 'gl', label: 'General ledger' },
     { id: 'cash', label: 'Cash and bank book' },
   ];
-  protected readonly tab = computed<Tab>(() => (this.tabs.some((t) => t.id === this.tabParam()) ? (this.tabParam() as Tab) : 'tb'));
+  protected readonly tab = computed<Tab>(() => (this.tabs.some((t) => t.id === this.tabParam()) ? (this.tabParam() as Tab) : 'pl'));
   protected readonly from = signal(yearStart(today()));
   protected readonly to = signal(today());
+  protected readonly compare = signal(false);
   protected readonly account = signal<string | null>(null);
-  protected readonly chart = loadState<AccountRow[]>([]);
-  protected readonly accounts = computed(() => postingAccounts(this.chart.data() ?? []));
+  private readonly period = computed(() => ({ from: this.from(), to: this.to() }));
+  private readonly before = computed(() => (this.from() && this.to() ? previousPeriod(this.period()) : null));
+  /** The balance sheet looks back to the end of the month before. */
+  private readonly beforeDay = computed(() => (this.to() ? addDays(`${this.to().slice(0, 7)}-01`, -1) : ''));
+  protected readonly prevText = computed(() => (this.tab() === 'bs' ? this.beforeDay() : this.before() ? `${this.before()!.from} to ${this.before()!.to}` : ''));
+
+  private readonly chart = loadState<AccountRow[]>([]);
+  private readonly accounts = computed(() => (this.chart.data() ?? []).filter((a) => !a.is_group));
+  protected readonly search = accountSearch(() => this.accounts());
+  protected readonly picked = computed(() => this.accounts().find((a) => a.id === this.account()) ?? null);
 
   protected readonly tb = loadState<TrialBalance>();
   protected readonly pl = loadState<ProfitLoss>();
   protected readonly bs = loadState<BalanceSheet>();
   protected readonly gl = loadState<GeneralLedger>();
   protected readonly cash = loadState<CashBook>();
+  private readonly plOld = loadState<ProfitLoss>();
+  private readonly bsOld = loadState<BalanceSheet>();
   protected readonly state = computed(() => ({ tb: this.tb, pl: this.pl, bs: this.bs, gl: this.gl, cash: this.cash })[this.tab()]);
 
+  protected readonly sheets = computed<Sheet[]>(() => {
+    const p = this.period();
+    switch (this.tab()) {
+      case 'pl': {
+        const d = this.pl.data();
+        return d ? [profitLossSheet(d, p, this.compare() ? this.plOld.data() : null, 'Period before')] : [];
+      }
+      case 'bs': {
+        const d = this.bs.data();
+        return d ? balanceSheets(d, p.to, this.compare() ? this.bsOld.data() : null, this.beforeDay()) : [];
+      }
+      case 'tb':
+        return this.tb.data() ? [trialBalanceSheet(this.tb.data()!, p)] : [];
+      case 'gl':
+        return this.account() && this.gl.data() ? [ledgerSheet(this.gl.data()!)] : [];
+      case 'cash':
+        return this.cash.data() ? [cashBookSheet(this.cash.data()!, p)] : [];
+    }
+  });
+
+  protected readonly kpis = computed<{ label: string; value: string; bad?: boolean; good?: boolean }[]>(() => {
+    const pl = this.pl.data();
+    const bs = this.bs.data();
+    if (this.tab() === 'pl' && pl) {
+      const loss = dec(pl.net_profit).lt(0);
+      const of = (v: string): string => (dec(pl.net_sales).eq(0) ? '' : ` · ${percent(v, pl.net_sales, 1)}% of sales`);
+      return [
+        { label: 'Net sales', value: pl.net_sales },
+        { label: `Gross profit${of(pl.gross_profit)}`, value: pl.gross_profit },
+        { label: 'Running costs and losses', value: pl.expenses },
+        { label: `${loss ? 'Net loss' : 'Net profit'}${of(pl.net_profit)}`, value: pl.net_profit, bad: loss, good: !loss },
+      ];
+    }
+    if (this.tab() === 'bs' && bs) {
+      return [
+        { label: 'What the business has', value: bs.total_assets },
+        { label: 'What it owes', value: bs.total_liabilities },
+        { label: "Owners' share", value: bs.total_equity, bad: dec(bs.total_equity).lt(0) },
+        { label: 'Profit of this year', value: bs.profit_for_year, bad: dec(bs.profit_for_year).lt(0) },
+      ];
+    }
+    return [];
+  });
+
   constructor() {
-    this.chart.run(this.api.chart(false));
+    this.chart.run(this.api.chart());
     effect(() => {
-      const a = this.accountParam();
-      if (a) untracked(() => this.account.set(a));
+      const [a, f, t] = [this.accountParam(), this.fromParam(), this.toParam()];
+      untracked(() => {
+        if (a) this.account.set(a);
+        if (f) this.from.set(f);
+        if (t) this.to.set(t);
+      });
     });
     effect(() => {
       this.tab();
       this.from();
       this.to();
       this.account();
+      this.compare();
       this.ctx.companyId();
       untracked(() => this.run());
     });
   }
 
+  /** The dates go along in the address, so the back button and a copied link show the same statement. */
   protected go(t: Tab): void {
-    void this.router.navigate([], { queryParams: { tab: t }, queryParamsHandling: 'merge' });
+    void this.router.navigate([], { queryParams: { tab: t, from: this.from(), to: this.to() }, queryParamsHandling: 'merge' });
   }
 
   protected run(): void {
+    const [from, to] = [this.from(), this.to()];
+    if (!to || (this.tab() !== 'bs' && !from)) return;
     switch (this.tab()) {
       case 'tb':
-        return this.tb.run(this.api.trialBalance(this.to()));
-      case 'pl':
-        return this.pl.run(this.api.profitLoss(this.from(), this.to()));
+        return this.tb.run(this.api.trialBalance(to, from));
+      case 'pl': {
+        const b = this.before();
+        if (this.compare() && b) this.plOld.run(this.api.profitLoss(b.from, b.to));
+        return this.pl.run(this.api.profitLoss(from, to));
+      }
       case 'bs':
-        return this.bs.run(this.api.balanceSheet(this.to()));
+        if (this.compare()) this.bsOld.run(this.api.balanceSheet(this.beforeDay()));
+        return this.bs.run(this.api.balanceSheet(to));
       case 'gl':
-        if (this.account()) this.gl.run(this.api.generalLedger(this.account()!, this.from(), this.to()));
+        if (this.account()) this.gl.run(this.api.generalLedger(this.account()!, from, to));
         return;
       case 'cash':
-        return this.cash.run(this.api.cashBook(this.from(), this.to()));
+        return this.cash.run(this.api.cashBook(from, to));
     }
   }
 
-  protected isLoss(v: string): boolean {
-    return v.startsWith('-');
+  private title(): string {
+    const t = this.tabs.find((x) => x.id === this.tab())!.label;
+    return this.tab() === 'gl' && this.gl.data() ? `${t}: ${this.gl.data()!.account.name}` : t;
   }
 
-  protected liabEquity(d: BalanceSheet): Section[] {
-    return [...d.liabilities, d.equity];
+  protected download(): void {
+    saveText(csvName(this.title(), this.to()), sheetCsv(this.sheets()));
+    this.toast.success('File saved', 'Opens in Excel and other spreadsheets.');
   }
 
-  protected sumLE(d: BalanceSheet): string {
-    return toFixed(dec(d.total_liabilities).plus(dec(d.total_equity)), 2);
-  }
-
-  protected day(s: string | null): string {
-    return dateOnly(s);
+  protected print(): void {
+    printTable(sheetPrint(this.sheets(), this.title(), this.tab() === 'bs' ? `As of ${this.to()}` : `${this.from()} to ${this.to()}`, this.ctx.company()?.name ?? ''));
   }
 }

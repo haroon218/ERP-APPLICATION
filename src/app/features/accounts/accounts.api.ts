@@ -25,6 +25,7 @@ export interface MoneyAccount {
   kind: 'cash' | 'bank' | 'wallet' | string;
   is_active: boolean;
   bank_name?: string;
+  balance?: string;
 }
 
 /** acct.ExpenseRow: one row of GET /acct/expenses. */
@@ -132,12 +133,20 @@ export function postedTotal(rows: ExpenseRow[]): string {
   return toFixed(sum(rows.filter((r) => r.status === 'posted').map((r) => r.total)), 2);
 }
 
+/** Money spent per cash box or bank account, the largest first. */
+export function paidFromTotals(rows: ExpenseRow[]): { name: string; total: string }[] {
+  const by = new Map<string, string[]>();
+  for (const r of rows) by.set(r.paid_from, [...(by.get(r.paid_from) ?? []), r.total]);
+  return [...by].map(([name, v]) => ({ name, total: toFixed(sum(v), 2) })).sort((a, b) => dec(b.total).cmp(dec(a.total)));
+}
+
 /** Expense heads a voucher may use: active posting accounts of type expense, by code. */
 export function expenseHeads(accounts: Account[]): { value: string; label: string }[] {
-  return accounts
-    .filter((a) => a.type === 'expense' && a.is_active && !a.is_group && !a.is_control)
+  return headAccounts(accounts)
     .map((a) => ({ value: a.id, label: `${a.name} (${a.code})` }));
 }
+
+export const headAccounts = (accounts: Account[]): Account[] => accounts.filter((a) => a.type === 'expense' && a.is_active && !a.is_group && !a.is_control);
 
 @Injectable({ providedIn: 'root' })
 export class AccountsApi {

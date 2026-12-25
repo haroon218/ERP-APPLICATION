@@ -1,12 +1,15 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { Observable } from 'rxjs';
 import { AuthStore } from '../../core/auth/auth.store';
 import { toProblem } from '../../core/errors/problem';
 import { ToastService } from '../../core/notify/toast.service';
 import { MoneyPipe } from '../../shared/pipes/format.pipes';
-import { BadgeComponent, ButtonComponent, CardComponent, DialogComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SkeletonComponent } from '../../shared/ui';
-import { loadState } from '../../shared/util/load';
+import { BadgeComponent, ButtonComponent, CardComponent, DialogComponent, EmptyStateComponent, ErrorStateComponent, FormFieldComponent, IconComponent, InputComponent, PageHeaderComponent, SkeletonComponent } from '../../shared/ui';
+import { dateOnly } from '../../shared/util/dates';
+import { loadState, today } from '../../shared/util/load';
 import { FiscalPeriod, LedgerApi, YearClosing, fiscalYears } from './ledger.api';
+import { LINKS } from '../reports/link-style';
 
 /**
  * Accounts → Periods and year end. Closing a month stops postings dated in it (an accountant with the
@@ -16,7 +19,7 @@ import { FiscalPeriod, LedgerApi, YearClosing, fiscalYears } from './ledger.api'
 @Component({
   selector: 'erp-periods-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [MoneyPipe, BadgeComponent, ButtonComponent, CardComponent, DialogComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SkeletonComponent],
+  imports: [RouterLink, MoneyPipe, BadgeComponent, ButtonComponent, CardComponent, DialogComponent, EmptyStateComponent, ErrorStateComponent, FormFieldComponent, IconComponent, InputComponent, PageHeaderComponent, SkeletonComponent],
   template: `
     <erp-page-header title="Periods and year end" subtitle="Lock finished months and close the financial year" />
     @if (periods.error(); as err) {
@@ -26,75 +29,106 @@ import { FiscalPeriod, LedgerApi, YearClosing, fiscalYears } from './ledger.api'
     } @else {
       <div class="doc-stack">
         @for (y of years(); track y.id) {
-          <erp-card [title]="'Financial year ' + y.name" [flush]="true">
-            <div class="head">
-              <span class="muted">{{ y.start }} to {{ y.end }} · {{ y.open }} of {{ y.total }} months open</span>
+          <erp-card [title]="'Financial year ' + y.name" [subtitle]="y.start + ' to ' + y.end + ' · ' + (y.total - y.open) + ' of ' + y.total + ' months locked'" [flush]="true">
+            <span card-actions class="acts">
               @if (closingOf(y.id); as c) {
-                @if (c.status === 'closed') {
-                  <erp-badge tone="success">Closed · profit {{ c.net_profit | money }}</erp-badge>
-                  @if (canYear) {
-                    <button erp-button size="sm" variant="danger" type="button" (click)="askReopen(c)">Reopen year</button>
-                  }
-                }
+                <erp-badge tone="success">Closed</erp-badge>
+                <a erp-button size="sm" [routerLink]="['/accounts/periods/year-end', c.id]">{{ isLoss(c.net_profit) ? 'Loss' : 'Profit' }} {{ c.net_profit | money }}</a>
               } @else if (canYear) {
                 <button erp-button size="sm" type="button" (click)="askClose(y.id, y.name)">Close year</button>
               }
-            </div>
-            <table class="erp-table" [attr.aria-label]="'Months of ' + y.name">
-              <thead><tr><th>Month</th><th>From</th><th>To</th><th>Status</th><th><span class="sr-only">Action</span></th></tr></thead>
-              <tbody>
-                @for (p of monthsOf(y.id); track p.id) {
-                  <tr>
-                    <td>{{ p.period_no }}</td>
-                    <td>{{ p.start_date }}</td>
-                    <td>{{ p.end_date }}</td>
-                    <td><erp-badge [tone]="p.status === 'open' ? 'success' : 'neutral'">{{ p.status === 'open' ? 'Open' : 'Closed' }}</erp-badge></td>
-                    <td class="act">
-                      @if (p.status === 'open' && canClose) {
-                        <button erp-button size="sm" variant="ghost" type="button" [loading]="busy() === p.id" (click)="close(p)">Close month</button>
-                      } @else if (p.status !== 'open' && canReopen) {
-                        <button erp-button size="sm" variant="ghost" type="button" [loading]="busy() === p.id" (click)="reopen(p)">Reopen</button>
-                      }
-                    </td>
-                  </tr>
-                }
-              </tbody>
-            </table>
+            </span>
+            <ol class="months">
+              @for (p of monthsOf(y.id); track p.id) {
+                <li [class.locked]="p.status !== 'open'" [class.now]="current(p)">
+                  <span class="nm"><b>{{ month(p) }}</b><small>{{ current(p) ? 'This month' : p.status === 'open' ? 'Open' : 'Locked' }}</small></span>
+                  @if (p.status === 'open' && canClose) {
+                    <button erp-button size="sm" variant="ghost" type="button" [loading]="busy() === p.id" [attr.aria-label]="'Lock ' + month(p)" (click)="close(p)">Lock</button>
+                  } @else if (p.status !== 'open' && canReopen && p.id === lastLocked(y.id)) {
+                    <button erp-button size="sm" variant="ghost" type="button" [loading]="busy() === p.id" [attr.aria-label]="'Reopen ' + month(p)" (click)="reopen(p)">Reopen</button>
+                  } @else if (p.status !== 'open') {
+                    <erp-icon name="lock" [size]="15" />
+                  }
+                </li>
+              }
+            </ol>
+          </erp-card>
+        } @empty {
+          <erp-card><erp-empty-state title="No financial years yet" message="They are made with the company, twelve months each." /></erp-card>
+        }
+        @if (closings.data()?.length) {
+          <erp-card title="Year ends" subtitle="Every close and reopening, with its journals" [flush]="true">
+            <ul class="rows">
+              @for (c of closings.data(); track c.id) {
+                <li>
+                  <a [routerLink]="['/accounts/periods/year-end', c.id]">{{ day(c.start_date) }} to {{ day(c.end_date) }}</a>
+                  <erp-badge [tone]="c.status === 'closed' ? 'success' : 'neutral'">{{ c.status === 'closed' ? 'Closed' : 'Reopened' }}</erp-badge>
+                  <span class="muted end">{{ c.net_profit | money }}</span>
+                </li>
+              }
+            </ul>
           </erp-card>
         }
       </div>
     }
 
-    <erp-dialog [title]="yearMode() === 'close' ? 'Close financial year ' + yearName() + '?' : 'Reopen the year?'" [(visible)]="yearOpen">
-      @if (yearMode() === 'close') {
-        <p>The year's income and expenses are moved into retained earnings with a closing journal. New postings dated in the year are refused until it is reopened.</p>
-        <erp-form-field label="Note"><erp-input [(value)]="note" ariaLabel="Note" /></erp-form-field>
-      } @else {
-        <p>The closing journal is reversed and the year takes postings again.</p>
-        <erp-form-field label="Reason" [required]="true"><erp-input [(value)]="note" ariaLabel="Reason" /></erp-form-field>
-      }
+    <erp-dialog [title]="'Close financial year ' + yearName() + '?'" [(visible)]="yearOpen">
+      <p class="muted">The year's income and expenses are moved into retained earnings with a closing journal. New postings dated in the year are refused until it is reopened.</p>
+      <erp-form-field label="Note"><erp-input [(value)]="note" ariaLabel="Note" /></erp-form-field>
       <div dialog-footer>
         <button erp-button type="button" (click)="yearOpen.set(false)">Go back</button>
-        <button erp-button [variant]="yearMode() === 'close' ? 'primary' : 'danger'" type="button" [disabled]="yearMode() === 'reopen' && !note().trim()" [loading]="!!busy()" (click)="confirmYear()">
-          {{ yearMode() === 'close' ? 'Close year' : 'Reopen year' }}
-        </button>
+        <button erp-button variant="primary" type="button" [loading]="!!busy()" (click)="confirmYear()">Close year</button>
       </div>
     </erp-dialog>
   `,
-  styles: `
-    .head {
-      display: flex;
-      gap: var(--sp-3);
+  styles: [
+    LINKS,
+    `
+    .acts {
+      display: inline-flex;
       align-items: center;
-      padding: var(--sp-3);
-      flex-wrap: wrap;
+      gap: 10px;
     }
-    .act {
-      width: 1%;
-      white-space: nowrap;
-      text-align: right;
+    .months {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 10px;
+      margin: 0;
+      padding: 14px 16px;
+      list-style: none;
+    }
+    .months li {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 50px;
+      padding: 6px 8px 6px 12px;
+      border: 1px solid var(--border);
+      border-radius: var(--r-md);
+    }
+    .months .locked {
+      background: var(--surface-2);
+      color: var(--text-muted);
+    }
+    .months .now {
+      border-color: var(--brand-500);
+    }
+    .nm {
+      display: grid;
+    }
+    .nm b {
+      font-weight: 550;
+    }
+    small {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .end {
+      margin-inline-start: auto;
+      font-variant-numeric: tabular-nums;
     }
   `,
+  ],
 })
 export class PeriodsPage {
   private readonly api = inject(LedgerApi);
@@ -109,7 +143,6 @@ export class PeriodsPage {
   protected readonly years = computed(() => fiscalYears(this.periods.data() ?? []));
   protected readonly busy = signal<string | null>(null);
   protected readonly yearOpen = signal(false);
-  protected readonly yearMode = signal<'close' | 'reopen'>('close');
   protected readonly yearName = signal('');
   protected readonly note = signal('');
   private target: string | null = null;
@@ -123,6 +156,27 @@ export class PeriodsPage {
     this.closings.run(this.api.yearClosings());
   }
 
+  /** Only the latest locked month can be reopened. */
+  protected lastLocked(yearId: string): string | null {
+    return this.monthsOf(yearId).filter((p) => p.status !== 'open').at(-1)?.id ?? null;
+  }
+
+  protected month(p: FiscalPeriod): string {
+    return new Date(`${p.start_date}T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  }
+
+  protected current(p: FiscalPeriod): boolean {
+    return p.start_date <= today() && p.end_date >= today();
+  }
+
+  protected isLoss(v: string): boolean {
+    return v.startsWith('-');
+  }
+
+  protected day(s: string | null): string {
+    return dateOnly(s);
+  }
+
   protected monthsOf(yearId: string): FiscalPeriod[] {
     return (this.periods.data() ?? []).filter((p) => p.fiscal_year_id === yearId).sort((a, b) => a.period_no - b.period_no);
   }
@@ -132,32 +186,23 @@ export class PeriodsPage {
   }
 
   protected close(p: FiscalPeriod): void {
-    this.run(p.id, this.api.closePeriod(p.id), `Month ${p.period_no} closed`);
+    this.run(p.id, this.api.closePeriod(p.id), `${this.month(p)} locked`);
   }
 
   protected reopen(p: FiscalPeriod): void {
-    this.run(p.id, this.api.reopenPeriod(p.id), `Month ${p.period_no} reopened`);
+    this.run(p.id, this.api.reopenPeriod(p.id), `${this.month(p)} reopened`);
   }
 
   protected askClose(yearId: string, name: string): void {
     this.target = yearId;
     this.yearName.set(name);
-    this.yearMode.set('close');
-    this.note.set('');
-    this.yearOpen.set(true);
-  }
-
-  protected askReopen(c: YearClosing): void {
-    this.target = c.id;
-    this.yearMode.set('reopen');
     this.note.set('');
     this.yearOpen.set(true);
   }
 
   protected confirmYear(): void {
     if (!this.target) return;
-    const src = this.yearMode() === 'close' ? this.api.closeYear(this.target, this.note().trim()) : this.api.reopenYear(this.target, this.note().trim());
-    this.run(this.target, src, this.yearMode() === 'close' ? 'Year closed' : 'Year reopened', () => this.yearOpen.set(false));
+    this.run(this.target, this.api.closeYear(this.target, this.note().trim()), 'Year closed', () => this.yearOpen.set(false));
   }
 
   private run(id: string, src: Observable<unknown>, done: string, after?: () => void): void {
@@ -176,5 +221,4 @@ export class PeriodsPage {
       },
     });
   }
-
 }

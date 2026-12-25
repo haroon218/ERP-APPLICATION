@@ -85,7 +85,8 @@ export class TileGridComponent {
     this.tiles().map((t) => ({
       key: t.key,
       label: t.label,
-      text: tileText(t),
+      // A rate over nothing is not 0%.
+      text: t.kind === 'pct' && /^0 /.test(t.note ?? '') ? '–' : tileText(t),
       hot: !!t.alert && !dec(t.value).eq(0),
       // A bare number is the money behind a count ("2 returns", 500).
       note: /^-?\d+(\.\d+)?$/.test(t.note ?? '') ? (dec(t.note!).eq(0) ? '' : tileText({ kind: 'money', value: t.note! })) : (t.note ?? ''),
