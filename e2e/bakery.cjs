@@ -4,22 +4,14 @@
  */
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
-const { WEB, API, chromium, open, signIn, check, same, done } = require('./lib.cjs');
+const { WEB, apiAs, chromium, open, signIn, check, same, done } = require('./lib.cjs');
 
 const T = 'bake-' + Date.now().toString(36), EMAIL = 'owner@example.com', PASSWORD = 'DemoPassw0rd1';
 const num = (s) => Number(String(s ?? 0).replace(/,/g, ''));
 
-async function api() {
-  const j = (r) => r.json();
-  const s = await fetch(API + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tenant: T, email: EMAIL, password: PASSWORD }) }).then(j);
-  const h = { Authorization: 'Bearer ' + s.access_token };
-  h['X-Company-Id'] = (await fetch(API + '/auth/me', { headers: h }).then(j)).companies[0].id;
-  return (p) => fetch(API + p, { headers: h }).then(j);
-}
-
 (async () => {
   execFileSync('node', [path.join(__dirname, '../scripts/seed-demo.mjs'), T + '=bakery'], { stdio: 'inherit' });
-  const get = await api();
+  const get = await apiAs(T, EMAIL, PASSWORD);
   const browser = await chromium.launch();
   const p = await open(browser, { width: 1440 });
   p.setDefaultTimeout(8000);

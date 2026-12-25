@@ -7,7 +7,7 @@
  * Creates an account when it is missing and leaves one alone when it already has items. Refuses a remote server.
  * Sign in: company account = the template name with hyphens (retail, restaurant…), owner@example.com / DemoPassw0rd1.
  */
-const API = process.env.ERP_API || 'http://localhost:8080';
+const API = (process.env.ERP_API || 'http://localhost:8080').replace(/\/api\/v1\/?$/, '');
 if (!/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(API)) throw new Error('Demo data is only for a local server');
 const TOKEN = process.env.ERP_PLATFORM_TOKEN || '';
 const EMAIL = process.env.ERP_EMAIL || 'owner@example.com';

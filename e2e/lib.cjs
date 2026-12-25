@@ -66,6 +66,21 @@ async function signIn(page, tenant, email, password) {
   }
 }
 
+/** Calls the API as a user of the account with its own session: `(path, method, body) => json`, waiting out the sign-in limit. */
+async function apiAs(tenant, email, password) {
+  let s;
+  for (let i = 0; i < 8; i++) {
+    const r = await fetch(API + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tenant, email, password }) });
+    s = await r.json();
+    if (r.status !== 429) break;
+    await new Promise((go) => setTimeout(go, 10_000));
+  }
+  const headers = { Authorization: 'Bearer ' + s.access_token, 'Content-Type': 'application/json' };
+  const me = await fetch(API + '/auth/me', { headers }).then((r) => r.json());
+  headers['X-Company-Id'] = me.companies[0].id;
+  return (path, method = 'GET', body) => fetch(API + path, { method, headers: { ...headers, 'Idempotency-Key': crypto.randomUUID() }, body: body && JSON.stringify(body) }).then((r) => r.json());
+}
+
 /** Module names on the rail, in order. */
 const rail = (page) => page.locator('.rail .mod').allInnerTexts().then((l) => l.map((t) => t.trim()));
 
@@ -80,4 +95,4 @@ const done = () => {
   process.exitCode = failed ? 1 : 0;
 };
 
-module.exports = { WEB, API, SHOTS, chromium, totp, platform, open, signIn, rail, check, same, done };
+module.exports = { apiAs, WEB, API, SHOTS, chromium, totp, platform, open, signIn, rail, check, same, done };

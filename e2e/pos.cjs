@@ -5,20 +5,10 @@
  */
 const { execFileSync } = require('node:child_process');
 const path = require('node:path');
-const { WEB, API, SHOTS, chromium, open, signIn, check, same, done } = require('./lib.cjs');
+const { WEB, apiAs, SHOTS, chromium, open, signIn, check, same, done } = require('./lib.cjs');
 
 const RUN = Date.now().toString(36);
 const EMAIL = 'owner@example.com', PASSWORD = 'DemoPassw0rd1';
-
-/** Calls the API as the person signed in on the page, without spending the page's session. */
-async function api(tenant) {
-  const j = (r) => r.json();
-  const s = await fetch(API + '/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ tenant, email: EMAIL, password: PASSWORD }) }).then(j);
-  const h = { Authorization: 'Bearer ' + s.access_token };
-  const me = await fetch(API + '/auth/me', { headers: h }).then(j);
-  h['X-Company-Id'] = me.companies[0].id;
-  return (p) => fetch(API + p, { headers: h }).then(j);
-}
 
 const tile = (p, name) => p.locator('pos-menu-grid .tile', { hasText: name }).first().click();
 const lines = (p) => p.locator('[data-line]').count();
@@ -28,7 +18,7 @@ const modal = (p) => p.locator('pos-modal');
 const ready = (p) => p.waitForTimeout(450);
 
 async function shop(browser, tenant) {
-  const get = await api(tenant);
+  const get = await apiAs(tenant, EMAIL, PASSWORD);
   const page = await open(browser, { width: 1440 });
   page.setDefaultTimeout(8000);
   await signIn(page, tenant, EMAIL, PASSWORD);

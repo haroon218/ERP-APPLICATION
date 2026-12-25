@@ -23,6 +23,11 @@ export function translator(scope?: string): Signal<Translate> {
   });
   return computed(() => {
     loaded();
-    return (key: string, params?: TranslateParams) => svc.translate(key, params);
+    return (key: string, params?: TranslateParams) => {
+      const text = svc.translate(key, params);
+      // Until the scope's file is here the answer is the key itself: show nothing instead of it.
+      if (text === key && scope && !Object.keys(svc.getTranslation(`${scope}/${svc.getActiveLang()}`) ?? {}).length) return '';
+      return text;
+    };
   });
 }

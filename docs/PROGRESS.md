@@ -8,19 +8,20 @@ Branch `claude/frontend-redesign`. Read `docs/DESIGN.md` first. Update this file
 - `scripts/seed-demo.mjs`: real data for each trade. `e2e/modules.cjs`: super admin → modules → company. `e2e/sweep.cjs`: opens every screen.
 - Till, kitchen display, restaurant set-up, registers, exchanges, offline receipt review. `e2e/pos.cjs`: shift to Z report, table to kitchen to bill, delivery, offline.
 - Sell, credit, customers, pricing, bakery (`e2e/sell.cjs`, `e2e/bakery.cjs`); people, payroll, settings, two-factor sign-in, audit log (`e2e/people.cjs`). Documents go out by WhatsApp.
+- Items, stock, buying, warehouse, handheld (`e2e/stock.cjs`); making, projects, accounts, reports, home (`e2e/books.cjs`, `e2e/periods.cjs`).
 - `e2e/coverage.cjs`: backend operations without a screen.
 
-## In work
-| Area | State |
-|---|---|
-| Stock, buy, warehouse, handheld | in work |
-| Make, projects, accounts, reports, home | in work |
-| Final: build, unit tests, sweeps (all trades, dark, ur/ar, phone), modules e2e | to do |
-
-Agents work on local branches `wip/stock`, `wip/books` (worktrees in `/home/user/wt`); merge them here when they finish.
+## Tests
+All in `e2e/`, against a running stack: `modules` (super admin → company → modules), `pos`, `bakery`, `sell`, `people`, `stock`, `books`, `periods`, and `sweep` (every menu screen of every trade; `--lang`, `--theme`, `--width`).
 
 ## Known gap
-About 90 back-office screens have English text in the template (they had it before the redesign). Layout works right to left; the words need moving to `public/i18n`.
+About 141 back-office screens have English text in the template (they had it before the redesign). Layout works right to left; the words need moving to `public/i18n`.
+
+## Needs the backend
+- Automatic pick tasks ignore picks made by hand, so an order can be picked twice and then not shipped.
+- No endpoint to change one's own password; to edit or delete departments, shifts, leave types, holidays, bins; to edit recipes, routings, work centers.
+- No serial numbers on a receipt against an order. Gate vehicles, count lines and transfer lines cannot be read back.
+- Fixed assets and multi-currency are module switches only, without endpoints.
 
 ## Local stack
 1. PostgreSQL and the backend on :8080 with `ERP_PLATFORM_TOKEN` set (see the backend's README and config package).
