@@ -28,8 +28,8 @@ import { LabelItem, ShelfApi, labelsHtml } from './shelf.api';
           <erp-form-field label="Category">
             <erp-select [options]="categoryOptions()" [(value)]="categoryId" [clearable]="true" placeholder="All categories" ariaLabel="Category" />
           </erp-form-field>
-          <erp-form-field label="Search" hint="Name, code or barcode.">
-            <erp-input type="search" [(value)]="q" ariaLabel="Search items" (keydown.enter)="load()" />
+          <erp-form-field label="Search">
+            <erp-input type="search" [(value)]="q" placeholder="Name, code or barcode" ariaLabel="Search items" (keydown.enter)="load()" />
           </erp-form-field>
           <erp-form-field label="Copies of each">
             <erp-input [(value)]="copies" ariaLabel="Copies of each" />

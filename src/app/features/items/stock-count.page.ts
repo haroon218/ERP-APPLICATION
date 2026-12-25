@@ -19,7 +19,7 @@ import { CountLine, ShelfApi, countBody, countDiff, countProblem } from './shelf
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [ButtonComponent, CardComponent, EmptyStateComponent, ErrorStateComponent, FormFieldComponent, InputComponent, PageHeaderComponent, SelectComponent],
   template: `
-    <erp-page-header title="Stock Count" subtitle="Count one section at a time; the differences post as shrinkage or found stock.">
+    <erp-page-header title="Stock count" subtitle="Count one section at a time; the differences post as shrinkage or found stock.">
       <button erp-button variant="primary" type="button" [loading]="saving()" [disabled]="!changed().length || hasProblems()" (click)="post()">Post count</button>
     </erp-page-header>
 
