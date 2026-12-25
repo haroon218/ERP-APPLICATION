@@ -1,6 +1,7 @@
 import { Injectable, inject } from '@angular/core';
-import { Observable, map } from 'rxjs';
+import { EMPTY, Observable, expand, map, reduce } from 'rxjs';
 import { ApiClient, Page } from '../../core/http/api-client';
+import { Tone } from '../../shared/ui/basics';
 import { clean } from '../../shared/util/body';
 import { rfc3339 } from '../../shared/util/dates';
 
@@ -55,6 +56,9 @@ export interface Employee {
   employee_no: string;
   name: string;
   phone: string;
+  email?: string;
+  /** Null without hr.employee.view_sensitive. */
+  national_id?: string | null;
   department_id: string;
   designation_id: string;
   grade_id: string;
@@ -70,9 +74,17 @@ export interface Employee {
   device_user_id: string;
   user_id: string;
   /** Only sent to users with hr.employee.view_sensitive. */
-  bank?: unknown;
+  bank?: EmployeeBank | null;
   status: string;
   version: number;
+}
+
+/** Where salaries are sent. The bank payment file reads these three keys; any other key is kept. */
+export interface EmployeeBank {
+  bank_name?: string;
+  account_no?: string;
+  iban?: string;
+  [key: string]: unknown;
 }
 
 /** EmployeeInput. company_id is set by the server. */
@@ -95,7 +107,7 @@ export interface EmployeeRequest {
   weekly_off: number[];
   device_user_id?: string;
   user_id?: string;
-  bank?: unknown;
+  bank?: EmployeeBank;
   version?: number;
 }
 
@@ -117,11 +129,16 @@ export interface EmployeeForm {
   gradeId?: string | null;
   payGroupId?: string | null;
   shiftId?: string | null;
+  managerId?: string | null;
+  userId?: string | null;
+  bankName?: string;
+  accountNo?: string;
+  iban?: string;
 }
 
 /**
- * POST/PUT /employees body. On update the ids the form does not edit (manager, login, bank, and any
- * org field left undefined) are sent back as loaded so they are kept.
+ * POST/PUT /employees body. The server replaces the whole record, so on update every field the form
+ * leaves undefined is sent back as loaded.
  */
 export function employeeBody(f: EmployeeForm, before: Employee | null): EmployeeRequest {
   const t = (s: string): string | undefined => s.trim() || undefined;
@@ -141,13 +158,27 @@ export function employeeBody(f: EmployeeForm, before: Employee | null): Employee
     department_id: pick(f.departmentId, before?.department_id),
     designation_id: pick(f.designationId, before?.designation_id),
     grade_id: pick(f.gradeId, before?.grade_id),
-    manager_id: idOrNone(before?.manager_id),
+    manager_id: pick(f.managerId, before?.manager_id),
     pay_group_id: pick(f.payGroupId, before?.pay_group_id),
     default_shift_id: pick(f.shiftId, before?.default_shift_id),
-    user_id: idOrNone(before?.user_id),
-    bank: before?.bank ?? undefined,
+    user_id: pick(f.userId, before?.user_id),
+    bank: bankOf(f, before?.bank),
     version: before?.version,
   };
+}
+
+/** Bank details of the body: the loaded ones with what the form changed; undefined when there are none. */
+function bankOf(f: EmployeeForm, before: EmployeeBank | null | undefined): EmployeeBank | undefined {
+  const out: EmployeeBank = { ...(before ?? {}) };
+  const put = (key: 'bank_name' | 'account_no' | 'iban', v: string | undefined): void => {
+    if (v === undefined) return;
+    if (v.trim()) out[key] = v.trim();
+    else delete out[key];
+  };
+  put('bank_name', f.bankName);
+  put('account_no', f.accountNo);
+  put('iban', f.iban?.replace(/\s+/g, '').toUpperCase());
+  return Object.keys(out).length ? out : undefined;
 }
 
 export interface AttendanceDay {
@@ -257,6 +288,14 @@ export const LEAVE_STATUSES = [
   { value: 'cancelled', label: 'Cancelled' },
 ];
 
+/** "Ali Raza" and "EMP-000001" for employee pickers. */
+export const employeeName = (e: unknown): string => (e ? (e as Employee).name : '');
+export const employeeNumber = (e: unknown): string => (e ? (e as Employee).employee_no : '');
+
+export function employeeTone(status: string): Tone {
+  return status === 'active' ? 'success' : status === 'on_notice' ? 'warning' : 'neutral';
+}
+
 /** Minutes as "7h 30m". */
 export function hoursMinutes(minutes: number | null | undefined): string {
   const m = Math.max(0, Math.round(minutes ?? 0));
@@ -277,8 +316,13 @@ export function localToRfc3339(local: string): string {
 export class HrApi {
   private readonly api = inject(ApiClient);
 
-  employees(search: string, cursor: string | null): Observable<Page<Employee>> {
-    return this.api.list<Employee>('/hr/employees', { search, cursor, limit: 50 }, { silent: true });
+  /** Every employee matching the search, for names, counts and filters (up to 2,000). */
+  allEmployees(search = ''): Observable<Employee[]> {
+    const page = (cursor: string | null) => this.api.list<Employee>('/hr/employees', { search, cursor, limit: 200 }, { silent: true });
+    return page(null).pipe(
+      expand((p, i) => (p.next_cursor && i < 9 ? page(p.next_cursor) : EMPTY)),
+      reduce((all, p) => [...all, ...p.data], [] as Employee[]),
+    );
   }
 
   searchEmployees = (q: string): Observable<Employee[]> =>
@@ -355,6 +399,7 @@ export interface Shift {
   break_minutes: number;
   half_day_minutes?: number;
   is_night: boolean;
+  ot_rules?: OtRules | null;
   version: number;
 }
 
@@ -398,8 +443,6 @@ export class RosterApi {
 
   /**
    * Saved roster days in a date range (YYYY-MM-DD, inclusive).
-   * ASSUMED ROUTE: GET /hr/rosters?from=&to= answering {items: RosterRow[]} — the backend has only
-   * POST /hr/rosters today.
    */
   roster(from: string, to: string): Observable<RosterRow[]> {
     return this.api.list<RosterRow>('/hr/rosters', { from, to, limit: 20000 }, { silent: true }).pipe(map((p) => p.data));
@@ -408,6 +451,11 @@ export class RosterApi {
   /** Upserts roster days (POST /hr/rosters {entries}). At most 20,000 rows at a time. */
   saveRoster(entries: RosterEntryBody[], idempotencyKey: string): Observable<void> {
     return this.api.post<void>('/hr/rosters', { entries }, { silent: true, idempotencyKey });
+  }
+
+  /** Plans a repeating pattern of shifts; the nil UUID in it is a day off. Overwrites planned days. */
+  rotation(employeeIds: string[], from: string, to: string, pattern: string[]): Observable<{ written: number }> {
+    return this.api.post<{ written: number }>('/hr/rosters/rotation', { employee_ids: employeeIds, from: rfc3339(from), to: rfc3339(to), pattern }, { silent: true });
   }
 
   /** Leave requests that overlap the range (any status; the planner keeps submitted and approved). */
@@ -441,7 +489,31 @@ export interface ShiftBody {
   grace_minutes: number;
   break_minutes: number;
   half_day_minutes?: number;
-  ot_rules: { allowed: boolean; rate_normal?: string };
+  ot_rules: OtRules;
+}
+
+/** Overtime of a shift. Rates are multiples of the hourly pay. */
+export interface OtRules {
+  allowed: boolean;
+  min_minutes?: number;
+  round_to?: number;
+  max_per_day_minutes?: number;
+  rate_normal?: string;
+  rate_weekly_off?: string;
+  rate_holiday?: string;
+}
+
+export const DEVICE_KINDS = [
+  { value: 'biometric', label: 'Fingerprint or face machine' },
+  { value: 'kiosk', label: 'Tablet at the door' },
+];
+
+/** POST /hr/devices body. Saving the same device id again changes it. */
+export interface DeviceBody {
+  branch_id: string;
+  device_id: string;
+  kind: string;
+  name: string;
 }
 
 export const ACCRUALS = [
@@ -537,8 +609,9 @@ export class HrSetupApi {
     return this.api.post<{ id: string }>('/hr/leave/types', body, { silent: true });
   }
 
-  addHoliday(date: string, name: string, payMultiplier: string): Observable<{ id: string }> {
-    return this.api.post<{ id: string }>('/hr/holidays', clean({ holiday_date: rfc3339(date), name, pay_multiplier: payMultiplier || undefined }), { silent: true });
+  /** Without a branch the holiday is for the whole company. */
+  addHoliday(date: string, name: string, payMultiplier: string, branchId?: string | null): Observable<{ id: string }> {
+    return this.api.post<{ id: string }>('/hr/holidays', clean({ holiday_date: rfc3339(date), name, pay_multiplier: payMultiplier || undefined, branch_id: branchId ?? undefined }), { silent: true });
   }
 
   /** month is YYYY-MM. */
@@ -556,6 +629,10 @@ export class HrSetupApi {
 
   reviewPunch(id: string, approve: boolean, comment: string): Observable<void> {
     return this.api.post<void>(`/hr/attendance/punches/${id}/review`, { approve, comment }, { silent: true });
+  }
+
+  saveDevice(body: DeviceBody): Observable<void> {
+    return this.api.post<void>('/hr/devices', body, { silent: true });
   }
 
   importPunches(deviceId: string, rows: BiometricRow[]): Observable<ImportResult> {
