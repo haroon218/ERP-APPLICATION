@@ -153,6 +153,7 @@ import { PriceList, PriceRow, priceProblem } from './stock-setup';
     .what { margin: 0; }
     .note { margin-top: var(--sp-4); }
     .scroll { overflow-x: auto; }
+    @media (max-width: 720px) { .scroll > table { min-width: 620px; } }
   `,
 })
 export class PriceListsPage {

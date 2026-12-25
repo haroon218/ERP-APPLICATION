@@ -121,6 +121,7 @@ export function docLink(type: string, id: string): string[] | null {
     .scroll {
       overflow-x: auto;
     }
+    @media (max-width: 720px) { .scroll > table { min-width: 620px; } }
     table {
       min-width: 640px;
     }

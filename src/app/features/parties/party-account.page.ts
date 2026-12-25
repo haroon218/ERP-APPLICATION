@@ -208,6 +208,7 @@ export function openTotals(items: Pick<PartyOpenItem, 'open_amount' | 'due_date'
     .scroll {
       overflow-x: auto;
     }
+    @media (max-width: 720px) { .scroll > table { min-width: 620px; } }
     .pad {
       padding: var(--sp-4);
     }

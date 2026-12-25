@@ -88,6 +88,7 @@ export function groupProblem(code: string, name: string): string | null {
     .fixed { font-weight: 600; }
     .note { margin-top: var(--sp-4); }
     .scroll { overflow-x: auto; }
+    @media (max-width: 720px) { .scroll > table { min-width: 620px; } }
   `,
 })
 export class CustomerGroupsPage {

@@ -236,6 +236,7 @@ export function deliveryLines(lines: OrderDetailLine[], qty: Record<string, stri
     .scroll {
       overflow-x: auto;
     }
+    @media (max-width: 720px) { .scroll > table { min-width: 620px; } }
     .grow {
       flex: 1;
     }

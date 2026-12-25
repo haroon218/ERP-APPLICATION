@@ -226,6 +226,7 @@ export function moved<T>(list: T[], i: number, d: number): T[] {
     .tabs { display: block; margin-bottom: var(--sp-4); }
     .foot { display: flex; justify-content: flex-end; gap: var(--sp-2); }
     .scroll { overflow-x: auto; }
+    @media (max-width: 720px) { .scroll > table { min-width: 620px; } }
     .reach { display: flex; align-items: center; gap: var(--sp-2); }
     progress { width: 120px; height: 8px; accent-color: var(--warning); }
     progress.done { accent-color: var(--success); }

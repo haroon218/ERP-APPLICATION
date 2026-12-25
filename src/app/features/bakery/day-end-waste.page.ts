@@ -76,6 +76,7 @@ import { BakeryApi, StaleRow, staleSaleValue } from './bakery.api';
   `,
   styles: `
     .scroll { overflow-x: auto; }
+    @media (max-width: 720px) { .scroll > table { min-width: 620px; } }
     .tick { width: 44px; }
     .foot { display: flex; justify-content: flex-end; gap: var(--sp-2); }
     .kpis { margin: 0; }
