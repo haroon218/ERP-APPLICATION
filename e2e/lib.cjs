@@ -61,7 +61,7 @@ async function signIn(page, tenant, email, password) {
   for (let i = 0; i < 6; i++) {
     const [r] = await Promise.all([page.waitForResponse((x) => x.url().endsWith('/auth/login')), page.locator('button[type=submit]').click()]);
     if (r.status() !== 429) return;
-    page.problems.length = 0;
+    if (page.problems) page.problems.length = 0;
     await page.waitForTimeout(12_000);
   }
 }
