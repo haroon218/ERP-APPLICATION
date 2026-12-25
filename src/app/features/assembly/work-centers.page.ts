@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { Observable } from 'rxjs';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
 import { ProblemDetails, toProblem } from '../../core/errors/problem';
@@ -34,7 +35,7 @@ import { ShopfloorApi, WorkCenter, workCenterProblem } from './shopfloor.api';
       } @else {
         <div class="wide">
           <table class="erp-table" aria-label="Work centers">
-            <thead><tr><th>Code</th><th>Name</th><th class="num">Minutes a day</th><th class="num">Labor / hour</th><th class="num">Machine / hour</th><th class="num">Overhead / hour</th><th class="num">An hour costs</th></tr></thead>
+            <thead><tr><th>Code</th><th>Name</th><th class="num">Minutes a day</th><th class="num">Labor / hour</th><th class="num">Machine / hour</th><th class="num">Overhead / hour</th><th class="num">An hour costs</th><th><span class="sr-only">Actions</span></th></tr></thead>
             <tbody>
               @for (w of rows(); track w.id) {
                 <tr>
@@ -45,6 +46,7 @@ import { ShopfloorApi, WorkCenter, workCenterProblem } from './shopfloor.api';
                   <td class="num">{{ money(w.machine_rate) }}</td>
                   <td class="num">{{ money(w.overhead_rate) }}</td>
                   <td class="num"><strong>{{ money(hour(w)) }}</strong></td>
+                  <td class="act">@if (canEdit) {<button erp-button size="sm" variant="ghost" type="button" [attr.aria-label]="'Change ' + w.name" (click)="start(w)">Change</button>}</td>
                 </tr>
               }
             </tbody>
@@ -53,7 +55,7 @@ import { ShopfloorApi, WorkCenter, workCenterProblem } from './shopfloor.api';
       }
     </erp-card>
 
-    <erp-dialog title="New work center" [(visible)]="formOpen" [side]="true" width="440px">
+    <erp-dialog [title]="was() ? 'Change ' + was()!.name : 'New work center'" [(visible)]="formOpen" [side]="true" width="440px">
       <div class="stack">
         <erp-form-field label="Code" [required]="true"><erp-input [(value)]="fCode" ariaLabel="Work center code" placeholder="SAW" /></erp-form-field>
         <erp-form-field label="Name" [required]="true"><erp-input [(value)]="fName" ariaLabel="Work center name" placeholder="Panel saw" /></erp-form-field>
@@ -61,6 +63,9 @@ import { ShopfloorApi, WorkCenter, workCenterProblem } from './shopfloor.api';
         <erp-form-field label="Labor per hour"><erp-decimal-input [(value)]="fLabor" [precision]="2" ariaLabel="Labor per hour" /></erp-form-field>
         <erp-form-field label="Machine per hour"><erp-decimal-input [(value)]="fMachine" [precision]="2" ariaLabel="Machine per hour" /></erp-form-field>
         <erp-form-field label="Overhead per hour"><erp-decimal-input [(value)]="fOverhead" [precision]="2" ariaLabel="Overhead per hour" /></erp-form-field>
+        @if (was()) {
+          <div class="line"><span id="wc-on">In use</span><button class="sw" type="button" role="switch" aria-labelledby="wc-on" [attr.aria-checked]="fActive()" (click)="fActive.set(!fActive())"><i></i></button></div>
+        }
         <p class="muted">An hour here costs <b>{{ money(hourNow()) }}</b>.</p>
         @if (fError()) {<div class="note note-danger" role="alert">{{ fError() }}</div>}
       </div>
@@ -74,6 +79,8 @@ import { ShopfloorApi, WorkCenter, workCenterProblem } from './shopfloor.api';
     .pad { padding: 12px 18px; }
     .wide { overflow-x: auto; }
     .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
+    .act { width: 1%; white-space: nowrap; }
+    .line { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); font-weight: 550; font-size: 13px; }
     .stack p { margin: 0; }
   `,
 })
@@ -81,13 +88,18 @@ export class WorkCentersPage {
   private readonly api = inject(ShopfloorApi);
   private readonly ctx = inject(ContextStore);
   private readonly toast = inject(ToastService);
-  protected readonly canCreate = inject(AuthStore).can('mfg.work_center.create');
+  private readonly auth = inject(AuthStore);
+  protected readonly canCreate = this.auth.can('mfg.work_center.create');
+  protected readonly canEdit = this.auth.can('mfg.work_center.edit');
 
   protected readonly rows = signal<WorkCenter[]>([]);
   protected readonly error = signal<ProblemDetails | null>(null);
   protected readonly loading = signal(true);
   protected readonly busy = signal(false);
   protected readonly formOpen = signal(false);
+  /** The work center being changed; null while adding one. */
+  protected readonly was = signal<WorkCenter | null>(null);
+  protected readonly fActive = signal(true);
   protected readonly fCode = signal('');
   protected readonly fName = signal('');
   protected readonly fCapacity = signal('480');
@@ -132,13 +144,15 @@ export class WorkCentersPage {
     return trimZeros(v);
   }
 
-  protected start(): void {
-    this.fCode.set('');
-    this.fName.set('');
-    this.fCapacity.set('480');
-    this.fLabor.set('');
-    this.fMachine.set('');
-    this.fOverhead.set('');
+  protected start(w?: WorkCenter): void {
+    this.was.set(w ?? null);
+    this.fActive.set(w?.is_active ?? true);
+    this.fCode.set(w?.code ?? '');
+    this.fName.set(w?.name ?? '');
+    this.fCapacity.set(trimZeros(w?.capacity_per_day ?? '480'));
+    this.fLabor.set(trimZeros(w?.labor_rate ?? ''));
+    this.fMachine.set(trimZeros(w?.machine_rate ?? ''));
+    this.fOverhead.set(trimZeros(w?.overhead_rate ?? ''));
     this.fError.set('');
     this.formOpen.set(true);
   }
@@ -155,11 +169,13 @@ export class WorkCentersPage {
     const p = workCenterProblem(body);
     if (p) return this.fError.set(p);
     this.busy.set(true);
-    this.api.createWorkCenter(body).subscribe({
+    const was = this.was();
+    const saved: Observable<unknown> = was ? this.api.changeWorkCenter(was.id, { ...body, is_active: this.fActive(), version: was.version }) : this.api.createWorkCenter(body);
+    saved.subscribe({
       next: () => {
         this.busy.set(false);
         this.formOpen.set(false);
-        this.toast.success(`Work center ${body.code} added`);
+        this.toast.success(`Work center ${body.code} ${was ? 'changed' : 'added'}`);
         this.load();
       },
       error: (e: unknown) => {

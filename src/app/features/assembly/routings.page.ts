@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { Observable } from 'rxjs';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
 import { ProblemDetails, toProblem } from '../../core/errors/problem';
@@ -50,6 +51,7 @@ const blankStep = (): StepRow => ({ work_center_id: null, description: '', setup
         @for (r of rows(); track r.id) {
           <erp-card [title]="r.item_name" [subtitle]="r.code + (r.name !== r.code ? ' · ' + r.name : '')" [flush]="true">
             @if (r.is_default) {<erp-badge card-actions tone="success">In use</erp-badge>}
+            @if (canEdit) {<button card-actions erp-button size="sm" variant="ghost" type="button" [attr.aria-label]="'Change ' + r.code" (click)="start(r)">Change</button>}
             <div class="wide">
               <table class="erp-table" [attr.aria-label]="'Routing ' + r.code">
                 <thead><tr><th>Step</th><th>Work center</th><th>What is done</th><th class="num">Setup min</th><th class="num">Min per unit</th><th class="num">For 10</th></tr></thead>
@@ -72,11 +74,13 @@ const blankStep = (): StepRow => ({ work_center_id: null, description: '', setup
       }
     </div>
 
-    <erp-dialog title="New routing" [(visible)]="formOpen" [side]="true" width="860px">
+    <erp-dialog [title]="was() ? 'Change ' + was()!.code + ' of ' + was()!.item_name : 'New routing'" [(visible)]="formOpen" [side]="true" width="860px">
       <div class="grid">
-        <erp-form-field label="Product" [required]="true">
-          <erp-autocomplete [search]="lookups.searchItems" [display]="itemLabel" [detail]="itemDetail" [(selected)]="item" ariaLabel="Product" />
-        </erp-form-field>
+        @if (!was()) {
+          <erp-form-field label="Product" [required]="true">
+            <erp-autocomplete [search]="lookups.searchItems" [display]="itemLabel" [detail]="itemDetail" [(selected)]="item" ariaLabel="Product" />
+          </erp-form-field>
+        }
         <erp-form-field label="Code" [required]="true"><erp-input [(value)]="fCode" ariaLabel="Routing code" placeholder="R-TABLE" /></erp-form-field>
         <erp-form-field label="Name"><erp-input [(value)]="fName" ariaLabel="Routing name" placeholder="Cut and assemble" /></erp-form-field>
       </div>
@@ -96,6 +100,7 @@ const blankStep = (): StepRow => ({ work_center_id: null, description: '', setup
         </tbody>
       </table></div>
       <p><button erp-button size="sm" type="button" data-add-step (click)="addStep()">Add step</button></p>
+      @if (was()) {<p class="muted">Work orders already made keep the steps they were made with.</p>}
       @if (fError()) {<div class="note note-danger" role="alert">{{ fError() }}</div>}
       <div dialog-footer>
         <button erp-button type="button" (click)="formOpen.set(false)">Go back</button>
@@ -117,18 +122,22 @@ export class RoutingsPage {
   protected readonly lookups = inject(LookupApi);
   private readonly ctx = inject(ContextStore);
   private readonly toast = inject(ToastService);
-  protected readonly canCreate = inject(AuthStore).can('mfg.routing.create');
+  private readonly auth = inject(AuthStore);
+  protected readonly canCreate = this.auth.can('mfg.routing.create');
+  protected readonly canEdit = this.auth.can('mfg.routing.edit');
   protected readonly itemLabel = itemLabel;
   protected readonly itemDetail = itemDetail;
 
   protected readonly rows = signal<Routing[]>([]);
   protected readonly centers = signal<WorkCenter[]>([]);
-  protected readonly centerOptions = computed(() => this.centers().filter((c) => c.is_active).map((c) => ({ value: c.id, label: `${c.name} (${c.code})` })));
+  protected readonly centerOptions = computed(() => this.centers().filter((c) => c.is_active || this.was()?.operations.some((o) => o.work_center_id === c.id)).map((c) => ({ value: c.id, label: `${c.name} (${c.code})` })));
   protected readonly error = signal<ProblemDetails | null>(null);
   protected readonly loading = signal(true);
   protected readonly busy = signal(false);
   protected readonly formOpen = signal(false);
   protected readonly item = signal<ItemRef | null>(null);
+  /** The routing being changed; null while adding one. */
+  protected readonly was = signal<Routing | null>(null);
   protected readonly fCode = signal('');
   protected readonly fName = signal('');
   protected readonly steps = signal<StepRow[]>([blankStep()]);
@@ -175,25 +184,29 @@ export class RoutingsPage {
     this.steps.update((s) => s.filter((_, j) => j !== i));
   }
 
-  protected start(): void {
+  protected start(r?: Routing): void {
+    this.was.set(r ?? null);
     this.item.set(null);
-    this.fCode.set('');
-    this.fName.set('');
-    this.steps.set([blankStep()]);
+    this.fCode.set(r?.code ?? '');
+    this.fName.set(r?.name ?? '');
+    this.steps.set(r ? r.operations.map((o) => ({ work_center_id: o.work_center_id, description: o.description, setup: trimZeros(o.setup_minutes), run: trimZeros(o.run_minutes_per_unit) })) : [blankStep()]);
     this.fError.set('');
     this.formOpen.set(true);
   }
 
   protected save(): void {
-    const p = routingProblem(!!this.item(), this.fCode(), this.steps());
+    const was = this.was();
+    const p = routingProblem(!!was || !!this.item(), this.fCode(), this.steps());
     if (p) return this.fError.set(p);
     const code = this.fCode().trim().toUpperCase();
     this.busy.set(true);
-    this.api.createRouting({ item_id: this.item()!.id, code, name: this.fName().trim() || code, operations: routingOps(this.steps()) }).subscribe({
+    const body = { code, name: this.fName().trim() || code, operations: routingOps(this.steps()) };
+    const saved: Observable<unknown> = was ? this.api.changeRouting(was.id, { ...body, version: was.version }) : this.api.createRouting({ ...body, item_id: this.item()!.id });
+    saved.subscribe({
       next: () => {
         this.busy.set(false);
         this.formOpen.set(false);
-        this.toast.success(`Routing ${code} saved`, 'Name it on the product’s recipe so work orders use it.');
+        this.toast.success(`Routing ${code} saved`, was ? undefined : 'Name it on the product’s recipe so work orders use it.');
         this.load();
       },
       error: (e: unknown) => {
