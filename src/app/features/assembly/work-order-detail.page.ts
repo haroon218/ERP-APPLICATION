@@ -103,14 +103,14 @@ const PANELS: Record<Panel, string> = { issue: 'Issue parts', time: 'Record time
               } @else {
                 <div class="wide">
                   <table class="erp-table">
-                    <thead><tr><th>Part</th><th class="num">Needed</th><th class="num">Used</th><th class="num">In stock</th><th class="num">Cost used</th><th></th></tr></thead>
+                    <thead><tr><th>Part</th><th class="num">Needed</th><th class="num">Used</th>@if (live()) {<th class="num">In stock</th>}<th class="num">Cost used</th><th></th></tr></thead>
                     <tbody>
                       @for (m of w.materials ?? []; track m.item_id) {
                         <tr>
                           <td><a [routerLink]="['/items', m.item_id]">{{ name(m.item_id) }}</a></td>
                           <td class="num">{{ m.qty_required | qty: 3 : m.uom }}</td>
                           <td class="num">{{ m.qty_issued | qty: 3 : m.uom }}</td>
-                          <td class="num">{{ onHand(m.item_id) }}</td>
+                          @if (live()) {<td class="num">{{ onHand(m.item_id) }}</td>}
                           <td class="num">{{ m.cost_issued | money }}</td>
                           <td>@if (issuedAll(m.qty_required, m.qty_issued)) {<erp-badge tone="success">Issued</erp-badge>} @else if (live() && short(m.item_id, m.qty_required, m.qty_issued)) {<erp-badge tone="danger">Not enough</erp-badge>}</td>
                         </tr>
@@ -327,6 +327,7 @@ export class WorkOrderDetailPage {
   ];
 
   private readonly items = signal<Record<string, ItemRef | undefined>>({});
+  private readonly stock = signal<Record<string, string | undefined>>({});
   private readonly lots = signal<Record<string, LotRef[]>>({});
   private readonly warehouses = signal<Warehouse[]>([]);
   protected readonly centers = signal<Record<string, string>>({});
@@ -404,6 +405,11 @@ export class WorkOrderDetailPage {
     forkJoin(ids.map((id) => this.lookups.item(id).pipe(catchError(() => of(null))))).subscribe((list) =>
       this.items.set(Object.fromEntries(list.filter((i): i is ItemRef => !!i).map((i) => [i.id, i]))),
     );
+    this.stock.set({});
+    if (!this.live() || !this.auth.can('inventory.stock.view')) return;
+    for (const m of w.materials ?? []) {
+      this.makes.inStock(m.item_id, w.warehouse_id).subscribe({ next: (q) => this.stock.update((s) => ({ ...s, [m.item_id]: q })), error: () => undefined });
+    }
   }
 
   /** Puts the answer of an action on the screen and reads what it moved. */
@@ -421,15 +427,16 @@ export class WorkOrderDetailPage {
   }
 
   protected onHand(id: string): string {
-    const i = this.items()[id];
-    return i?.on_hand ? `${formatQty(i.on_hand)} ${i.base_uom_code}` : '';
+    const q = this.stock()[id];
+    return q === undefined ? '' : `${formatQty(q)} ${this.items()[id]?.base_uom_code ?? ''}`;
   }
 
   /** Only when the part is counted in its base unit, else the two cannot be compared. */
   protected short(id: string, required: string, issued: string): boolean {
     const i = this.items()[id];
     const uom = (this.state.data()?.materials ?? []).find((m) => m.item_id === id)?.uom;
-    return !!i?.on_hand && uom === i.base_uom_code && dec(i.on_hand).lt(dec(required).minus(dec(issued)));
+    const q = this.stock()[id];
+    return q !== undefined && uom === i?.base_uom_code && dec(q).lt(dec(required).minus(dec(issued)));
   }
 
   protected issuedAll(required: string, issued: string): boolean {

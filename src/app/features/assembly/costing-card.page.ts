@@ -3,7 +3,7 @@ import { RouterLink } from '@angular/router';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ItemRef, LookupApi, itemDetail, itemLabel } from '../../shared/data/lookup.api';
 import { MoneyPipe, QtyPipe } from '../../shared/pipes/format.pipes';
-import { AutocompleteComponent, BadgeComponent, ButtonComponent, CardComponent, EmptyStateComponent, ErrorStateComponent, FactsComponent, PageHeaderComponent, SkeletonComponent } from '../../shared/ui';
+import { AutocompleteComponent, BadgeComponent, ButtonComponent, CardComponent, EmptyStateComponent, ErrorStateComponent, PageHeaderComponent, SkeletonComponent } from '../../shared/ui';
 import { dec, formatMoney, formatQty } from '../../shared/util/decimal';
 import { trimZeros } from '../../shared/util/doc-lines';
 import { loadState } from '../../shared/util/load';
@@ -13,7 +13,7 @@ import { AssemblyApi, CostingCard } from './assembly.api';
 @Component({
   selector: 'erp-costing-card-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, MoneyPipe, QtyPipe, AutocompleteComponent, BadgeComponent, ButtonComponent, CardComponent, EmptyStateComponent, ErrorStateComponent, FactsComponent, PageHeaderComponent, SkeletonComponent],
+  imports: [RouterLink, MoneyPipe, QtyPipe, AutocompleteComponent, BadgeComponent, ButtonComponent, CardComponent, EmptyStateComponent, ErrorStateComponent, PageHeaderComponent, SkeletonComponent],
   template: `
     <erp-page-header title="Costing card" subtitle="What one unit costs to make from its recipe at today's part costs">
       @if (item() && card.data()) {
@@ -83,13 +83,14 @@ import { AssemblyApi, CostingCard } from './assembly.api';
                 <dt class="grand">Cost</dt><dd class="grand">{{ c.unit_cost | money: 2 }}</dd>
               </dl>
             </erp-card>
-            <erp-card title="In stock"><erp-facts [facts]="facts()" /></erp-card>
+            <erp-card title="Stock and weight" [flush]="true"><ul class="rows">@for (f of facts(); track f[0]) {<li><span class="muted">{{ f[0] }}</span><b>{{ f[1] }}</b></li>}</ul></erp-card>
           </div>
         </div>
       }
     </div>
   `,
   styles: `
+    .rows b { margin-inline-start: auto; font-weight: 500; }
     .pick { max-width: 420px; }
     .wide { overflow-x: auto; }
     .share { width: 150px; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--text-muted); }

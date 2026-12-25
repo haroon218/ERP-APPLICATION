@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { Observable } from 'rxjs';
+import { Observable, map } from 'rxjs';
 import { ApiClient, Page } from '../../core/http/api-client';
 import { ItemRef } from '../../shared/data/lookup.api';
 import { LineRow, newRowId } from '../../shared/ui/line-grid';
@@ -322,6 +322,13 @@ export class MakeApi {
 
   history(f: MadeFilter, cursor: string | null, limit = 50): Observable<Page<MadeSummary>> {
     return this.api.list<MadeSummary>('/mfg/transformations', { kind: f.kind, status: f.status, item_id: f.item_id, from: f.from, to: f.to, cursor, limit }, { silent: true });
+  }
+
+  /** What can be used of an item in one warehouse, in its base unit. */
+  inStock(itemId: string, warehouseId: string): Observable<string> {
+    return this.api
+      .get<{ items: { warehouse_id: string; state: string; qty: string; reserved: string }[] | null }>(`/inventory/stock/${itemId}`, undefined, { silent: true })
+      .pipe(map((r) => sum((r.items ?? []).filter((x) => x.warehouse_id === warehouseId && x.state === 'available').map((x) => x.qty)).toString()));
   }
 
   made(id: string): Observable<MadeDoc> {
