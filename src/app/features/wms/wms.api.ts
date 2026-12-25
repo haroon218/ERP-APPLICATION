@@ -1,8 +1,9 @@
 import { Injectable, computed, inject, signal } from '@angular/core';
-import { Observable, map } from 'rxjs';
+import { Observable, catchError, forkJoin, from, map, mergeMap, of, switchMap, throwError } from 'rxjs';
 import { ContextStore } from '../../core/context/context.store';
+import { toProblem } from '../../core/errors/problem';
 import { ApiClient, Page } from '../../core/http/api-client';
-import { LookupApi, Warehouse, warehouseOptionsFor } from '../../shared/data/lookup.api';
+import { ItemRef, LookupApi, Warehouse, warehouseOptionsFor } from '../../shared/data/lookup.api';
 import { clean } from '../../shared/util/body';
 import { rfc3339 } from '../../shared/util/dates';
 
@@ -203,6 +204,22 @@ export interface ReceiptToPutAway {
   lines: { item_id: string; lot_id: string; qty: string }[];
 }
 
+/** A goods receipt in a pick list (GET /purchase/grns). */
+export interface ReceiptRow {
+  id: string;
+  doc_no: string;
+  vendor_name: string;
+  warehouse_id: string;
+}
+
+const BIN_TYPE_TEXT: Record<string, string> = { receiving: 'receiving', qc: 'quality check', staging: 'staging', damaged: 'damaged goods', pick: 'picking shelf', bulk: 'storage', reserve: 'reserve storage' };
+
+/** A kind of bin in words. */
+export function binTypeText(type: string): string {
+  const t = BIN_TYPE_TEXT[type] ?? type;
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
 // ---- Outbound --------------------------------------------------------------------------------
 
 export type PickStrategy = 'single' | 'batch' | 'wave' | 'zone' | 'cluster';
@@ -241,6 +258,9 @@ export interface PackRequest {
   bin_id?: string;
   carton_type?: string;
   weight?: string;
+  length?: string;
+  width?: string;
+  height?: string;
   lines: { item_id: string; lot_id?: string; qty: string }[];
 }
 
@@ -284,6 +304,126 @@ export interface Shipment {
   total_weight: string;
   pod_ref: string;
   received_by: string;
+  /** The sales delivery that shipping a sales order posted. */
+  delivery_id?: string;
+  delivery_doc_no?: string;
+}
+
+/** GET /wms/packing-slips/{source_id}: the cartons of one order. */
+export interface PackingSlip {
+  cartons: SlipCarton[];
+  carton_count: number;
+  total_qty: string;
+  total_weight: string;
+}
+
+export interface SlipCarton {
+  package_id: string;
+  doc_no: string;
+  carton_type: string;
+  weight: string;
+  tracking_no: string;
+  status: string;
+  lines: { item_code: string; item_name: string; lot_no: string; qty: string; uom: string }[];
+}
+
+/** A sales order as shipping needs it (GET /sales/orders). Quantities are in the base unit. */
+export interface OrderToShip {
+  id: string;
+  doc_no: string;
+  doc_date: string;
+  expected_date: string | null;
+  status: string;
+  customer_name: string;
+  warehouse_id: string;
+  qty: string;
+  qty_delivered: string;
+}
+
+export interface OrderToShipDetail extends OrderToShip {
+  lines: { id: string; item_id: string; item_name: string; uom: string; qty: string; qty_delivered: string }[];
+}
+
+// ---- Gate, quality check, kits ---------------------------------------------------------------
+
+export interface GateRequest {
+  warehouse_id: string;
+  asn_id?: string;
+  vehicle_no: string;
+  driver_name?: string;
+  driver_phone?: string;
+  notes?: string;
+}
+
+export interface QcLineRequest {
+  grn_line_id?: string;
+  item_id?: string;
+  lot_id?: string;
+  bin_id?: string;
+  accepted: string;
+  rejected: string;
+  quarantined: string;
+  qty2_per_qty?: string;
+  reject_bin_id?: string;
+  reason?: string;
+}
+
+export interface QcRequest {
+  warehouse_id: string;
+  date?: string;
+  source_type?: string;
+  source_id?: string;
+  notes?: string;
+  lines: QcLineRequest[];
+}
+
+export interface CrossDockRequest {
+  warehouse_id: string;
+  from_bin_id: string;
+  staging_bin_id: string;
+  item_id: string;
+  lot_id?: string;
+  qty: string;
+  qty2?: string;
+  source_type?: string;
+  source_id?: string;
+  source_line_id?: string;
+}
+
+export interface Kit {
+  id: string;
+  doc_no: string;
+  warehouse_id: string;
+  kit_item_id: string;
+  qty: string;
+  staging_bin_id: string;
+  status: string;
+  assembly_id: string;
+  assembly_doc_no: string;
+}
+
+export interface KitRequest {
+  warehouse_id: string;
+  kit_item_id: string;
+  qty: string;
+  staging_bin_id?: string;
+  components: { item_id: string; lot_id?: string; qty: string }[];
+}
+
+/** GET /wms/counts/due: planned counts whose day has come. */
+export interface DueCount {
+  id: string;
+  doc_no: string;
+  kind: string;
+  status: string;
+  scheduled_date: string | null;
+}
+
+/** A person tasks can be given to (GET /users). */
+export interface Worker {
+  id: string;
+  full_name: string;
+  is_active: boolean;
 }
 
 // ---- Counts ----------------------------------------------------------------------------------
@@ -325,6 +465,9 @@ export interface CountSheetLine {
   lot_no: string;
   system_qty: string | null;
   counted_qty: string | null;
+  /** Second measure of a dual-unit item (weight or pieces). */
+  system_qty2?: string | null;
+  counted_qty2?: string | null;
   status: string;
 }
 
@@ -433,6 +576,26 @@ export class WmsWarehouse {
   }
 }
 
+/** Items by id, read once each: warehouse lists carry only the ids. */
+@Injectable({ providedIn: 'root' })
+export class WmsItems {
+  private readonly lookups = inject(LookupApi);
+  private readonly asked = new Set<string>();
+  readonly byId = signal<Record<string, ItemRef>>({});
+
+  need(ids: string[]): void {
+    const fresh = [...new Set(ids)].filter((id) => id && !this.asked.has(id));
+    fresh.forEach((id) => this.asked.add(id));
+    from(fresh)
+      .pipe(mergeMap((id) => this.lookups.item(id).pipe(catchError(() => of(null))), 4))
+      .subscribe((i) => i && this.byId.update((m) => ({ ...m, [i.id]: i })));
+  }
+
+  name(id: string): string {
+    return this.byId()[id]?.name ?? '';
+  }
+}
+
 @Injectable({ providedIn: 'root' })
 export class WmsApi {
   private readonly api = inject(ApiClient);
@@ -483,11 +646,28 @@ export class WmsApi {
     return this.api.post<void>(`/wms/tasks/${id}/cancel`, null, { silent: true });
   }
 
+  assignTask(id: string, userId: string | null): Observable<void> {
+    return this.api.post<void>(`/wms/tasks/${id}/assign`, clean({ user_id: userId ?? undefined }), { silent: true });
+  }
+
+  workers(): Observable<Worker[]> {
+    return this.api.list<Worker>('/users', { limit: 200 }, { silent: true }).pipe(map((p) => p.data.filter((u) => u.is_active)));
+  }
+
+  /** Sends goods from the dock straight to a staging bin for an order, without storing them. */
+  crossDock(body: CrossDockRequest, idempotencyKey: string): Observable<WmsTask> {
+    return this.api.post<WmsTask>('/wms/cross-docks', clean(body), { silent: true, idempotencyKey });
+  }
+
+  freezeBins(warehouseId: string, binIds: string[], frozen: boolean): Observable<void> {
+    return this.api.post<void>('/wms/bins/freeze', { warehouse_id: warehouseId, bin_ids: binIds, frozen }, { silent: true });
+  }
+
   bins(warehouseId: string): Observable<Bin[]> {
     return this.api.list<Bin>('/wms/bins', { warehouse_id: warehouseId }, { silent: true }).pipe(map((p) => p.data));
   }
 
-  createBin(body: { warehouse_id: string; parent_id?: string; level: string; code: string; bin_type?: string; capacity_qty?: string }): Observable<Bin> {
+  createBin(body: { warehouse_id: string; parent_id?: string; level: string; code: string; bin_type?: string; capacity_qty?: string; pick_sequence?: number }): Observable<Bin> {
     return this.api.post<Bin>('/wms/bins', clean(body), { silent: true });
   }
 
@@ -539,20 +719,95 @@ export class WmsApi {
       .pipe(map((r) => r.data ?? []));
   }
 
-  /** Approved purchase orders still to be received (purchase module). */
+  /** Purchase orders with goods still to come, without their lines (purchase module). */
   approvedOrders(): Observable<OpenPurchaseOrder[]> {
-    return this.api.list<OpenPurchaseOrder>('/purchase/orders', { status: 'approved', limit: 100 }, { silent: true }).pipe(map((p) => p.data));
+    const withStatus = (status: string): Observable<OpenPurchaseOrder[]> =>
+      this.api.list<OpenPurchaseOrder>('/purchase/orders', { status, limit: 100 }, { silent: true }).pipe(map((p) => p.data));
+    return forkJoin([withStatus('approved'), withStatus('partially_received')]).pipe(map((l) => l.flat()));
   }
 
   purchaseOrder(id: string): Observable<OpenPurchaseOrder> {
     return this.api.get<OpenPurchaseOrder>(`/purchase/orders/${id}`, undefined, { silent: true });
   }
 
+  recentReceipts(): Observable<ReceiptRow[]> {
+    return this.api.list<ReceiptRow>('/purchase/grns', { status: 'posted', limit: 50 }, { silent: true }).pipe(map((p) => p.data));
+  }
+
   goodsReceipt(id: string): Observable<ReceiptToPutAway> {
     return this.api.get<ReceiptToPutAway>(`/purchase/grns/${id}`, undefined, { silent: true });
   }
 
+  gateIn(body: GateRequest, idempotencyKey: string): Observable<{ id: string; doc_no: string }> {
+    return this.api.post<{ id: string; doc_no: string }>('/wms/gate-entries', clean(body), { silent: true, idempotencyKey });
+  }
+
+  gateOut(id: string): Observable<void> {
+    return this.api.post<void>(`/wms/gate-entries/${id}/out`, null, { silent: true });
+  }
+
+  inspect(body: QcRequest, idempotencyKey: string): Observable<{ id: string; doc_no: string; purchase_returns: string[] | null }> {
+    return this.api.post<{ id: string; doc_no: string; purchase_returns: string[] | null }>('/wms/qc-inspections', clean(body), { silent: true, idempotencyKey });
+  }
+
+  // Kits.
+  createKit(body: KitRequest, idempotencyKey: string): Observable<{ kit: Kit; picks: PickPlan }> {
+    return this.api.post<{ kit: Kit; picks: PickPlan }>('/wms/kits', clean(body), { silent: true, idempotencyKey });
+  }
+
+  kit(id: string): Observable<Kit> {
+    return this.api.get<Kit>(`/wms/kits/${id}`, undefined, { silent: true });
+  }
+
+  /** The newest kits: there is no list of kits, so they are found through their pick tasks. */
+  recentKits(warehouseId: string): Observable<Kit[]> {
+    return this.api.list<WmsTask>('/wms/tasks', { warehouse_id: warehouseId, type: 'pick', limit: 200 }, { silent: true }).pipe(
+      switchMap((p) => {
+        const ids = [...new Set(p.data.filter((t) => t.source_type === 'wms.kit').map((t) => t.source_id))].slice(0, 30);
+        return ids.length ? forkJoin(ids.map((id) => this.kit(id))) : of([]);
+      }),
+    );
+  }
+
+  completeKit(id: string, date: string, idempotencyKey: string): Observable<Kit> {
+    return this.api.post<Kit>(`/wms/kits/${id}/complete`, dateBody(date), { silent: true, idempotencyKey });
+  }
+
   // Outbound.
+  /** Sales orders of a warehouse that still have goods to send. */
+  ordersToShip(warehouseId: string): Observable<OrderToShip[]> {
+    const withStatus = (status: string): Observable<OrderToShip[]> =>
+      this.api.list<OrderToShip>('/sales/orders', { status, limit: 200 }, { silent: true }).pipe(map((p) => p.data));
+    return forkJoin([withStatus('confirmed'), withStatus('partially_delivered')]).pipe(map((l) => l.flat().filter((o) => o.warehouse_id === warehouseId)));
+  }
+
+  salesOrder(id: string): Observable<OrderToShipDetail> {
+    return this.api.get<OrderToShipDetail>(`/sales/orders/${id}`, undefined, { silent: true });
+  }
+
+  /** The pick tasks of one document. The list has no filter for it: the newest 600 picks are read. */
+  picksOf(warehouseId: string, sourceId: string, pages = 3): Observable<WmsTask[]> {
+    const page = (cursor: string | null, left: number): Observable<WmsTask[]> =>
+      this.api.list<WmsTask>('/wms/tasks', { warehouse_id: warehouseId, type: 'pick', cursor, limit: 200 }, { silent: true }).pipe(
+        switchMap((p) => {
+          const mine = p.data.filter((t) => t.source_id === sourceId);
+          return p.next_cursor && left > 1 ? page(p.next_cursor, left - 1).pipe(map((rest) => [...mine, ...rest])) : of(mine);
+        }),
+      );
+    return page(null, pages);
+  }
+
+  /** The cartons of an order; none yet is an empty slip. */
+  packingSlip(sourceId: string): Observable<PackingSlip> {
+    return this.api.get<PackingSlip>(`/wms/packing-slips/${sourceId}`, undefined, { silent: true }).pipe(
+      catchError((e: unknown) => (toProblem(e).status === 404 ? of({ cartons: [], carton_count: 0, total_qty: '0', total_weight: '0' }) : throwError(() => e))),
+    );
+  }
+
+  shipment(id: string): Observable<Shipment> {
+    return this.api.get<Shipment>(`/wms/shipments/${id}`, undefined, { silent: true });
+  }
+
   pick(body: PickRequest, idempotencyKey: string): Observable<PickPlan> {
     return this.api.post<PickPlan>('/wms/picks', clean(body), { silent: true, idempotencyKey });
   }
@@ -590,6 +845,10 @@ export class WmsApi {
     return this.api.post<DocResult & { lines: number }>('/wms/counts', clean(body), { silent: true, idempotencyKey });
   }
 
+  dueCounts(asOf: string): Observable<DueCount[]> {
+    return this.api.list<DueCount>('/wms/counts/due', { as_of: asOf }, { silent: true }).pipe(map((p) => p.data));
+  }
+
   startCount(id: string): Observable<void> {
     return this.api.post<void>(`/wms/counts/${id}/start`, null, { silent: true });
   }
@@ -598,8 +857,18 @@ export class WmsApi {
     return this.api.list<CountSheetLine>(`/wms/counts/${id}/sheet`, undefined, { silent: true }).pipe(map((p) => p.data));
   }
 
-  enterCount(id: string, lineId: string, qty: string): Observable<{ status: string }> {
-    return this.api.post<{ status: string }>(`/wms/counts/${id}/entries`, { line_id: lineId, qty }, { silent: true });
+  enterCount(id: string, lineId: string, qty: string, qty2?: string): Observable<{ status: string }> {
+    return this.api.post<{ status: string }>(`/wms/counts/${id}/entries`, clean({ line_id: lineId, qty, qty2 }), { silent: true });
+  }
+
+  /** Stock found where the system expects none. */
+  enterFound(id: string, body: { bin_id?: string; item_id: string; lot_id?: string; qty: string }): Observable<{ status: string }> {
+    return this.api.post<{ status: string }>(`/wms/counts/${id}/entries`, clean(body), { silent: true });
+  }
+
+  /** One count from the newest lists: the API has no GET for a single count. */
+  findCount(id: string): Observable<CountRow | null> {
+    return this.api.list<CountRow>('/wms/counts', { limit: 200 }, { silent: true }).pipe(map((p) => p.data.find((c) => c.id === id) ?? null));
   }
 
   postCount(id: string, date: string): Observable<CountPosting> {
