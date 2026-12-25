@@ -219,6 +219,12 @@ input[type='radio'] {
   padding: 12px 20px;
   border-top: 1px solid var(--border);
 }
+div[dialog-footer] {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
 .p-dialog .p-dialog-footer:not(:has(*)) {
   display: none;
 }
