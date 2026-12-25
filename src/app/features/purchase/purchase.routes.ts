@@ -77,6 +77,13 @@ export const PURCHASE_ROUTES: Routes = [
     loadComponent: () => import('./rfq.page').then((m) => m.RfqListPage),
   },
   {
+    path: 'rfqs/new',
+    title: 'New price request',
+    canActivate: [permissionGuard('purchase.rfq.create')],
+    data: { rfq: true },
+    loadComponent: () => import('./requisitions.page').then((m) => m.RequisitionFormPage),
+  },
+  {
     path: 'rfqs/:id',
     title: 'Price request',
     canActivate: [permissionGuard('purchase.rfq.view')],

@@ -77,7 +77,6 @@ export class PurchaseReturnListPage {
     { field: 'doc_date', header: 'Date', type: 'date', width: '110px' },
     { field: 'vendor_bill_no', header: 'Bill', width: '130px' },
     { field: 'vendor_name', header: 'Vendor' },
-    { field: 'lines', header: 'Items', format: (r) => (r.lines ?? []).map((l) => l.item_name).join(', ') },
     { field: 'total', header: 'Total', type: 'money' },
     { field: 'reason', header: 'Reason' },
   ];

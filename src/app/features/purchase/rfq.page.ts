@@ -15,8 +15,10 @@ import {
   CardComponent,
   DecimalInputComponent,
   DialogComponent,
+  EmptyStateComponent,
   ErrorStateComponent,
   FormFieldComponent,
+  IconComponent,
   InputComponent,
   PageHeaderComponent,
   ProblemNoteComponent,
@@ -25,6 +27,7 @@ import {
 } from '../../shared/ui';
 import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
 import { opt } from '../../shared/util/body';
+import { addDays } from '../../shared/util/dates';
 import { listState, today } from '../../shared/util/load';
 import { statusLabel, statusTone } from '../../shared/util/status';
 import { Comparison, ProcureApi, Quote, Rfq, quoteLines } from './procure.api';
@@ -33,37 +36,36 @@ import { Comparison, ProcureApi, Quote, Rfq, quoteLines } from './procure.api';
 @Component({
   selector: 'erp-rfq-list-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, ButtonComponent, CardComponent, InputComponent, PageHeaderComponent, SelectComponent, DataGridComponent],
+  imports: [RouterLink, ButtonComponent, CardComponent, IconComponent, InputComponent, PageHeaderComponent, SelectComponent, DataGridComponent],
   template: `
     <erp-page-header title="Price requests" subtitle="Vendors asked to quote, compared side by side">
-      <a erp-button routerLink="/purchase/requisitions">Requisitions</a>
+      @if (canCreate) {<a erp-button variant="primary" routerLink="/purchase/rfqs/new"><erp-icon name="plus" [size]="16" />New price request</a>}
     </erp-page-header>
     <erp-card [flush]="true">
-      <div class="bar">
-        <erp-select [options]="statuses" [value]="status()" (valueChange)="status.set($event ?? '')" ariaLabel="Status" />
-        <erp-input type="date" [(value)]="from" ariaLabel="From date" />
-        <erp-input type="date" [(value)]="to" ariaLabel="To date" />
+      <div class="toolbar">
+        <erp-select class="filter" [options]="statuses" [value]="status()" (valueChange)="status.set($event ?? '')" ariaLabel="Status" />
+        <erp-input class="filter" type="date" [(value)]="from" ariaLabel="From date" />
+        <erp-input class="filter" type="date" [(value)]="to" ariaLabel="To date" />
       </div>
       <erp-data-grid [columns]="columns" [rows]="list.rows()" [loading]="list.loading()" [error]="list.error()" [hasMore]="list.hasMore()"
-        emptyTitle="No price requests in these dates" emptyMessage="Approve a requisition, then choose Ask vendors for prices."
+        emptyTitle="No price requests in these dates" emptyMessage="Ask several vendors for prices and compare them before you order."
         (loadMore)="list.more()" (retry)="list.reload()" (rowClick)="open($event)" />
     </erp-card>
   `,
-  styles: `.bar { display: grid; grid-template-columns: 180px 160px 160px; gap: var(--sp-3); padding: var(--sp-3); }`,
 })
 export class RfqListPage {
   private readonly api = inject(ProcureApi);
   private readonly router = inject(Router);
   private readonly ctx = inject(ContextStore);
+  protected readonly canCreate = inject(AuthStore).can('purchase.rfq.create');
   protected readonly statuses = [{ value: '', label: 'Any status' }, ...['open', 'awarded', 'cancelled'].map((s) => ({ value: s, label: statusLabel(s) }))];
   protected readonly status = signal('');
-  protected readonly from = signal(`${today().slice(0, 8)}01`);
+  protected readonly from = signal(addDays(today(), -30));
   protected readonly to = signal(today());
-  protected readonly list = listState<Rfq>(() => this.api.rfqs({ status: this.status() || null, from: this.from(), to: this.to() }));
+  protected readonly list = listState<Rfq>((cursor) => this.api.rfqs({ status: this.status() || null, from: this.from(), to: this.to(), cursor }));
   protected readonly columns: GridColumn<Rfq>[] = [
     { field: 'doc_no', header: 'Request', width: '130px' },
     { field: 'doc_date', header: 'Date', type: 'date', width: '110px' },
-    { field: 'lines', header: 'Items', format: (r) => (r.lines ?? []).map((l) => l.item_name).join(', ') },
     { field: 'quotations', header: 'Quotes', width: '90px', format: (r) => String(r.quotations) },
     { field: 'status', header: 'Status', type: 'badge', width: '120px', format: (r) => statusLabel(r.status), tone: (r) => statusTone(r.status) },
   ];
@@ -88,7 +90,6 @@ export class RfqListPage {
   selector: 'erp-rfq-detail-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
-    RouterLink,
     MoneyPipe,
     QtyPipe,
     AutocompleteComponent,
@@ -97,6 +98,7 @@ export class RfqListPage {
     CardComponent,
     DecimalInputComponent,
     DialogComponent,
+    EmptyStateComponent,
     ErrorStateComponent,
     FormFieldComponent,
     InputComponent,
@@ -107,23 +109,22 @@ export class RfqListPage {
   ],
   template: `
     @if (error(); as err) {
-      <erp-page-header title="Price request" />
+      <erp-page-header title="Price request" back="/purchase/rfqs" backLabel="Price requests" />
       <erp-error-state [problem]="err" (retry)="load()" />
     } @else if (!rfq()) {
-      <erp-page-header title="Price request" />
+      <erp-page-header title="Price request" back="/purchase/rfqs" backLabel="Price requests" />
       <erp-card><erp-skeleton [lines]="5" height="24px" /></erp-card>
     } @else {
       @let r = rfq()!;
-      <erp-page-header [title]="'Price request ' + r.doc_no" [subtitle]="statusText()">
-        <a erp-button routerLink="/purchase/rfqs">All price requests</a>
+      <erp-page-header [title]="r.doc_no" [subtitle]="statusText()" back="/purchase/rfqs" backLabel="Price requests">
         @if (r.status === 'open' && canQuote) {
-          <button erp-button variant="primary" type="button" (click)="startQuote()">Enter a vendor's prices</button>
+          <button erp-button variant="primary" type="button" data-add-quote (click)="startQuote()">Enter a vendor's prices</button>
         }
       </erp-page-header>
       <div class="doc-stack">
         <erp-problem-note [problem]="actionError()" />
         <erp-card title="Compare prices" [flush]="true">
-          <table class="erp-table" aria-label="Price comparison">
+          <div class="scroll"><table class="erp-table" aria-label="Price comparison">
             <thead>
               <tr>
                 <th>Item</th><th class="num">Qty</th>
@@ -137,7 +138,7 @@ export class RfqListPage {
                   <td class="num">{{ l.entered_qty | qty }}</td>
                   @for (q of quotes(); track q.id) {
                     @let c = cell(l.quotes, q.id);
-                    <td class="num" [class.low]="c?.lowest">{{ c ? (c.unit_price | money: 4) : '—' }}</td>
+                    <td class="num" [class.low]="c?.lowest">{{ c ? (c.unit_price | money: 2) : '—' }}</td>
                   }
                 </tr>
               }
@@ -145,7 +146,7 @@ export class RfqListPage {
             @if (quotes().length) {
               <tfoot>
                 <tr><th colspan="2">Total</th>@for (q of quotes(); track q.id) {<th class="num">{{ q.total | money }}</th>}</tr>
-                <tr><th colspan="2">Delivers in</th>@for (q of quotes(); track q.id) {<th class="num">{{ q.lead_time_days }} days</th>}</tr>
+                <tr><th colspan="2">Delivers in</th>@for (q of quotes(); track q.id) {<th class="num">{{ q.lead_time_days ? q.lead_time_days + ' days' : 'Not said' }}</th>}</tr>
                 <tr>
                   <th colspan="2"></th>
                   @for (q of quotes(); track q.id) {
@@ -153,7 +154,7 @@ export class RfqListPage {
                       @if (q.status === 'awarded') {
                         <erp-badge tone="success">Awarded</erp-badge>
                       } @else if (r.status === 'open' && canAward) {
-                        <button erp-button size="sm" [variant]="q.id === cmp()?.lowest_quotation_id ? 'primary' : 'secondary'" type="button" (click)="startAward(q)">Award</button>
+                        <button erp-button size="sm" [variant]="q.id === cmp()?.lowest_quotation_id ? 'primary' : 'secondary'" type="button" data-award (click)="startAward(q)">Award</button>
                       } @else {
                         <span class="muted">{{ label(q.status) }}</span>
                       }
@@ -162,13 +163,13 @@ export class RfqListPage {
                 </tr>
               </tfoot>
             }
-          </table>
-          @if (!quotes().length) {<p class="muted pad">No prices yet. Ask vendors, then enter each one's prices here.</p>}
+          </table></div>
+          @if (!quotes().length) {<erp-empty-state title="No prices yet" message="Ask the vendors, then enter each one's prices here. The lowest is marked." />}
         </erp-card>
       </div>
     }
 
-    <erp-dialog title="Enter a vendor's prices" [(visible)]="quoteOpen">
+    <erp-dialog title="Enter a vendor's prices" [(visible)]="quoteOpen" [side]="true" width="620px">
       <div class="doc-head">
         <erp-form-field label="Vendor" [required]="true">
           <erp-autocomplete [search]="lookups.searchVendors" [display]="partyLabel" [detail]="partyDetail" [(selected)]="vendor" placeholder="Type a vendor name" ariaLabel="Vendor" />
@@ -176,7 +177,7 @@ export class RfqListPage {
         <erp-form-field label="Delivers in (days)"><erp-decimal-input [(value)]="lead" [precision]="0" ariaLabel="Lead time days" /></erp-form-field>
         <erp-form-field label="Valid until"><erp-input type="date" [(value)]="validUntil" ariaLabel="Valid until" /></erp-form-field>
       </div>
-      <table class="erp-table">
+      <div class="scroll"><table class="erp-table">
         <thead><tr><th>Item</th><th class="num">Qty</th><th class="num">Unit price</th></tr></thead>
         <tbody>
           @for (l of rfq()?.lines ?? []; track l.id) {
@@ -187,11 +188,11 @@ export class RfqListPage {
             </tr>
           }
         </tbody>
-      </table>
+      </table></div>
       @if (qError()) {<p class="err" role="alert">{{ qError() }}</p>}
       <div dialog-footer>
         <button erp-button type="button" (click)="quoteOpen.set(false)">Go back</button>
-        <button erp-button variant="primary" type="button" [loading]="busy()" (click)="saveQuote()">Save prices</button>
+        <button erp-button variant="primary" type="button" [loading]="busy()" data-save-quote (click)="saveQuote()">Save prices</button>
       </div>
     </erp-dialog>
 
@@ -200,13 +201,13 @@ export class RfqListPage {
       <erp-form-field label="Deliver to" [required]="true"><erp-select [options]="warehouseOptions()" [(value)]="warehouseId" ariaLabel="Warehouse" /></erp-form-field>
       <div dialog-footer>
         <button erp-button type="button" (click)="awardOpen.set(false)">Go back</button>
-        <button erp-button variant="primary" type="button" [loading]="busy()" [disabled]="!warehouseId()" (click)="award()">Make purchase order</button>
+        <button erp-button variant="primary" type="button" [loading]="busy()" [disabled]="!warehouseId()" data-confirm-award (click)="award()">Make purchase order</button>
       </div>
     </erp-dialog>
   `,
   styles: `
-    .low { color: var(--success, #15803d); font-weight: 600; }
-    .pad { padding: var(--sp-3); margin: 0; }
+    .low { color: var(--success); font-weight: 600; }
+    .scroll { overflow-x: auto; }
     .err { color: var(--danger); }
   `,
 })

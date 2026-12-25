@@ -88,6 +88,9 @@ export interface PurchaseResult {
   subtotal: string;
   charges_total: string;
   tax_total?: string;
+  withholding_total?: string;
+  /** What the vendor is owed: the total less withholding. */
+  payable?: string;
   total: string;
   advance_applied: string;
   paid_amount: string;

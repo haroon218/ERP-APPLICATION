@@ -1,5 +1,8 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, viewChild } from '@angular/core';
 import { TranslocoPipe, provideTranslocoScope } from '@jsverse/transloco';
+import { RouterLink } from '@angular/router';
+import { Subscription } from 'rxjs';
+import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
 import { ProblemDetails, fieldErrors, toProblem } from '../../core/errors/problem';
 import { newIdempotencyKey } from '../../core/http/interceptors';
@@ -54,7 +57,8 @@ import {
 } from '../../shared/util/doc-lines';
 import { today } from '../../shared/util/load';
 import { opt } from '../../shared/util/body';
-import { PurchaseApi, QuickPurchaseRequest } from './purchase.api';
+import { PrintButtonComponent } from './doc-bits';
+import { PurchaseApi, PurchaseResult, QuickPurchaseRequest } from './purchase.api';
 
 export interface PurchaseTotals {
   subtotal: string;
@@ -161,7 +165,9 @@ export function expiryLine(l: ItemLine): boolean {
   changeDetection: ChangeDetectionStrategy.OnPush,
   providers: [provideTranslocoScope('purchase')],
   imports: [
+    RouterLink,
     TranslocoPipe,
+    PrintButtonComponent,
     MoneyPipe,
     AutocompleteComponent,
     ButtonComponent,
@@ -178,7 +184,6 @@ export function expiryLine(l: ItemLine): boolean {
   template: `
     <erp-page-header [title]="'purchase.quick.title' | transloco" [subtitle]="'purchase.quick.subtitle' | transloco">
       <button erp-button type="button" (click)="reset()">{{ 'purchase.quick.new' | transloco }} <kbd>Alt N</kbd></button>
-      <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">{{ 'purchase.quick.save' | transloco }} <kbd>Ctrl S</kbd></button>
     </erp-page-header>
 
     @if (mastersError(); as err) {
@@ -188,6 +193,16 @@ export function expiryLine(l: ItemLine): boolean {
     } @else {
       <div class="doc-split">
         <div class="doc-stack">
+          @if (saved(); as r) {
+            <div class="note note-info saved" data-saved-purchase role="status">
+              <strong>{{ 'purchase.quick.saved' | transloco: { no: r.doc_no } }}</strong>
+              <span>{{ 'purchase.quick.savedTotal' | transloco: { total: (r.total | money), open: (r.open_amount | money) } }}</span>
+              <span class="links">
+                @if (canOpen) {<a [routerLink]="['/purchase/bills', r.id]">{{ 'purchase.quick.open' | transloco }}</a>}
+                <erp-print-button doc="purchase.vendor_bill" [id]="r.id" [label]="'purchase.quick.print' | transloco" />
+              </span>
+            </div>
+          }
           @if (saveError(); as p) {
             <div class="note note-danger" role="alert">
               <strong>{{ p.title }}</strong>
@@ -248,8 +263,12 @@ export function expiryLine(l: ItemLine): boolean {
               <dd>{{ totals().subtotal | money }}</dd>
               <dt>{{ 'purchase.quick.chargesShort' | transloco }}</dt>
               <dd>{{ totals().charges | money }}</dd>
+              @if (taxed(); as x) {
+                <dt>{{ 'purchase.quick.tax' | transloco }}</dt>
+                <dd data-purchase-tax>{{ x.tax | money }}</dd>
+              }
               <dt class="grand">{{ 'purchase.quick.billTotal' | transloco }}</dt>
-              <dd class="grand">{{ totals().total | money: 2 : currency() }}</dd>
+              <dd class="grand">{{ total() | money: 2 : currency() }}</dd>
             </dl>
             <erp-form-field [label]="'purchase.quick.paidNow' | transloco" [hint]="'purchase.quick.paidNowHint' | transloco" [error]="errors()['payment.amount']">
               <erp-decimal-input [(value)]="paidNow" [precision]="2" [invalid]="!!errors()['payment.amount']" [ariaLabel]="'purchase.quick.paidNow' | transloco" />
@@ -266,20 +285,26 @@ export function expiryLine(l: ItemLine): boolean {
             }
             <dl class="totals">
               <dt>{{ 'purchase.quick.youOwe' | transloco }}</dt>
-              <dd class="grand">{{ totals().payable | money }}</dd>
+              <dd class="grand">{{ payable() | money }}</dd>
             </dl>
             @if (owes()) {
               <erp-form-field [label]="'purchase.quick.payBy' | transloco" [error]="errors()['due_date']">
                 <erp-input type="date" [(value)]="dueDate" [ariaLabel]="'purchase.quick.dueDate' | transloco" />
               </erp-form-field>
             }
-            <button erp-button variant="primary" size="lg" type="button" [loading]="saving()" (click)="save()">{{ 'purchase.quick.savePurchase' | transloco }}</button>
+            <button erp-button variant="primary" size="lg" type="button" [loading]="saving()" (click)="save()">{{ 'purchase.quick.savePurchase' | transloco }} <kbd>Ctrl S</kbd></button>
           </div>
         </erp-card>
       </div>
     }
   `,
   styles: `
+    .saved .links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--sp-3);
+      align-items: center;
+    }
     .line-error {
       margin: 0;
       padding: var(--sp-2) var(--sp-3);
@@ -344,7 +369,14 @@ export class QuickPurchasePage {
     ),
   );
   protected readonly hasPayment = computed(() => dec(this.paidNow()).gt(0));
-  protected readonly owes = computed(() => dec(this.totals().payable).gt(0));
+  /** Tax as the server works it out (an item may carry a tax); null while unknown or when there is none. */
+  protected readonly taxed = signal<{ tax: string; total: string; payable: string } | null>(null);
+  protected readonly total = computed(() => this.taxed()?.total ?? this.totals().total);
+  protected readonly payable = computed(() => toFixed(dec(this.taxed()?.payable ?? this.totals().total).minus(dec(this.totals().paid)), 2));
+  protected readonly owes = computed(() => dec(this.payable()).gt(0));
+  /** The purchase just saved, shown above the next one. */
+  protected readonly saved = signal<PurchaseResult | null>(null);
+  protected readonly canOpen = inject(AuthStore).can('purchase.bill.view');
 
   /** Batch and expiry columns appear only when a line needs them (pharmacy, food), so a plain shop sees five columns. */
   private readonly batches = computed(() => this.rows().some(lotLine));
@@ -386,7 +418,48 @@ export class QuickPurchasePage {
       { combo: 'alt+n', description: 'New purchase', handler: () => this.reset() },
     ]);
     this.loadMasters();
+    // Once the typing stops, the server says what the bill comes to with tax.
+    effect((onCleanup) => {
+      const body = this.priced();
+      this.taxed.set(null);
+      if (!body) return;
+      let sub: Subscription | undefined;
+      const timer = setTimeout(() => {
+        sub = this.api.previewPurchase(body).subscribe({
+          next: (r) => {
+            const tax = r.tax_total ?? '0';
+            if (dec(tax).gt(0) || dec(r.withholding_total || '0').gt(0)) this.taxed.set({ tax, total: toFixed(r.total, 2), payable: toFixed(r.payable ?? r.total, 2) });
+          },
+          error: () => undefined,
+        });
+      }, 500);
+      onCleanup(() => {
+        clearTimeout(timer);
+        sub?.unsubscribe();
+      });
+    });
   }
+
+  /** The purchase as far as prices go, once there is enough to ask the server; without payment and serials. */
+  private readonly priced = computed(() => {
+    const lines = this.rows().filter((l) => l.item);
+    const vendor = this.vendor();
+    const warehouse = this.warehouseId();
+    if (!vendor || !warehouse || !this.docDate() || !lines.length || lines.some((l) => serialLine(l) || l.price === '' || !dec(l.qty || '0').gt(0) || (expiryLine(l) && !l['expiry_date']))) return null;
+    return quickPurchaseBody({
+      vendorId: vendor.id,
+      docDate: this.docDate(),
+      warehouseId: warehouse,
+      vendorRef: '',
+      lines,
+      charges: this.charges(),
+      chargeShare: this.chargeShare() ?? 'value',
+      paidNow: '',
+      method: 'cash',
+      payRef: '',
+      dueDate: '',
+    });
+  });
 
   protected loadMasters(): void {
     this.mastersError.set(null);
@@ -435,7 +508,7 @@ export class QuickPurchasePage {
       if (!serialsMatch(l)) errors[`lines[${i}].serials`] = tr('purchase.quick.err.serials');
     });
     const t = this.totals();
-    if (dec(t.paid).gt(dec(t.total))) errors['payment.amount'] = tr('purchase.quick.err.overpaid');
+    if (dec(t.paid).gt(dec(this.taxed()?.payable ?? t.total))) errors['payment.amount'] = tr('purchase.quick.err.overpaid');
     if (this.hasPayment() && !this.method()) errors['payment.method'] = tr('purchase.quick.err.method');
     return errors;
   }
@@ -473,6 +546,7 @@ export class QuickPurchasePage {
             : tr('purchase.quick.savedPaid'),
         );
         this.reset();
+        this.saved.set(res);
       },
       error: (e: unknown) => {
         const p = toProblem(e);
@@ -487,6 +561,7 @@ export class QuickPurchasePage {
 
   protected reset(): void {
     this.idempotencyKey = newIdempotencyKey();
+    this.saved.set(null);
     this.vendor.set(null);
     this.vendorRef.set('');
     this.rows.set([blankItemLine()]);

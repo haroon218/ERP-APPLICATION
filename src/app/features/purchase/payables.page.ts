@@ -90,7 +90,7 @@ export class PayablesPage {
       header: 'Late',
       type: 'badge',
       width: '120px',
-      format: (r) => (r.overdue ? `${r.days_overdue} days` : 'Not due'),
+      format: (r) => (r.overdue ? `${r.days_overdue} ${r.days_overdue === 1 ? 'day' : 'days'}` : 'Not due'),
       tone: (r) => (r.overdue ? 'danger' : 'neutral'),
     },
   ];
