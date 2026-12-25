@@ -96,7 +96,7 @@ export function kitParts(lines: Pick<BomLine, 'item_id' | 'qty'>[], output: stri
         @if (parts().length) {
           <div>
             <b>Parts to pick</b>
-            <ul class="rows" data-kit-parts>
+            <ul class="rows pairs" data-kit-parts>
               @for (p of parts(); track p.item_id) {<li><span>{{ partName(p.item_id) }}</span><b class="num">{{ p.qty | qty }}</b></li>}
             </ul>
           </div>

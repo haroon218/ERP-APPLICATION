@@ -130,11 +130,11 @@ const blankCarton = (): CartonForm => ({ type: '', weight: '', length: '', width
               @if (!w.slip.cartons.length) {
                 <p class="pad muted">No carton packed yet.</p>
               } @else {
-                <ul class="rows pad" data-cartons>
+                <ul class="rows pairs" data-cartons>
                   @for (c of w.slip.cartons; track c.package_id) {
                     <li class="carton">
                       <span>
-                        <b>{{ c.doc_no }}</b> <span class="muted">{{ c.carton_type }}{{ weightText(c.weight) }}</span>
+                        <b>{{ c.doc_no }}</b>&ngsp;<span class="muted">{{ c.carton_type }}{{ weightText(c.weight) }}</span>
                         @for (l of c.lines; track $index) {<div class="small">{{ l.qty | qty }} {{ l.uom }} {{ l.item_name }}{{ l.lot_no ? ', lot ' + l.lot_no : '' }}</div>}
                       </span>
                       <erp-badge [tone]="c.status === 'packed' ? 'info' : tone(c.status)">{{ label(c.status) }}</erp-badge>
@@ -145,7 +145,7 @@ const blankCarton = (): CartonForm => ({ type: '', weight: '', length: '', width
             </erp-card>
             <erp-card title="Order">
               <erp-facts [facts]="facts()" />
-              <p class="end"><a [routerLink]="['/sales/orders', w.order.id]">Open the sales order</a></p>
+              <p class="end"><a class="text-link" [routerLink]="['/sales/orders', w.order.id]">Open the sales order</a></p>
             </erp-card>
           </div>
         </div>

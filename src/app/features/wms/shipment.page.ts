@@ -72,7 +72,7 @@ import { PackingSlip, Shipment, WmsApi } from './wms.api';
                   @for (c of cartons(); track c.package_id) {
                     @for (l of c.lines; track $index) {
                       <tr>
-                        <td>@if ($first) {<b>{{ c.doc_no }}</b> <span class="muted">{{ c.carton_type }}</span>}</td>
+                        <td>@if ($first) {<b>{{ c.doc_no }}</b>&ngsp;<span class="muted">{{ c.carton_type }}</span>}</td>
                         <td>{{ l.item_name }}</td>
                         <td>{{ l.lot_no }}</td>
                         <td class="num">{{ l.qty | qty }} {{ l.uom }}</td>
@@ -87,8 +87,8 @@ import { PackingSlip, Shipment, WmsApi } from './wms.api';
         <erp-card title="Details">
           <erp-facts [facts]="facts()" />
           <ul class="links">
-            @if (hasId(s.delivery_id) && canSales) {<li>Delivery <a data-delivery routerLink="/sales/deliveries">{{ s.delivery_doc_no }}</a></li>}
-            @if (order()) {<li><a [routerLink]="['/warehouse/shipping', order()]">The order in shipping</a></li>}
+            @if (hasId(s.delivery_id) && canSales) {<li>Delivery <a class="text-link" data-delivery routerLink="/sales/deliveries">{{ s.delivery_doc_no }}</a></li>}
+            @if (order()) {<li><a class="text-link" [routerLink]="['/warehouse/shipping', order()]">The order in shipping</a></li>}
           </ul>
         </erp-card>
       </div>

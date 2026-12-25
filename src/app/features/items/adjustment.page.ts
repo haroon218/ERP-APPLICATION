@@ -60,7 +60,7 @@ const ASK: Record<Action, { title: string; text: string; go: string; done: strin
               <tbody>
                 @for (l of d.lines ?? []; track l.id) {
                   <tr>
-                    <td><a [routerLink]="['/items', l.item_id]">{{ items()[l.item_id]?.name ?? '…' }}</a> <span class="muted">{{ items()[l.item_id]?.code }}</span></td>
+                    <td><a [routerLink]="['/items', l.item_id]">{{ items()[l.item_id]?.name ?? '…' }}</a>&ngsp;<span class="muted">{{ items()[l.item_id]?.code }}</span></td>
                     <td>{{ lots()[l.lot_id] }}</td>
                     <td>{{ reason(l.reason_code_id ?? d.reason_code_id) }}@if (l.note) { · {{ l.note }}}</td>
                     <td class="num" [class.out]="minus(l.qty_delta)">{{ minus(l.qty_delta) ? '' : '+' }}{{ qty(l.qty_delta, l.item_id) }}</td>

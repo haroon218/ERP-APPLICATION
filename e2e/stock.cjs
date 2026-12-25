@@ -423,6 +423,8 @@ async function warehouse(s) {
     await s.calm();
     expect('opens the return', /purchase\/returns\//.test(page.url()), true);
     expect('stock', await stockIn(depot.id), 48);
+    // The task to the check bin is cancelled and new ones are made for the accepted goods, a moment later.
+    await page.waitForTimeout(2500);
     await waitTasks('putaway');
     await at('/warehouse/tasks');
     await doTasks();

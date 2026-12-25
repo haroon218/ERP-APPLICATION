@@ -57,7 +57,7 @@ import { ReorderRow, ordersFrom } from './stock-setup';
           <tbody>
             @for (r of rows(); track r.item_id) {
               <tr>
-                <td><a [routerLink]="['/items', r.item_id]">{{ r.name }}</a> <span class="muted">{{ r.code }}</span></td>
+                <td><a [routerLink]="['/items', r.item_id]">{{ r.name }}</a>&ngsp;<span class="muted">{{ r.code }}</span></td>
                 <td class="num">{{ qty(r.on_hand) }}</td>
                 <td class="num">{{ qty(r.reorder_level) }}</td>
                 <td class="num order"><erp-decimal-input [value]="orderQty(r)" (valueChange)="setQty(r, $event)" [precision]="3" [ariaLabel]="'Order ' + r.code" /></td>

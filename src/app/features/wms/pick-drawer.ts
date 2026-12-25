@@ -27,7 +27,7 @@ import { Bin, PickPlan, PickStrategy, WmsApi, WmsItems } from './wms.api';
             <div class="note note-warning">{{ name(s.item_id) }}: {{ s.qty | qty }} could not be found on a shelf.</div>
           }
           @if ((p.waves ?? []).length) {
-            <ul class="rows">
+            <ul class="rows pairs">
               @for (w of p.waves ?? []; track w.id) {
                 <li>
                   <span>Pick list {{ w.doc_no }}</span>

@@ -35,6 +35,14 @@
   gap: 12px;
   padding: 12px;
 }
+.m-main > :not(router-outlet, p) {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.m-app p {
+  margin: 0;
+}
 .m-nav {
   position: sticky;
   bottom: 0;

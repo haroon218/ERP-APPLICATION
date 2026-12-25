@@ -103,6 +103,14 @@ export class TaskConfirmComponent {
         this.toast.success(res.status === 'in_progress' ? 'Saved. The task stays open for the rest.' : 'Task done');
         this.done.emit(res);
       },
+      (p) => {
+        if (p.code !== 'task_not_open') return false;
+        // Someone else did or cancelled it since the list was read: show the list as it is now.
+        this.task.set(null);
+        this.toast.warning('This task is not open any more', 'The list was read again.');
+        this.done.emit(t);
+        return true;
+      },
     );
   }
 }
