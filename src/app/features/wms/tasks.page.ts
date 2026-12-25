@@ -232,6 +232,11 @@ const TASK_STATUSES = [
     </erp-dialog>
   `,
   styles: `
+    @media (max-width: 720px) {
+      .scroll > .erp-table[data-my-tasks] {
+        min-width: 860px;
+      }
+    }
     .scroll {
       overflow-x: auto;
     }
