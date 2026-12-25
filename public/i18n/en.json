@@ -11,7 +11,9 @@
       "card": "Card",
       "cheque": "Cheque",
       "wallet": "Mobile wallet"
-    }
+    },
+    "loadMore": "Load more",
+    "loadedN": "{{ n }} loaded"
   },
   "lang": {
     "label": "Language"
