@@ -7,7 +7,7 @@ import { Router, provideRouter } from '@angular/router';
 import Aura from '@primeuix/themes/aura';
 import { providePrimeNG } from 'primeng/config';
 import { provideI18nTesting } from '../../core/i18n/i18n.testing';
-import { pinProblem } from './account.page';
+import { passwordProblems, pinProblem } from './account.page';
 import { LoginPage } from './login.page';
 import { cleanCode, groupSecret } from './mfa-setup';
 
@@ -92,5 +92,11 @@ describe('sign-in with two factors', () => {
     expect(pinProblem('1234567', '1234567')).toBe('account.pinShape');
     expect(pinProblem('1234', '1235')).toBe('account.pinDiffers');
     expect(pinProblem('123456', '123456')).toBe('');
+  });
+
+  it('asks for the current password, a long new one and the same one twice', () => {
+    expect(passwordProblems('', 'short', 'short')).toEqual({ current_password: 'auth.needPassword', password: 'account.passwordShape' });
+    expect(passwordProblems('old', 'long-enough-1', 'long-enough-2')).toEqual({ again: 'account.passwordDiffers' });
+    expect(passwordProblems('old', 'long-enough-1', 'long-enough-1')).toEqual({});
   });
 });
