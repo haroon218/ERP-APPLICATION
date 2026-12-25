@@ -38,6 +38,31 @@ export class PrintService {
       },
     });
   }
+
+  /**
+   * Opens WhatsApp with a ready message about the document to the party's phone (POST /print/share).
+   * Nothing is sent until the user presses send there.
+   */
+  whatsapp(docType: PrintDoc, id: string, params?: Record<string, string>): void {
+    if (this.busy()) return;
+    this.busy.set(true);
+    // Opened now, inside the click: a window opened after the answer would be blocked.
+    const tab = window.open('', '_blank');
+    this.api.post<{ url: string }>('/print/share', clean({ doc_type: docType, id, channel: 'whatsapp', params }), { silent: true }).subscribe({
+      next: ({ url }) => {
+        this.busy.set(false);
+        if (!tab || !url.startsWith('https://wa.me/')) return void tab?.close();
+        tab.opener = null;
+        tab.location.href = url;
+      },
+      error: (e: unknown) => {
+        this.busy.set(false);
+        tab?.close();
+        const p = toProblem(e);
+        this.toast.error('Could not open WhatsApp', p.code === 'bad_phone' ? 'Add a phone number with its country code to the customer first.' : p.detail || p.title);
+      },
+    });
+  }
 }
 
 /** Sandboxed: the layout may not run scripts, but the print dialog may open. */

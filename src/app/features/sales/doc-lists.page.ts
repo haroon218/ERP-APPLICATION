@@ -117,6 +117,7 @@ const opts = (list: string[]) => [{ value: '', label: 'Any status' }, ...list.ma
       <div dialog-footer class="foot">
         @if (auth.can('sales.quotation.print')) {
           <button erp-button type="button" [loading]="print.busy()" (click)="print.print('sales.quotation', picked()!.id)">Print</button>
+          <button erp-button type="button" [disabled]="print.busy()" (click)="print.whatsapp('sales.quotation', picked()!.id)">WhatsApp</button>
         }
         @if (has(picked()?.order_id)) {
           <a erp-button variant="primary" [routerLink]="['/sales/orders', picked()!.order_id]" (click)="open.set(false)">Open the order</a>

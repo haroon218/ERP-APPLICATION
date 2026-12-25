@@ -75,6 +75,7 @@ export function returnable(l: Pick<InvoiceLine, 'qty' | 'returned_qty'>): string
         }
         @if (canPrint) {
           <button erp-button type="button" [variant]="collect() ? 'secondary' : 'primary'" [loading]="print.busy()" (click)="print.print('sales.invoice', v.id)">Print</button>
+          <button erp-button type="button" [disabled]="print.busy()" (click)="print.whatsapp('sales.invoice', v.id)">WhatsApp</button>
         }
         @if (collect()) {
           <a erp-button variant="primary" routerLink="/credit/receive" [queryParams]="{ party_id: v.customer_id }">Receive payment</a>

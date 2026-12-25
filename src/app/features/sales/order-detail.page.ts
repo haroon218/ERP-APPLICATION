@@ -82,6 +82,7 @@ export function deliveryLines(lines: OrderDetailLine[], qty: Record<string, stri
         }
         @if (canPrint) {
           <button erp-button type="button" [loading]="print.busy()" (click)="print.print('sales.sales_order', o.id)">Print</button>
+          <button erp-button type="button" [disabled]="print.busy()" (click)="print.whatsapp('sales.sales_order', o.id)">WhatsApp</button>
         }
         @if (canInvoice()) {
           <button erp-button type="button" [variant]="canDeliver() ? 'secondary' : 'primary'" (click)="startInvoice()">Invoice delivered goods</button>
