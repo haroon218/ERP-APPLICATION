@@ -39,9 +39,13 @@ const CREATES: { key: string; route: string; icon: IconName; permission: string 
   { key: 'newVendor', route: '/parties/vendors/new', icon: 'store', permission: 'core.party.create' },
 ];
 
+/** Screens that belong to a menu entry with another route. */
+const UNDER: Record<string, string> = { '/credit/customers': '/parties/customers', '/credit/lend': '/credit/loans' };
+
 /** The menu entry whose route matches the URL best (longest prefix). */
 function bestMatch(groups: NavGroup[], url: string): { label: string; route: string } | null {
-  const path = url.split(/[?#]/)[0];
+  let path = url.split(/[?#]/)[0];
+  for (const [from, to] of Object.entries(UNDER)) if (path === from || path.startsWith(from + '/')) path = to;
   let best: { label: string; route: string } | null = null;
   for (const g of groups) {
     if (path === `/menu/${navSlug(g)}`) return { label: g.label, route: path };

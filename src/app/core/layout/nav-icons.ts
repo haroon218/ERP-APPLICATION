@@ -34,7 +34,7 @@ const SCREEN_ICON: Record<string, IconName> = {
   '/sales/recurring': 'refresh',
   '/credit/receive': 'cash',
   '/credit/due': 'clock',
-  '/credit/lend': 'card',
+  '/credit/loans': 'card',
   '/sales/routes': 'route',
   '/sales/commissions': 'percent',
   '/kds': 'pot',

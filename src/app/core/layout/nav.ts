@@ -45,7 +45,7 @@ export const NAV: NavGroup[] = [
       { label: 'Recurring Invoices', route: '/sales/recurring', sub: 'Orders', trades: ['services', 'construction', 'wholesale', 'electronics'], permission: 'sales.invoice.view', keywords: 'repeat retainer subscription monthly support rent contract standing automatic' },
       { label: 'Receive Payment', route: '/credit/receive', sub: 'Collections', permission: 'acct.receipt.post', keywords: 'khata collect' },
       { label: 'Due List', route: '/credit/due', sub: 'Collections', permission: 'reports.credit.view', keywords: 'aging overdue recovery follow up reminder late fee installment' },
-      { label: 'Lend Cash', route: '/credit/lend', sub: 'Collections', permission: 'sales.loan.post', keywords: 'loan advance borrow qarz installment' },
+      { label: 'Cash Lent', route: '/credit/loans', sub: 'Collections', permission: ['sales.loan.view', 'sales.loan.post'], keywords: 'lend cash loan advance borrow qarz installment repayment' },
       { label: 'Routes and Targets', route: '/sales/routes', sub: 'Sales team', trades: ['wholesale', 'fmcg'], permission: 'sales.route.view', keywords: 'route van beat distribution order booker salesman target monthly visit shops' },
       { label: 'Commissions', route: '/sales/commissions', sub: 'Sales team', permission: 'sales.commission.view', keywords: 'salesperson incentive commission rule' },
     ],

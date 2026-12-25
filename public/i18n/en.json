@@ -130,7 +130,7 @@
       "writeOff": "Write Off",
       "unpack": "Unpack",
       "onApproval": "On Approval",
-      "lendCash": "Lend Cash",
+      "cashLent": "Cash Lent",
       "invoices": "Invoices",
       "returns": "Returns",
       "expenses": "Expenses",
