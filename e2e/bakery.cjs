@@ -52,7 +52,7 @@ const num = (s) => Number(String(s ?? 0).replace(/,/g, ''));
 
     const modal = p.locator('pos-modal');
     await p.goto(WEB + '/pos');
-    await p.locator('pos-terminal-pick .tile').first().click();
+    await p.locator('pos-terminal-pick .tile', { hasText: 'Front counter' }).first().click();
     await p.locator('pos-menu-grid .tile').first().waitFor();
     await p.keyboard.press('Alt+u');
     await p.locator('[data-gc-amount]').fill('1000');

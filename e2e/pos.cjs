@@ -24,7 +24,7 @@ async function shop(browser, tenant) {
   await signIn(page, tenant, EMAIL, PASSWORD);
   await page.waitForURL('**/home');
   await page.goto(WEB + '/pos');
-  await page.locator('pos-terminal-pick .tile').first().click();
+  await page.locator('pos-terminal-pick .tile', { hasText: 'Front counter' }).first().click();
   await page.locator('pos-menu-grid .tile').first().waitFor();
   return { get, page };
 }
