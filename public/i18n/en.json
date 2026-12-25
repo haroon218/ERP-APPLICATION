@@ -38,7 +38,18 @@
     "operator": "Super admin",
     "operatorManaging": "You are managing {{ account }} as the platform super admin. Changes are recorded under the super admin.",
     "backToConsole": "Back to console",
-    "account": "Account"
+    "account": "Account",
+    "overview": "Overview",
+    "moreScreens": "For other kinds of business",
+    "create": "New",
+    "newSale": "Sale",
+    "newPurchase": "Purchase",
+    "newExpense": "Expense",
+    "newPayment": "Customer payment",
+    "newItem": "Item",
+    "newCustomer": "Customer",
+    "newVendor": "Vendor",
+    "modules": "Modules"
   },
   "palette": {
     "title": "Command palette",
@@ -61,7 +72,9 @@
       "payroll": "Payroll",
       "reports": "Reports",
       "settings": "Settings",
-      "accounts": "Accounts"
+      "accounts": "Accounts",
+      "restaurant": "Restaurant",
+      "pricing": "Pricing"
     },
     "item": {
       "dashboard": "Dashboard",
@@ -171,6 +184,49 @@
       "subcontracting": "Subcontracting",
       "workCenters": "Work Centers",
       "routings": "Routings"
+    },
+    "sub": {
+      "everyday": "Everyday",
+      "orders": "Orders",
+      "collections": "Collections",
+      "salesTeam": "Sales team",
+      "service": "Service",
+      "menu": "Menu",
+      "prices": "Prices",
+      "offers": "Offers",
+      "ordering": "Ordering",
+      "payments": "Payments",
+      "products": "Products",
+      "movements": "Movements",
+      "tracking": "Tracking",
+      "inbound": "Inbound",
+      "outbound": "Outbound",
+      "floor": "Floor",
+      "setup": "Setup",
+      "quickMaking": "Quick making",
+      "production": "Production",
+      "costsAndTracing": "Costs and tracing",
+      "money": "Money",
+      "books": "Books",
+      "pay": "Pay",
+      "business": "Business",
+      "usersAndAccess": "Users and access",
+      "registers": "Registers",
+      "customise": "Customise",
+      "dataAndIntegrations": "Data and integrations"
+    },
+    "about": {
+      "sell": "Sales, orders and customer money",
+      "restaurant": "Tables, kitchen, menu and delivery",
+      "pricing": "Price lists, promotions and loyalty",
+      "buy": "Vendors, orders, bills and payments",
+      "stock": "Items, quantities and movements",
+      "warehouse": "Receiving, bins, picking and shipping",
+      "make": "Assembly, production and costing",
+      "accounts": "Expenses, bank, books and tax",
+      "people": "Staff, attendance, leave and rosters",
+      "payroll": "Pay runs, salaries and staff loans",
+      "settings": "Company, users, registers and integrations"
     }
   },
   "supervisor": {

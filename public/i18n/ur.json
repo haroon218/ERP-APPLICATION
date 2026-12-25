@@ -38,7 +38,18 @@
     "operator": "سپر ایڈمن",
     "operatorManaging": "آپ {{ account }} کو پلیٹ فارم سپر ایڈمن کے طور پر سنبھال رہے ہیں۔ تبدیلیاں سپر ایڈمن کے نام درج ہوتی ہیں۔",
     "backToConsole": "کنسول پر واپس",
-    "account": "اکاؤنٹ"
+    "account": "اکاؤنٹ",
+    "overview": "جائزہ",
+    "moreScreens": "دوسرے کاروباروں کے لیے",
+    "create": "نیا",
+    "newSale": "فروخت",
+    "newPurchase": "خریداری",
+    "newExpense": "خرچ",
+    "newPayment": "گاہک کی ادائیگی",
+    "newItem": "آئٹم",
+    "newCustomer": "گاہک",
+    "newVendor": "وینڈر",
+    "modules": "ماڈیولز"
   },
   "palette": {
     "title": "کمانڈ پیلیٹ",
@@ -61,7 +72,9 @@
       "payroll": "تنخواہ",
       "reports": "رپورٹس",
       "settings": "ترتیبات",
-      "accounts": "اکاؤنٹس"
+      "accounts": "اکاؤنٹس",
+      "restaurant": "ریسٹورنٹ",
+      "pricing": "قیمتیں"
     },
     "item": {
       "dashboard": "ڈیش بورڈ",
@@ -171,6 +184,49 @@
       "subcontracting": "باہر سے کام",
       "workCenters": "ورک سینٹر",
       "routings": "پیداواری مراحل"
+    },
+    "sub": {
+      "everyday": "روزمرہ",
+      "orders": "آرڈرز",
+      "collections": "وصولیاں",
+      "salesTeam": "سیلز ٹیم",
+      "service": "سروس",
+      "menu": "مینو",
+      "prices": "قیمتیں",
+      "offers": "آفرز",
+      "ordering": "آرڈر دینا",
+      "payments": "ادائیگیاں",
+      "products": "مصنوعات",
+      "movements": "نقل و حرکت",
+      "tracking": "ٹریکنگ",
+      "inbound": "آمد",
+      "outbound": "روانگی",
+      "floor": "گودام کا کام",
+      "setup": "سیٹ اپ",
+      "quickMaking": "فوری تیاری",
+      "production": "پیداوار",
+      "costsAndTracing": "لاگت اور سراغ",
+      "money": "رقم",
+      "books": "کھاتے",
+      "pay": "ادائیگی",
+      "business": "کاروبار",
+      "usersAndAccess": "صارفین اور رسائی",
+      "registers": "رجسٹر",
+      "customise": "حسب ضرورت",
+      "dataAndIntegrations": "ڈیٹا اور انضمام"
+    },
+    "about": {
+      "sell": "فروخت، آرڈرز اور گاہکوں کی رقم",
+      "restaurant": "میزیں، کچن، مینو اور ڈیلیوری",
+      "pricing": "قیمتوں کی فہرستیں، پروموشن اور لائلٹی",
+      "buy": "وینڈرز، آرڈرز، بل اور ادائیگیاں",
+      "stock": "اشیاء، مقدار اور نقل و حرکت",
+      "warehouse": "وصولی، بِن، پِکنگ اور شپنگ",
+      "make": "اسمبلی، پیداوار اور لاگت",
+      "accounts": "اخراجات، بینک، کھاتے اور ٹیکس",
+      "people": "عملہ، حاضری، چھٹی اور روسٹر",
+      "payroll": "تنخواہیں اور عملے کے قرضے",
+      "settings": "کمپنی، صارفین، رجسٹر اور انضمام"
     }
   },
   "supervisor": {

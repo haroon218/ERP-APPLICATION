@@ -38,7 +38,18 @@
     "operator": "مسؤول المنصة",
     "operatorManaging": "أنت تدير {{ account }} كمسؤول المنصة. تُسجَّل التغييرات باسم مسؤول المنصة.",
     "backToConsole": "العودة إلى لوحة المنصة",
-    "account": "الحساب"
+    "account": "الحساب",
+    "overview": "نظرة عامة",
+    "moreScreens": "لأنشطة أخرى",
+    "create": "جديد",
+    "newSale": "بيع",
+    "newPurchase": "شراء",
+    "newExpense": "مصروف",
+    "newPayment": "دفعة عميل",
+    "newItem": "صنف",
+    "newCustomer": "عميل",
+    "newVendor": "مورد",
+    "modules": "الوحدات"
   },
   "palette": {
     "title": "لوحة الأوامر",
@@ -61,7 +72,9 @@
       "payroll": "الرواتب",
       "reports": "التقارير",
       "settings": "الإعدادات",
-      "accounts": "الحسابات"
+      "accounts": "الحسابات",
+      "restaurant": "المطعم",
+      "pricing": "التسعير"
     },
     "item": {
       "dashboard": "لوحة المعلومات",
@@ -171,6 +184,49 @@
       "subcontracting": "التصنيع لدى الغير",
       "workCenters": "مراكز العمل",
       "routings": "مسارات التصنيع"
+    },
+    "sub": {
+      "everyday": "يوميًا",
+      "orders": "الطلبات",
+      "collections": "التحصيل",
+      "salesTeam": "فريق المبيعات",
+      "service": "الخدمة",
+      "menu": "قائمة الطعام",
+      "prices": "الأسعار",
+      "offers": "العروض",
+      "ordering": "الطلب من الموردين",
+      "payments": "المدفوعات",
+      "products": "المنتجات",
+      "movements": "الحركات",
+      "tracking": "التتبع",
+      "inbound": "الوارد",
+      "outbound": "الصادر",
+      "floor": "أعمال المستودع",
+      "setup": "الإعداد",
+      "quickMaking": "تصنيع سريع",
+      "production": "الإنتاج",
+      "costsAndTracing": "التكلفة والتتبع",
+      "money": "النقد",
+      "books": "الدفاتر",
+      "pay": "الدفع",
+      "business": "النشاط",
+      "usersAndAccess": "المستخدمون والصلاحيات",
+      "registers": "نقاط البيع",
+      "customise": "التخصيص",
+      "dataAndIntegrations": "البيانات والتكامل"
+    },
+    "about": {
+      "sell": "المبيعات والطلبات وأموال العملاء",
+      "restaurant": "الطاولات والمطبخ والقائمة والتوصيل",
+      "pricing": "قوائم الأسعار والعروض والولاء",
+      "buy": "الموردون والطلبات والفواتير والمدفوعات",
+      "stock": "الأصناف والكميات والحركات",
+      "warehouse": "الاستلام والمواقع والالتقاط والشحن",
+      "make": "التجميع والإنتاج والتكلفة",
+      "accounts": "المصروفات والبنك والدفاتر والضرائب",
+      "people": "الموظفون والحضور والإجازات والجداول",
+      "payroll": "الرواتب وقروض الموظفين",
+      "settings": "الشركة والمستخدمون ونقاط البيع والتكامل"
     }
   },
   "supervisor": {
