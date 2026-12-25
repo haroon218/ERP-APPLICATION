@@ -344,6 +344,36 @@ export const routes: Routes = [
         loadComponent: () => import('./features/accounts/year-closing.page').then((m) => m.YearClosingPage),
       },
       {
+        path: 'accounts/assets',
+        title: 'Asset register',
+        canActivate: [permissionGuard('acct.fixed_asset.view')],
+        loadComponent: () => import('./features/accounts/asset-list.page').then((m) => m.AssetListPage),
+      },
+      {
+        path: 'accounts/assets/report',
+        title: 'Asset register report',
+        canActivate: [permissionGuard('acct.fixed_asset.view')],
+        loadComponent: () => import('./features/accounts/asset-register.page').then((m) => m.AssetRegisterPage),
+      },
+      {
+        path: 'accounts/assets/depreciation',
+        title: 'Depreciation',
+        canActivate: [permissionGuard('acct.fixed_asset.view')],
+        loadComponent: () => import('./features/accounts/depreciation.page').then((m) => m.DepreciationPage),
+      },
+      {
+        path: 'accounts/assets/categories',
+        title: 'Asset categories',
+        canActivate: [permissionGuard('acct.fixed_asset.view')],
+        loadComponent: () => import('./features/accounts/asset-categories.page').then((m) => m.AssetCategoriesPage),
+      },
+      {
+        path: 'accounts/assets/:id',
+        title: 'Asset',
+        canActivate: [permissionGuard('acct.fixed_asset.view')],
+        loadComponent: () => import('./features/accounts/asset-detail.page').then((m) => m.AssetDetailPage),
+      },
+      {
         path: 'accounts/expenses',
         title: 'Expenses',
         canActivate: [permissionGuard('acct.expense.view', 'acct.expense.create')],
