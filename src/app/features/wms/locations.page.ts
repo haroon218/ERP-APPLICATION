@@ -240,6 +240,9 @@ export function refillProblem(r: { item: unknown; binId: string | null; min: str
     </erp-dialog>
   `,
   styles: `
+    .scroll {
+      overflow-x: auto;
+    }
     .pad {
       padding: var(--sp-4);
     }

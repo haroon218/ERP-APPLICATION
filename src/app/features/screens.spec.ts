@@ -120,12 +120,14 @@ describe('screens render', () => {
     flush('/api/v1/inventory/uoms', page([{ id: 'pcs', code: 'pcs', name: 'Piece', precision: 0 }]));
     flush('/api/v1/inventory/categories', page([]));
     await f.whenStable();
-    const cards = Array.from((f.nativeElement as HTMLElement).querySelectorAll('erp-card'));
-    const labelsIn = (card: Element | undefined) => Array.from(card?.querySelectorAll('erp-form-field .label') ?? []).map((e) => e.textContent?.replace('*', '').trim());
-    expect(labelsIn(cards[0])).toEqual(['Name', 'Barcode', 'Unit', 'Cost price', 'Sale price', 'Category', 'Reorder level']);
-    // The only other question is the kind of item, already answered "Stock item" (kits and combos are rarer).
-    expect(labelsIn(cards[1])).toEqual(['This item is a']);
-    expect(cards.length).toBe(2);
+    const el = f.nativeElement as HTMLElement;
+    const labelsIn = (root: Element | null) => Array.from(root?.querySelectorAll('erp-form-field .label') ?? []).map((e) => e.textContent?.replace('*', '').trim());
+    // The kind of item is already answered "Stock item"; the code is optional and folded away.
+    expect(labelsIn(el)).toEqual(['Name', 'Barcode', 'Category', 'Unit', 'Cost price', 'Sale price', 'This item is a', 'Reorder level', 'Code']);
+    expect(labelsIn(el.querySelector('details.more'))).toEqual(['Code']);
+    expect(el.querySelector('details.more')?.hasAttribute('open')).toBeFalse();
+    // Tabs and figures are for a saved item.
+    expect(el.querySelector('erp-tabs')).toBeNull();
     expect(text(f)).toContain('Stock item');
     expect(text(f)).not.toContain('Advanced options');
     ctrl.verify();
@@ -140,18 +142,27 @@ describe('screens render', () => {
     await f.whenStable();
     flush('/api/v1/inventory/items/i1/form-schema', { sections: [{ key: 'basic', fields: ['name', 'barcode', 'unit', 'cost_price', 'sale_price', 'category'] }, { key: 'lot', fields: ['lot_tracking', 'cost_by_lot'] }] });
     await settle(f);
-    expect(text(f)).toContain('Batches (lots)');
-    expect(text(f)).toContain('Advanced options');
     const el = f.nativeElement as HTMLElement;
-    expect(el.querySelector<HTMLInputElement>('input[aria-label="Barcode"]')?.disabled).toBeTrue();
-    expect(el.querySelector<HTMLInputElement>('input[aria-label="Cost price"]')?.disabled).toBeTrue();
+    expect(el.querySelector('erp-tabs')).not.toBeNull();
+    expect(el.querySelector('[data-item-kpis]')?.textContent).toContain('3,500.00');
+    // The cost and the barcodes cannot be changed here: the cost is a figure above, barcodes have their own tab.
+    expect(el.querySelector('input[aria-label="Barcode"]')).toBeNull();
+    expect(el.querySelector('input[aria-label="Cost price"]')).toBeNull();
+    expect(el.querySelector('[data-item-kpis]')?.textContent).toContain('2,800.00');
+    expect(el.querySelector('p-select.p-disabled [aria-label="Unit"]')).not.toBeNull();
     expect(el.querySelector<HTMLInputElement>('input[aria-label="Name"]')?.disabled).toBeFalse();
     expect(el.querySelector<HTMLInputElement>('input[aria-label="Name"]')?.value).toBe('Fan');
+    // The advanced options have their own tab.
+    f.componentRef.setInput('tab', 'options');
+    await settle(f);
+    expect(text(f)).toContain('Advanced options');
+    const lots = Array.from(el.querySelectorAll<HTMLInputElement>('.features input[type=checkbox]')).find((b) => b.closest('label')?.textContent?.includes('Batches (lots)'));
+    expect(lots?.checked).toBeTrue();
   });
 
   it('Item form: more than one unit lists Bag = 25 kg and adds a unit (Scenario 2)', async () => {
     spyOn(TestBed.inject(AuthStore), 'can').and.returnValue(true);
-    const f = await render(ItemFormPage, { id: 'r1' });
+    const f = await render(ItemFormPage, { id: 'r1', tab: 'units' });
     const units = [
       { id: 'uk', code: 'kg', name: 'Kilogram', precision: 3 },
       { id: 'ub', code: 'bag', name: 'Bag', precision: 0 },
@@ -191,7 +202,7 @@ describe('screens render', () => {
 
   it('Item form: count and weight asks for the second unit before switching on', async () => {
     spyOn(TestBed.inject(AuthStore), 'can').and.returnValue(true);
-    const f = await render(ItemFormPage, { id: 'p1' });
+    const f = await render(ItemFormPage, { id: 'p1', tab: 'options' });
     flush('/api/v1/inventory/uoms', page([{ id: 'up', code: 'pcs', name: 'Piece', precision: 0 }, { id: 'uk', code: 'kg', name: 'Kilogram', precision: 3 }]));
     flush('/api/v1/inventory/categories', page([]));
     await f.whenStable();
@@ -217,6 +228,7 @@ describe('screens render', () => {
     put.flush({ ...fish, track_mode: 'dual', secondary_uom_id: 'uk', std_qty2_per_qty: '0.800000', features: { dual_unit: true }, version: 2 });
     await settle(f);
     flush('/api/v1/inventory/items/p1/form-schema', { sections: [{ key: 'basic', fields: ['name'] }, { key: 'dual_unit', fields: ['secondary_unit', 'standard_conversion', 'count_method'] }] });
+    f.componentRef.setInput('tab', 'units');
     await settle(f);
     expect(text(f)).toContain('usually 1 pcs ≈ 0.8 kg');
     expect(f.componentInstance['version']).toBe(2);
@@ -236,7 +248,7 @@ describe('screens render', () => {
     expect(text(f)).toContain('9 Bag + 15.5 kg');
     expect(text(f)).toContain('Main Store');
     expect(text(f)).toContain('Low');
-    expect(text(f)).toContain('1 line · stock value —');
+    expect((f.nativeElement as HTMLElement).querySelector('.kpis')?.textContent).toContain('—Stock value1Line');
     expect(text(f)).not.toContain('0.00');
   });
 

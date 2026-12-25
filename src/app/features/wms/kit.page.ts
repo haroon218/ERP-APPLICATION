@@ -76,7 +76,7 @@ import { Kit, WmsApi, WmsItems, WmsTask } from './wms.api';
           <erp-pick-tasks [warehouseId]="k.warehouse_id" [tasks]="tasks.data()!" (changed)="load()" />
         }
       </erp-card>
-      <p><a [routerLink]="['/items', k.kit_item_id]" [queryParams]="{ tab: 'stock' }">Stock of {{ name() }}</a></p>
+      <p><a class="text-link" [routerLink]="['/items', k.kit_item_id]" [queryParams]="{ tab: 'stock' }">Stock of {{ name() }}</a></p>
     }
 
     <erp-dialog title="Put the kit together" [(visible)]="open">

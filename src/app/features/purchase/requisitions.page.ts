@@ -75,6 +75,11 @@ const ACTION_LABELS: Record<RequisitionAction, string> = {
         (loadMore)="list.more()" (retry)="list.reload()" (rowClick)="open($event)" />
     </erp-card>
   `,
+  styles: `
+    .scroll {
+      overflow-x: auto;
+    }
+  `,
 })
 export class RequisitionListPage {
   private readonly api = inject(ProcureApi);

@@ -120,7 +120,7 @@ export function checkLines(lines: GrnLine[], rejected: Record<string, string | u
         </erp-card>
         <erp-card title="Details">
           <erp-facts [facts]="facts()" />
-          <a class="more" [routerLink]="['/purchase/orders', g.purchase_order_id]">Open order {{ g.purchase_order_no }}</a>
+          <a class="more text-link" [routerLink]="['/purchase/orders', g.purchase_order_id]">Open order {{ g.purchase_order_no }}</a>
         </erp-card>
       </div>
     }

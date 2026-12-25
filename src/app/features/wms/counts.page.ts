@@ -89,10 +89,10 @@ type Scope = 'all' | 'class' | 'bins' | 'items';
     <div class="doc-stack">
       @if (due().length) {
         <erp-card [title]="'Due now (' + due().length + ')'" [flush]="true">
-          <ul class="rows pad" data-due>
+          <ul class="rows pairs" data-due>
             @for (c of due(); track c.id) {
               <li>
-                <a [routerLink]="['/warehouse/counts', c.id]" [queryParams]="{ doc_no: c.doc_no, status: c.status }"><b>{{ c.doc_no }}</b> {{ kindText(c.kind) }}</a>
+                <a [routerLink]="['/warehouse/counts', c.id]" [queryParams]="{ doc_no: c.doc_no, status: c.status }"><b>{{ c.doc_no }}</b>&ngsp;{{ kindText(c.kind) }}</a>
                 <span class="end"><span class="muted">{{ c.scheduled_date | day }}</span> <erp-badge [tone]="tone(c.status)">{{ statusText(c.status) }}</erp-badge></span>
               </li>
             }
@@ -134,7 +134,7 @@ type Scope = 'all' | 'class' | 'bins' | 'items';
             </erp-form-field>
           }
           @if (picked().length) {
-            <ul class="rows">
+            <ul class="rows pairs">
               @for (p of picked(); track p.id) {<li><span>{{ p.name }}</span><button erp-button size="sm" variant="ghost" type="button" (click)="drop(p.id)" [attr.aria-label]="'Remove ' + p.name"><erp-icon name="x" [size]="14" /></button></li>}
             </ul>
           }

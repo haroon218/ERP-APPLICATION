@@ -37,6 +37,9 @@ import { WmsApi, WmsItems, WmsTask } from './wms.api';
     <erp-task-confirm [(task)]="confirming" (done)="changed.emit()" />
   `,
   styles: `
+    .scroll {
+      overflow-x: auto;
+    }
     .end {
       text-align: end;
     }

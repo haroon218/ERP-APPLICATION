@@ -177,6 +177,9 @@ export function rowChanged(r: { line: Pick<CountSheetLine, 'counted_qty' | 'stat
     </erp-dialog>
   `,
   styles: `
+    .scroll {
+      overflow-x: auto;
+    }
     .pad {
       padding: var(--sp-4);
     }

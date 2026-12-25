@@ -111,7 +111,7 @@ export function countGap(l: Pick<ReceivingLine, 'qty_remaining' | 'qty_max_recei
           <erp-select [options]="orderOptions()" [value]="orderId()" (valueChange)="chooseOrder($event)" ariaLabel="Purchase order" placeholder="Choose an order" />
         </erp-form-field>
         @if (orderLines().length) {
-          <ul class="rows" data-order-lines>
+          <ul class="rows pairs" data-order-lines>
             @for (l of orderLines(); track l.id) {
               <li><span>{{ l.item_name }}</span><b class="num">{{ left(l) | qty }}</b></li>
             }
@@ -196,6 +196,9 @@ export function countGap(l: Pick<ReceivingLine, 'qty_remaining' | 'qty_max_recei
     </erp-dialog>
   `,
   styles: `
+    .scroll {
+      overflow-x: auto;
+    }
     .head {
       display: flex;
       gap: var(--sp-3);

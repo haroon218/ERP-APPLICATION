@@ -295,7 +295,7 @@ describe('item form', () => {
       cats,
       { lot: true },
     );
-    expect(form.sections[0].fields.map((f) => f.key)).toEqual(['name', 'barcode', 'unit', 'cost_price', 'sale_price', 'category_id', 'reorder_level']);
+    expect(form.sections[0].fields.map((f) => f.key)).toEqual(['name', 'barcode', 'unit', 'cost_price', 'sale_price', 'category_id', 'description', 'min_price', 'reorder_level']);
     expect(form.sections[1]).toEqual(jasmine.objectContaining({ id: 'lot', title: 'Batches (lots)', fields: [] }));
     expect(form.sections[1].note).toContain('batch number');
     // A section the web has no editor for yet still says what it covers.

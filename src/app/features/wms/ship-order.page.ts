@@ -32,7 +32,7 @@ import { rfc3339 } from '../../shared/util/dates';
 import { PrintButtonComponent } from '../purchase/doc-bits';
 import { PickDrawerComponent } from './pick-drawer';
 import { PickTasksComponent } from './pick-tasks';
-import { CartonForm, packBody, packLots, pickOrder, shipRows, shipStep } from './ship.util';
+import { CartonForm, packBody, packLots, packPlan, pickOrder, shipRows, shipStep } from './ship.util';
 import { Bin, OrderToShipDetail, PackingSlip, WmsApi, WmsTask } from './wms.api';
 
 interface Work {
@@ -82,7 +82,7 @@ const blankCarton = (): CartonForm => ({ type: '', weight: '', length: '', width
       <erp-page-header [title]="w.order.doc_no" [subtitle]="w.order.customer_name" back="/warehouse/shipping" backLabel="Shipping">
         <erp-badge header-badge [tone]="tone(w.order.status)">{{ label(w.order.status) }}</erp-badge>
         @if (w.slip.cartons.length) {<erp-print-button doc="wms.packing_slip" [id]="w.order.id" label="Packing slip" />}
-        @if (canPick && total('toPick')) {<button erp-button type="button" data-make-picks [variant]="step() === 'Pick' && !total('picking') ? 'primary' : 'secondary'" (click)="pickOpen.set(true)">Make pick tasks</button>}
+        @if (canPick && total('toPick')) {<button erp-button type="button" data-make-picks [variant]="step() === 'Pick' && !total('picking') ? 'primary' : 'secondary'" (click)="askPick()">Make pick tasks</button>}
         @if (canPack && total('toPack')) {<button erp-button type="button" data-pack [variant]="step() === 'Pack' ? 'primary' : 'secondary'" (click)="openPack()">Pack a carton</button>}
         @if (canShip && ready().length) {<button erp-button type="button" data-ship [variant]="step() === 'Ship' ? 'primary' : 'secondary'" (click)="openShip()">Ship {{ ready().length }} carton(s)</button>}
       </erp-page-header>
@@ -130,11 +130,11 @@ const blankCarton = (): CartonForm => ({ type: '', weight: '', length: '', width
               @if (!w.slip.cartons.length) {
                 <p class="pad muted">No carton packed yet.</p>
               } @else {
-                <ul class="rows pad" data-cartons>
+                <ul class="rows pairs" data-cartons>
                   @for (c of w.slip.cartons; track c.package_id) {
                     <li class="carton">
                       <span>
-                        <b>{{ c.doc_no }}</b> <span class="muted">{{ c.carton_type }}{{ weightText(c.weight) }}</span>
+                        <b>{{ c.doc_no }}</b>&ngsp;<span class="muted">{{ c.carton_type }}{{ weightText(c.weight) }}</span>
                         @for (l of c.lines; track $index) {<div class="small">{{ l.qty | qty }} {{ l.uom }} {{ l.item_name }}{{ l.lot_no ? ', lot ' + l.lot_no : '' }}</div>}
                       </span>
                       <erp-badge [tone]="c.status === 'packed' ? 'info' : tone(c.status)">{{ label(c.status) }}</erp-badge>
@@ -145,7 +145,7 @@ const blankCarton = (): CartonForm => ({ type: '', weight: '', length: '', width
             </erp-card>
             <erp-card title="Order">
               <erp-facts [facts]="facts()" />
-              <p class="end"><a [routerLink]="['/sales/orders', w.order.id]">Open the sales order</a></p>
+              <p class="end"><a class="text-link" [routerLink]="['/sales/orders', w.order.id]">Open the sales order</a></p>
             </erp-card>
           </div>
         </div>
@@ -168,6 +168,7 @@ const blankCarton = (): CartonForm => ({ type: '', weight: '', length: '', width
               }
             </tbody>
           </table>
+          @if (surplus()) {<div class="note note-warning">More is picked than the order needs. Put the rest back on the shelf.</div>}
           @if (submit.errors()['lines']; as e) {<div class="note note-danger">{{ e }}</div>}
           <erp-form-field label="Packed at" hint="The staging bin the goods are taken from">
             <erp-select [options]="stagingOptions()" [(value)]="packBin" [clearable]="true" placeholder="No bin" ariaLabel="Packed at" />
@@ -205,6 +206,9 @@ const blankCarton = (): CartonForm => ({ type: '', weight: '', length: '', width
     }
   `,
   styles: `
+    .scroll {
+      overflow-x: auto;
+    }
     .flat {
       margin: 0;
     }
@@ -266,6 +270,8 @@ export class ShipOrderPage {
   protected readonly pickOpen = signal(false);
   protected readonly packOpen = signal(false);
   protected readonly packLines = signal<{ item_id: string; lot_id: string; qty: string; max: string }[]>([]);
+  /** Picked, but not needed by the order any more. */
+  protected readonly surplus = signal(false);
   protected readonly packBin = signal<string | null>(null);
   protected readonly carton = signal(blankCarton());
   protected readonly stagingOptions = computed(() => this.bins().filter((b) => b.bin_type === 'staging').map((b) => ({ value: b.id, label: b.code })));
@@ -282,7 +288,7 @@ export class ShipOrderPage {
     });
   }
 
-  protected load(): void {
+  protected load(done?: () => void): void {
     const id = this.id();
     this.work.run(
       this.api.salesOrder(id).pipe(
@@ -311,6 +317,7 @@ export class ShipOrderPage {
         }),
       ),
       (w) => {
+        done?.();
         if (!this.bins().length) this.api.bins(w.order.warehouse_id).subscribe({ next: (b) => this.bins.set(b), error: () => undefined });
       },
     );
@@ -332,11 +339,20 @@ export class ShipOrderPage {
     return dec(w || '0').gt(0) ? ` ${formatQty(w)} kg` : '';
   }
 
+  /** Confirming an order makes its pick tasks a moment later: look again first, so nothing is picked twice. */
+  protected askPick(): void {
+    this.load(() => {
+      if (this.total('toPick')) this.pickOpen.set(true);
+      else this.toast.success('The pick tasks are made already');
+    });
+  }
+
   protected openPack(): void {
     const w = this.work.data();
     if (!w) return;
     this.submit.reset();
-    this.packLines.set(packLots(w.tasks, w.slip.cartons, w.codes, w.lots).map((l) => ({ ...l, qty: trimZeros(l.qty), max: l.qty })));
+    this.packLines.set(packPlan(packLots(w.tasks, w.slip.cartons, w.codes, w.lots), this.rows()).map((l) => ({ ...l, qty: trimZeros(l.qty) })));
+    this.surplus.set(this.packLines().some((l) => dec(l.qty).lt(dec(l.max))));
     this.packBin.set(w.tasks.map((t) => t.to_bin_id).find((b) => hasId(b)) ?? null);
     this.carton.set(blankCarton());
     this.packOpen.set(true);
