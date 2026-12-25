@@ -117,7 +117,7 @@ import { Bill, BillLine, Match, PurchaseApi } from './purchase.api';
             <erp-card title="Details">
               <erp-facts [facts]="facts()" />
               @if (receipts().length) {
-                <ul class="links">@for (id of receipts(); track id; let i = $index) {<li><a [routerLink]="['/purchase/grns', id]">Goods receipt{{ receipts().length > 1 ? ' ' + (i + 1) : '' }}</a></li>}</ul>
+                <ul class="links">@for (id of receipts(); track id; let i = $index) {<li><a class="text-link" [routerLink]="['/purchase/grns', id]">Goods receipt{{ receipts().length > 1 ? ' ' + (i + 1) : '' }}</a></li>}</ul>
               }
             </erp-card>
             <erp-attachments-card entity="purchase.bill" [entityId]="b.id" [canAdd]="canAttach" />
