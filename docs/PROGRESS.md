@@ -12,16 +12,20 @@ Branch `claude/frontend-redesign`. Read `docs/DESIGN.md` first. Update this file
 - `e2e/coverage.cjs`: backend operations without a screen.
 
 ## Tests
-All in `e2e/`, against a running stack: `modules` (super admin → company → modules), `pos`, `bakery`, `sell`, `people`, `stock`, `books`, `periods`, and `sweep` (every menu screen of every trade; `--lang`, `--theme`, `--width`).
+All in `e2e/`, against a running stack: `modules` (super admin → company → modules), `onboard` (every business type, day one), `fixes` (editing set-up records, serials, gate), `assets` (fixed assets), `pos`, `bakery`, `sell`, `people`, `stock`, `books`, `periods`, and `sweep` (every menu screen of every trade; `--lang`, `--theme`, `--width`).
 
 ## Known gap
 About 141 back-office screens have English text in the template (they had it before the redesign). Layout works right to left; the words need moving to `public/i18n`.
 
-## Needs the backend
-- Automatic pick tasks ignore picks made by hand, so an order can be picked twice and then not shipped.
-- No endpoint to change one's own password; to edit or delete departments, shifts, leave types, holidays, bins; to edit recipes, routings, work centers.
-- No serial numbers on a receipt against an order. Gate vehicles, count lines and transfer lines cannot be read back.
-- Fixed assets and multi-currency are module switches only, without endpoints.
+## Any business in one click
+- The super admin picks a type of business (25, in 5 groups; `platform.industry_templates` in the backend). It switches on the modules and loads accounts, units, categories, reasons and job roles; each module then adds what it needs to work on day one (register, tables, kitchen, storage bins, work center, departments, shift, leave types, pay group and salary structure). "Something else" starts empty.
+- The super admin's switches are the most a company can use. The company's own admin (Settings, Modules) can only hide and show inside them; the server refuses anything else. Restaurant needs POS, Payroll needs HR.
+- A type has a `family`: hardware behaves like retail, salon like services, so trade screens and reports need no copy per type. A new type is one row in a migration.
+- Home shows the first steps (`GET /company/setup`) by trade and module until they are done or hidden.
+- `e2e/onboard.cjs` opens every type through the form, checks menu, steps and refusals, and takes the first sale. The backend has the same as a Go test (`TestE2EDayOneOfEveryBusinessType`), payroll included.
+
+## Not covered yet (each needs a new module)
+Appointments (salon and clinic calendars), hotel rooms and nights, school fees, hospital wards, vehicle trips, petrol pump meters, gold-rate jewellery pricing, property rent, gym memberships. Such a business can run its sales, stock, staff and accounts, not that special part. Multi-currency has no functions yet and is not offered.
 
 ## Local stack
 1. PostgreSQL and the backend on :8080 with `ERP_PLATFORM_TOKEN` set (see the backend's README and config package).
