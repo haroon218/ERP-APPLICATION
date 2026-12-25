@@ -192,7 +192,13 @@
       "planningMrp": "التخطيط (MRP)",
       "subcontracting": "التصنيع لدى الغير",
       "workCenters": "مراكز العمل",
-      "routings": "مسارات التصنيع"
+      "routings": "مسارات التصنيع",
+      "categoriesAndBrands": "الفئات والعلامات التجارية",
+      "stockAdjustments": "تسويات المخزون",
+      "goodsReceipts": "استلام البضائع",
+      "gate": "البوابة",
+      "qualityCheck": "فحص الجودة",
+      "kits": "الأطقم"
     },
     "sub": {
       "everyday": "يوميًا",

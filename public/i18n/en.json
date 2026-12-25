@@ -192,7 +192,13 @@
       "planningMrp": "Planning (MRP)",
       "subcontracting": "Subcontracting",
       "workCenters": "Work Centers",
-      "routings": "Routings"
+      "routings": "Routings",
+      "categoriesAndBrands": "Categories and Brands",
+      "stockAdjustments": "Stock Adjustments",
+      "goodsReceipts": "Goods Receipts",
+      "gate": "Gate",
+      "qualityCheck": "Quality Check",
+      "kits": "Kits"
     },
     "sub": {
       "everyday": "Everyday",

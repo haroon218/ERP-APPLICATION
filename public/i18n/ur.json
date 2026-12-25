@@ -192,7 +192,13 @@
       "planningMrp": "منصوبہ بندی (MRP)",
       "subcontracting": "باہر سے کام",
       "workCenters": "ورک سینٹر",
-      "routings": "پیداواری مراحل"
+      "routings": "پیداواری مراحل",
+      "categoriesAndBrands": "زمرے اور برانڈ",
+      "stockAdjustments": "اسٹاک کی درستی",
+      "goodsReceipts": "مال کی وصولی",
+      "gate": "گیٹ",
+      "qualityCheck": "معیار کی جانچ",
+      "kits": "کٹس"
     },
     "sub": {
       "everyday": "روزمرہ",
