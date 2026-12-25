@@ -88,7 +88,9 @@
     "back": "واپس",
     "complete": "فروخت مکمل کریں",
     "cardNumber": "کارڈ نمبر",
-    "pointsWorth": "پوائنٹس کی مالیت {{value}}"
+    "pointsWorth": "پوائنٹس کی مالیت {{value}}",
+    "left": "باقی ادائیگی",
+    "erase": "آخری ہندسہ مٹائیں"
   },
   "tender": {
     "cash": "نقد",
@@ -392,7 +394,8 @@
       "preparing": "سب شروع",
       "ready": "سب تیار",
       "served": "سب سرو"
-    }
+    },
+    "open": "کھلے"
   },
   "bill": {
     "button": "رعایت",
@@ -472,5 +475,10 @@
   },
   "chooseVariant": "کون سا {{ item }}؟",
   "jobRef": "جاب یا حوالہ نمبر",
-  "goesWith": "{{ item }} کے ساتھ:"
+  "goesWith": "{{ item }} کے ساتھ:",
+  "view": {
+    "label": "ترتیب",
+    "items": "اشیاء اور کارٹ",
+    "cart": "چوڑا کارٹ، اسکین کے لیے"
+  }
 }

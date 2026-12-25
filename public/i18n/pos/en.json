@@ -30,7 +30,7 @@
   "searchOffline": "Item search needs the server. Scan a barcode: items already sold on this register work offline.",
   "unknownCode": "Unknown barcode or code: {{ code }}",
   "unknownCodeOffline": "Unknown barcode {{ code }}: not sold on this register before, and the server cannot be reached.",
-  "payButton": "PAY",
+  "payButton": "Pay",
   "exactCash": "Exact cash",
   "newSale": "New sale",
   "confirmClear": "Press F1 again to clear this cart, or Esc to keep it.",
@@ -88,7 +88,9 @@
     "back": "Back",
     "complete": "Complete sale",
     "cardNumber": "Card number",
-    "pointsWorth": "Points worth {{value}}"
+    "pointsWorth": "Points worth {{value}}",
+    "left": "Left to pay",
+    "erase": "Erase last digit"
   },
   "tender": {
     "cash": "Cash",
@@ -176,7 +178,7 @@
   },
   "cash": {
     "title": "Cash in / out / drop",
-    "button": "Cash",
+    "button": "Cash in / out",
     "kind": "Movement",
     "in": "Cash in",
     "out": "Cash out",
@@ -392,10 +394,11 @@
       "preparing": "Start all",
       "ready": "All ready",
       "served": "All served"
-    }
+    },
+    "open": "open"
   },
   "bill": {
-    "button": "Discount",
+    "button": "Bill discount",
     "title": "Bill discount or coupon",
     "amount": "Amount",
     "pct": "Percent off the bill",
@@ -472,5 +475,10 @@
   },
   "chooseVariant": "Which {{ item }}?",
   "jobRef": "Job or reference no.",
-  "goesWith": "Goes with {{ item }}:"
+  "goesWith": "Goes with {{ item }}:",
+  "view": {
+    "label": "Layout",
+    "items": "Items and cart",
+    "cart": "Wide cart, for scanning"
+  }
 }

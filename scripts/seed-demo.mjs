@@ -128,7 +128,7 @@ async function seed(spec) {
   const lotFor = (x) => (x.tracking === 'lot' ? { lot_no: `${x.code}-A1`, ...(x.has_expiry ? { expiry_date: day(-420) } : {}) } : {});
   const madeLot = (x) => { const l = lotFor(x); return l.expiry_date ? { ...l, expiry_date: ts(l.expiry_date) } : l; };
   for (const [code, label, unit, cost, price, qty, category, opt] of t.items)
-    item[code] = { code, cost, price, qty, ...opt, ...(await post('/inventory/items', { code, name: label, unit, cost_price: String(cost), sale_price: String(price || Math.round(cost * 1.2)), category_id: await cat(category), reorder_level: String(Math.ceil(qty / 5)), ...opt })) };
+    item[code] = { code, cost, price, qty, ...opt, ...(await post('/inventory/items', { code, name: label, unit, cost_price: String(cost), sale_price: String(price), category_id: await cat(category), reorder_level: String(Math.ceil(qty / 5)), ...opt })) };
   for (const [code, label, price] of t.services ?? []) item[code] = { code, price, ...(await post('/inventory/items', { code, name: label, unit: 'pcs', item_type: 'service', sale_price: String(price), category_id: await cat('Services') })) };
 
   const vendors = [], customers = [];

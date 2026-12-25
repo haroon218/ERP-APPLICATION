@@ -4,6 +4,7 @@ import { TranslocoPipe } from '@jsverse/transloco';
 import { firstValueFrom } from 'rxjs';
 import { AuthStore } from '../core/auth/auth.store';
 import { ProblemDetails, toProblem } from '../core/errors/problem';
+import { IconComponent } from '../shared/ui/icon';
 import { ProblemNoteComponent } from '../shared/ui/problem-note';
 import { dec, formatQty } from '../shared/util/decimal';
 import { KitchenStation, KitchenStatus, KitchenTicketLine, KitchenTicketRow, PosApi } from './pos.api';
@@ -32,19 +33,20 @@ export function ageTone(createdAt: string, now: number): { min: number; tone: ''
 @Component({
   selector: 'erp-kds-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoPipe, ProblemNoteComponent],
+  imports: [TranslocoPipe, ProblemNoteComponent, IconComponent],
   template: `
     <div class="kds">
       <header class="bar">
+        <button type="button" class="tb" (click)="exit()" [attr.aria-label]="'pos.exit' | transloco" [title]="'pos.exit' | transloco"><erp-icon name="left" class="flip" /></button>
         <strong>{{ 'pos.kds.title' | transloco }}</strong>
         <div class="tabs" role="tablist">
-          <button type="button" role="tab" class="pos-btn" [class.primary]="station() === ''" [attr.aria-selected]="station() === ''" (click)="pick('')">{{ 'pos.kds.all' | transloco }}</button>
+          <button type="button" role="tab" class="st-tab" [attr.aria-selected]="station() === ''" (click)="pick('')">{{ 'pos.kds.all' | transloco }}</button>
           @for (s of stations(); track s.id) {
-            <button type="button" role="tab" class="pos-btn" [class.primary]="station() === s.id" [attr.aria-selected]="station() === s.id" (click)="pick(s.id)">{{ s.name }}</button>
+            <button type="button" role="tab" class="st-tab" [attr.aria-selected]="station() === s.id" (click)="pick(s.id)">{{ s.name }}</button>
           }
         </div>
         <label class="small"><input type="checkbox" [checked]="showServed()" (change)="toggleServed()" /> {{ 'pos.kds.showServed' | transloco }}</label>
-        <button type="button" class="pos-btn" (click)="exit()">{{ 'pos.exit' | transloco }}</button>
+        <span class="open"><b>{{ openCount() }}</b> {{ 'pos.kds.open' | transloco }}</span>
       </header>
       <erp-problem-note [problem]="problem()" />
       <main class="cards">
@@ -80,34 +82,44 @@ export function ageTone(createdAt: string, now: number): { min: number; tone: ''
             }
           </article>
         } @empty {
-          <p class="empty muted">{{ 'pos.kds.empty' | transloco }}</p>
+          <div class="empty"><erp-icon name="pot" [size]="32" /><p>{{ 'pos.kds.empty' | transloco }}</p></div>
         }
       </main>
     </div>
   `,
   styles: `
-    .kds { min-height: 100vh; background: #f2f4f7; }
-    .bar { display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: #fff; border-bottom: 1px solid #e4e7ec; flex-wrap: wrap; }
-    .tabs { display: flex; gap: 6px; flex: 1; flex-wrap: wrap; }
-    .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; padding: 16px; align-items: start; }
-    .card { background: #fff; border: 2px solid #d0d5dd; border-radius: 10px; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
-    .card.warn { border-color: #f79009; }
-    .card.late { border-color: #d92d20; }
-    .card header { display: flex; gap: 8px; align-items: baseline; }
+    .kds { min-block-size: 100dvh; background: var(--bg); color: var(--text); }
+    .bar { position: sticky; inset-block-start: 0; z-index: 2; display: flex; gap: 12px; align-items: center; min-block-size: 56px; padding: 6px 12px 6px 8px; background: var(--rail); color: var(--rail-ink); flex-wrap: wrap; }
+    .bar strong { color: #fff; font-size: 15px; }
+    .tb, .st-tab { min-block-size: 44px; min-inline-size: 44px; border: 0; border-radius: var(--r-md); background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
+    .tb { display: grid; place-items: center; }
+    .st-tab { padding-inline: 16px; }
+    .st-tab:hover, .tb:hover, .st-tab[aria-selected='true'] { background: var(--rail-on); color: #fff; }
+    .tabs { display: flex; gap: 4px; flex: 1; flex-wrap: wrap; }
+    .bar label { display: flex; align-items: center; gap: 8px; min-block-size: 44px; }
+    .open b { color: #fff; font-size: 20px; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; padding: 16px; align-items: start; }
+    .card { background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r-lg); overflow: hidden; }
+    .card header { display: flex; gap: 10px; align-items: baseline; padding: 10px 14px; background: var(--sunk); border-block-end: 1px solid var(--border); }
     .card header strong { font-size: 20px; }
-    .age { margin-inline-start: auto; font-weight: 600; }
-    .card.late .age { color: #d92d20; }
-    ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
-    .dish { width: 100%; display: flex; gap: 8px; align-items: flex-start; text-align: start; padding: 8px; border: 1px solid #e4e7ec; border-radius: 8px; background: #fff; font: inherit; cursor: pointer; }
-    .dish .q { font-weight: 700; min-width: 2.2em; font-size: 18px; }
-    .dish .n { flex: 1; display: flex; flex-direction: column; font-size: 16px; }
-    .dish .st { font-size: 12px; text-transform: uppercase; }
-    .dish.preparing { background: #fffaeb; }
-    .dish.ready { background: #ecfdf3; }
+    .age { margin-inline-start: auto; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .card.warn { border-color: var(--warning); }
+    .card.warn header { background: var(--warning-bg); color: var(--warning); }
+    .card.late { border-color: var(--danger); }
+    .card.late header { background: var(--danger); color: var(--surface); }
+    ul { list-style: none; margin: 0; padding: 0; }
+    li + li { border-block-start: 1px solid var(--border); }
+    .dish { inline-size: 100%; min-block-size: 56px; display: flex; gap: 10px; align-items: flex-start; text-align: start; padding: 10px 14px; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+    .dish .q { font-weight: 700; min-inline-size: 1.6em; font-size: 20px; line-height: 1.2; }
+    .dish .n { flex: 1; display: flex; flex-direction: column; font-size: 16px; font-weight: 600; }
+    .dish small { font-weight: 400; font-size: 13px; }
+    .dish .st { font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 4px; background: var(--surface-2); color: var(--text-muted); }
+    .dish.preparing .st { background: var(--warning-bg); color: var(--warning); }
+    .dish.ready .st { background: var(--success-bg); color: var(--success); }
     .dish.served { opacity: 0.55; }
     .dish.voided { text-decoration: line-through; opacity: 0.5; }
-    .bump { width: 100%; }
-    .empty { padding: 40px; text-align: center; grid-column: 1 / -1; }
+    .bump { inline-size: 100%; border-radius: 0; min-block-size: 56px; font-size: 16px; }
+    .empty { display: grid; justify-items: center; gap: 12px; padding: 18vh 16px; grid-column: 1 / -1; color: var(--text-muted); }
   `,
 })
 export class KdsPage {
@@ -123,6 +135,7 @@ export class KdsPage {
   protected readonly problem = signal<ProblemDetails | null>(null);
   protected readonly now = signal(Date.now());
   protected readonly canPrepare = computed(() => this.auth.can('pos.kitchen.prepare'));
+  protected readonly openCount = computed(() => this.tickets().filter((t) => bumpTarget(t.lines)).length);
   protected readonly bump = (t: KitchenTicketRow) => bumpTarget(t.lines);
 
   constructor() {

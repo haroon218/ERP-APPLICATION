@@ -18,76 +18,81 @@ import { TenderMethod } from './pos.api';
   imports: [TranslocoPipe, ProblemNoteComponent],
   template: `
     <div class="pay">
-      <p class="due">
-        <span>{{ 'pos.pay.due' | transloco }}</span>
-        <strong class="num">{{ money(total()) }}</strong>
-      </p>
-      <p class="muted">{{ customer() || ('pos.walkIn' | transloco) }}</p>
-      @if (shares().length) {
-        <p class="shares">{{ 'pos.bill.eachPays' | transloco: { n: shares().length } }} <strong class="num">{{ shareText() }}</strong></p>
-      }
-
-      <div class="tenders">
-        @for (t of tenderList(); track t.method; let i = $index) {
-          <label class="tender">
-            <button type="button" class="pos-btn" (click)="fill(t.method)">
-              {{ 'pos.tender.' + t.method | transloco }} <kbd>{{ t.key }}</kbd>
-            </button>
-            <input
-              #amount
-              class="pos-input num"
-              inputmode="decimal"
-              [attr.aria-label]="'pos.tender.' + t.method | transloco"
-              [value]="amountOf(t.method)"
-              (input)="set(t.method, $any($event.target).value)"
-              (focus)="$any($event.target).select()"
-            />
-          </label>
-          @if (t.method === 'points') {
-            <p class="muted ref">{{ 'pos.pay.pointsWorth' | transloco: { value: money(points() || '0') } }}</p>
-          }
-          @if (t.method !== 'cash' && t.method !== 'cod' && t.method !== 'points' && amountOf(t.method)) {
-            <input
-              class="pos-input ref"
-              [attr.aria-label]="(t.method === 'gift_card' || t.method === 'store_credit' ? 'pos.pay.cardNumber' : 'pos.pay.reference') | transloco"
-              [placeholder]="(t.method === 'gift_card' || t.method === 'store_credit' ? 'pos.pay.cardNumber' : 'pos.pay.reference') | transloco"
-              [value]="refOf(t.method)"
-              (input)="setRef(t.method, $any($event.target).value)"
-            />
-          }
+      <section class="how">
+        <p class="due">
+          <span>{{ 'pos.pay.due' | transloco }}<small>{{ customer() || ('pos.walkIn' | transloco) }}</small></span>
+          <strong class="num">{{ money(total()) }}</strong>
+        </p>
+        @if (shares().length) {
+          <p class="shares">{{ 'pos.bill.eachPays' | transloco: { n: shares().length } }} <strong class="num">{{ shareText() }}</strong></p>
         }
-      </div>
 
-      @if (quick().length) {
-        <div class="pos-row quick">
-          <button type="button" class="pos-btn" (click)="exact()">{{ 'pos.pay.exact' | transloco }}</button>
-          @for (q of quick(); track q) {
-            <button type="button" class="pos-btn" (click)="cash(q)">{{ money(q) }}</button>
+        <div class="tenders">
+          @for (t of tenderList(); track t.method; let i = $index) {
+            <div class="tender" [class.on]="amountOf(t.method)">
+              <button type="button" class="pos-btn" (click)="fill(t.method)">
+                {{ 'pos.tender.' + t.method | transloco }} <kbd>{{ t.key }}</kbd>
+              </button>
+              <input
+                #amount
+                class="pos-input num"
+                inputmode="decimal"
+                [attr.aria-label]="'pos.tender.' + t.method | transloco"
+                [value]="amountOf(t.method)"
+                (input)="set(t.method, $any($event.target).value)"
+                (focus)="active.set(t.method); fresh = true; $any($event.target).select()"
+              />
+            </div>
+            @if (t.method === 'points') {
+              <p class="muted ref">{{ 'pos.pay.pointsWorth' | transloco: { value: money(points() || '0') } }}</p>
+            }
+            @if (t.method !== 'cash' && t.method !== 'cod' && t.method !== 'points' && amountOf(t.method)) {
+              <input
+                class="pos-input ref"
+                [attr.aria-label]="(t.method === 'gift_card' || t.method === 'store_credit' ? 'pos.pay.cardNumber' : 'pos.pay.reference') | transloco"
+                [placeholder]="(t.method === 'gift_card' || t.method === 'store_credit' ? 'pos.pay.cardNumber' : 'pos.pay.reference') | transloco"
+                [value]="refOf(t.method)"
+                (input)="setRef(t.method, $any($event.target).value)"
+              />
+            }
           }
         </div>
-      }
+      </section>
 
-      <dl class="totals">
-        <dt>{{ 'pos.pay.paid' | transloco }}</dt>
-        <dd>{{ money(state().paid) }}</dd>
-        @if (onCredit()) {
-          <dt>{{ 'pos.pay.onCredit' | transloco }}</dt>
-          <dd>{{ money(state().onCredit) }}</dd>
+      <section class="pad">
+        <div class="quick">
+          <button type="button" class="pos-btn" (click)="exact()">{{ 'pos.pay.exact' | transloco }}</button>
+          @for (q of quick(); track q) {
+            <button type="button" class="pos-btn num" (click)="cash(q)">{{ money(q, 0) }}</button>
+          }
+        </div>
+        <!-- mousedown is stopped so that the amount box keeps the cursor. -->
+        <div class="digits" dir="ltr" (mousedown)="$event.preventDefault()">
+          @for (d of digits; track d) {
+            <button type="button" class="pos-btn" (click)="press(d)" [attr.aria-label]="d === '⌫' ? ('pos.pay.erase' | transloco) : null">{{ d }}</button>
+          }
+        </div>
+        <dl class="totals">
+          <dt>{{ 'pos.pay.paid' | transloco }}</dt>
+          <dd>{{ money(state().paid) }}</dd>
+          @if (onCredit()) {
+            <dt>{{ (customer() ? 'pos.pay.onCredit' : 'pos.pay.left') | transloco }}</dt>
+            <dd>{{ money(state().onCredit) }}</dd>
+          }
+        </dl>
+        <p class="change" [class.zero]="!hasChange()">
+          <span>{{ 'pos.pay.change' | transloco }}</span>
+          <strong class="num">{{ money(state().change) }}</strong>
+        </p>
+      </section>
+
+      <div class="foot">
+        @if (state().overpaid) {
+          <p class="note note-danger">{{ 'pos.pay.overpaid' | transloco }}</p>
+        } @else if (onCredit() && !customer() && hasPaid()) {
+          <p class="note note-warning">{{ 'pos.pay.walkInFull' | transloco }}</p>
         }
-      </dl>
-      <p class="change" [class.zero]="!hasChange()">
-        <span>{{ 'pos.pay.change' | transloco }}</span>
-        <strong class="num">{{ money(state().change) }}</strong>
-      </p>
-
-      @if (state().overpaid) {
-        <p class="note note-danger">{{ 'pos.pay.overpaid' | transloco }}</p>
-      } @else if (onCredit() && !customer()) {
-        <p class="note note-warning">{{ 'pos.pay.walkInFull' | transloco }}</p>
-      }
-      <erp-problem-note [problem]="problem()" />
-
-      <div class="pos-row end">
+        <erp-problem-note [problem]="problem()" />
         <button type="button" class="pos-btn" (click)="cancel.emit()">{{ 'pos.pay.back' | transloco }} <kbd>Esc</kbd></button>
         <button type="button" class="pos-btn primary big" [disabled]="busy() || !canComplete()" (click)="done()">
           {{ 'pos.pay.complete' | transloco }} <kbd>Enter</kbd>
@@ -96,52 +101,34 @@ import { TenderMethod } from './pos.api';
     </div>
   `,
   styles: `
-    .pay {
-      display: grid;
-      gap: var(--sp-3);
-    }
-    .due,
-    .change {
-      display: flex;
-      justify-content: space-between;
-      align-items: baseline;
-      margin: 0;
-    }
-    .due strong {
-      font-size: 32px;
-    }
-    .change strong {
-      font-size: 32px;
-      color: var(--success);
-    }
-    .change.zero strong {
-      color: var(--text-muted);
-    }
-    .tenders {
-      display: grid;
-      gap: var(--sp-2);
-    }
-    .tender {
-      display: grid;
-      grid-template-columns: 160px 1fr;
-      gap: var(--sp-2);
-    }
-    .tender .pos-btn {
-      justify-content: space-between;
-    }
-    .ref {
-      margin-inline-start: calc(160px + var(--sp-2));
-      inline-size: calc(100% - 160px - var(--sp-2));
-    }
-    .end {
-      justify-content: flex-end;
-    }
-    .big {
-      min-inline-size: 220px;
-      font-size: 18px;
-    }
-    p {
-      margin: 0;
+    .pay { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px 24px; }
+    p { margin: 0; }
+    section { display: grid; gap: 12px; align-content: start; }
+    .due, .change { display: flex; justify-content: space-between; align-items: center; }
+    .due span { font-weight: 600; }
+    .due small { display: block; font-weight: 400; color: var(--text-muted); }
+    .due strong, .change strong { font-size: 32px; line-height: 1.2; letter-spacing: -0.02em; }
+    .change { padding: 10px 14px; border-radius: var(--r-lg); background: var(--success-bg); color: var(--success); font-weight: 600; }
+    .change.zero { background: var(--sunk); color: var(--text-muted); }
+    .tenders { display: grid; gap: 8px; }
+    .tender { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 8px; }
+    .tender .pos-btn { justify-content: space-between; }
+    .tender.on .pos-btn { background: var(--brand-50); border-color: var(--brand-500); color: var(--brand-600); }
+    .tender input { font-weight: 600; }
+    .ref { margin-inline-start: 168px; inline-size: calc(100% - 168px); }
+    .quick, .digits { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .quick .pos-btn { padding-inline: 4px; }
+    .digits .pos-btn { font-size: 20px; min-block-size: 52px; }
+    .totals { margin: 0; }
+    .foot { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+    .foot .note, .foot erp-problem-note { flex: 1 1 100%; }
+    .big { min-inline-size: 300px; min-block-size: 56px; font-size: 18px; }
+    @media (max-width: 760px) {
+      .pay { grid-template-columns: minmax(0, 1fr); }
+      .digits { display: none; }
+      .tender { grid-template-columns: 120px minmax(0, 1fr); }
+      .ref { margin-inline-start: 128px; inline-size: calc(100% - 128px); }
+      .big { flex: 1; min-inline-size: 0; }
     }
   `,
 })
@@ -195,8 +182,23 @@ export class PosPayComponent {
     queueMicrotask(() => this.amounts()[0]?.nativeElement.focus());
   }
 
-  protected money(v: string): string {
-    return formatMoney(v);
+  protected money(v: string, dp = 2): string {
+    return formatMoney(v, dp);
+  }
+
+  /** Keypad of a touch till: types into the amount box that has the cursor (cash at first). */
+  protected readonly digits = ['7', '8', '9', '4', '5', '6', '1', '2', '3', '.', '0', '⌫'];
+  protected readonly active = signal<TenderMethod>('cash');
+  /** The next key replaces the amount, as typing over selected text does. */
+  protected fresh = true;
+  protected readonly hasPaid = computed(() => dec(this.state().paid).gt(0));
+
+  protected press(d: string): void {
+    const method = this.active();
+    const now = this.amountOf(method);
+    const next = d === '⌫' ? now.slice(0, -1) : (this.fresh ? '' : now) + (d === '.' && (this.fresh || !now) ? '0.' : d);
+    if (next === '' || /^\d*\.?\d{0,2}$/.test(next)) this.set(method, next);
+    this.fresh = false;
   }
 
   protected amountOf(method: TenderMethod): string {

@@ -347,31 +347,56 @@ export class PosDeliveryBoardComponent {
 @Component({
   selector: 'pos-menu-grid',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoPipe, ProblemNoteComponent],
+  imports: [TranslocoPipe],
   template: `
-    <div class="pos-row tabs" role="tablist">
+    <div class="cats" role="tablist">
       @for (c of tabs(); track c.id) {
-        <button type="button" role="tab" class="pos-btn" [class.primary]="cat() === c.id" [attr.aria-selected]="cat() === c.id" (click)="cat.set(c.id)">
+        <button type="button" role="tab" [attr.aria-selected]="cat() === c.id" (click)="cat.set(c.id)">
           {{ c.id === 'deals' ? ('pos.menuGrid.deals' | transloco) : c.id === '' ? ('pos.menuGrid.all' | transloco) : c.name }}
         </button>
       }
     </div>
-    <erp-problem-note [problem]="problem()" />
-    <div class="tiles">
-      @for (t of shown(); track t.id) {
-        <button type="button" class="pos-btn tile" (click)="sell.emit(t.code)">
-          <strong>{{ t.name }}</strong>
-          <span class="muted small">{{ money(t.sale_price) }}</span>
-        </button>
-      } @empty {
-        <p class="muted">{{ 'pos.menuGrid.empty' | transloco }}</p>
-      }
-    </div>
+    @if (problem()) {
+      <p class="muted">{{ 'pos.searchOffline' | transloco }}</p>
+    } @else {
+      <div class="tiles">
+        @for (t of shown(); track t.id) {
+          @let n = counts()[t.id];
+          <button type="button" class="tile" [class.on]="n" (click)="sell.emit(t.code)">
+            <strong>{{ t.name }}</strong>
+            <span class="code">{{ t.code }}</span>
+            <span class="price">{{ money(t.sale_price) }}</span>
+            @if (n) {
+              <b class="n">{{ n }}</b>
+            }
+          </button>
+        } @empty {
+          <div class="none">
+            <p class="muted">{{ (query().trim() ? 'pos.searchNone' : 'pos.menuGrid.empty') | transloco }}</p>
+            @if (query().trim()) {
+              <button type="button" class="pos-btn" (click)="more.emit()">{{ 'pos.searchTitle' | transloco }} <kbd>F3</kbd></button>
+            }
+          </div>
+        }
+      </div>
+    }
   `,
   styles: `
-    .tabs { margin-bottom: 10px; flex-wrap: wrap; }
-    .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; max-height: 60vh; overflow: auto; }
-    .tile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-height: 72px; text-align: start; }
+    :host { display: flex; flex-direction: column; min-block-size: 0; block-size: 100%; }
+    .cats { display: flex; gap: 6px; overflow-x: auto; padding-block-end: 10px; flex: none; scrollbar-width: thin; }
+    .cats button { flex: none; min-block-size: 44px; padding-inline: 16px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--text-muted); font: inherit; font-weight: 550; cursor: pointer; }
+    .cats button[aria-selected='true'] { background: var(--brand-50); border-color: var(--brand-500); color: var(--brand-600); }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); grid-auto-rows: minmax(96px, auto); gap: 8px; overflow: auto; align-content: start; flex: 1; min-block-size: 0; padding: 1px; }
+    .tile { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); color: var(--text); font: inherit; text-align: start; cursor: pointer; }
+    .tile:hover { border-color: var(--brand-500); }
+    .tile:active { background: var(--brand-50); }
+    .tile.on { border-color: var(--brand-500); box-shadow: inset 0 0 0 1px var(--brand-500); }
+    .tile strong { font-weight: 600; line-height: 1.3; padding-inline-end: 22px; overflow-wrap: anywhere; }
+    .code { font-size: 12px; color: var(--text-muted); }
+    .price { margin-block-start: auto; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .n { position: absolute; inset-block-start: 8px; inset-inline-end: 8px; min-inline-size: 22px; padding-inline: 5px; border-radius: 4px; background: var(--brand-500); color: var(--on-brand); font-size: 12px; line-height: 20px; text-align: center; }
+    .none { grid-column: 1 / -1; display: grid; justify-items: center; gap: 12px; padding: 40px 16px; }
+    @media (max-width: 900px) { .tiles { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); } }
   `,
 })
 export class PosMenuGridComponent {
@@ -380,7 +405,13 @@ export class PosMenuGridComponent {
   readonly deals = input<string[]>([]);
   /** Charge items (delivery zones, service charge) are not on the menu. */
   readonly hidden = input<string[]>([]);
+  /** What is typed in the scan box: the tiles show only what matches it. */
+  readonly query = input('');
+  /** Quantity already in the cart, by item id. */
+  readonly counts = input<Record<string, string>>({});
   readonly sell = output<string>();
+  /** Search the whole item list. */
+  readonly more = output<void>();
 
   protected readonly items = signal<MenuTile[]>([]);
   protected readonly cats = signal<MenuCategory[]>([]);
@@ -403,6 +434,8 @@ export class PosMenuGridComponent {
     const c = this.cat();
     const deals = new Set(this.deals());
     const list = this.menuItems();
+    const words = this.query().toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length) return list.filter((i) => words.every((w) => `${i.name} ${i.code}`.toLowerCase().includes(w)));
     if (c === 'deals') return list.filter((i) => deals.has(i.id));
     const pick = c === '' ? list : list.filter((i) => i.category_id === c);
     return [...pick.filter((i) => deals.has(i.id)), ...pick.filter((i) => !deals.has(i.id))];
