@@ -25,6 +25,7 @@ import {
 } from '../../shared/ui';
 import { dec } from '../../shared/util/decimal';
 import { trimZeros } from '../../shared/util/doc-lines';
+import { hasId } from '../../shared/util/ids';
 import { submitState } from '../../shared/util/submit';
 import { Bin, PutawayRule, ReplenishRule, WmsApi, WmsWarehouse, binTypeText } from './wms.api';
 
@@ -106,7 +107,7 @@ export function refillProblem(r: { item: unknown; binId: string | null; min: str
     </erp-page-header>
 
     <div class="doc-stack">
-      @if (!panel()) {<erp-problem-note [problem]="submit.problem()" />}
+      @if (!panel() && !removing()) {<erp-problem-note [problem]="submit.problem()" />}
       @if (madeTasks() !== null) {
         <div class="note note-info" data-refill-made>{{ madeTasks() ? madeTasks() + ' refill task(s) made.' : 'Every picking shelf has enough.' }} @if (madeTasks()) {<a routerLink="/warehouse/tasks">Open tasks</a>}</div>
       }
@@ -145,7 +146,11 @@ export function refillProblem(r: { item: unknown; binId: string | null; min: str
                       <td>{{ b.level === 'bin' ? binKind(b.bin_type) : '' }}</td>
                       <td class="num">{{ b.capacity_qty ? (b.capacity_qty | qty) : '' }}</td>
                       <td class="num">{{ b.level === 'bin' && b.pick_sequence ? b.pick_sequence : '' }}</td>
-                      <td>@if (b.frozen) {<erp-badge tone="warning">Frozen</erp-badge>}</td>
+                      <td class="tail">
+                        @if (b.frozen) {<erp-badge tone="warning">Frozen</erp-badge>}
+                        @if (canEdit) {<button erp-button size="sm" variant="ghost" type="button" [attr.aria-label]="'Change ' + b.code" (click)="editBin(b)">Change</button>}
+                        @if (canDeleteBin && !b.is_system) {<button erp-button size="sm" variant="ghost" type="button" [attr.aria-label]="'Delete ' + b.code" (click)="ask('bins', b.id, 'location ' + b.code)">Delete</button>}
+                      </td>
                     </tr>
                   } @empty {
                     <tr><td colspan="7" class="muted">No location matches.</td></tr>
@@ -159,10 +164,16 @@ export function refillProblem(r: { item: unknown; binId: string | null; min: str
             } @else {
               <div class="scroll">
                 <table class="erp-table" data-putaway-rules>
-                  <thead><tr><th>Tried</th><th>For</th><th>Rule</th><th>Location</th></tr></thead>
+                  <thead><tr><th>Tried</th><th>For</th><th>Rule</th><th>Location</th><th></th></tr></thead>
                   <tbody>
                     @for (r of rules(); track r.id; let i = $index) {
-                      <tr><td>{{ i + 1 }}</td><td>{{ r.item_name || r.category_name || 'Everything' }}</td><td>{{ strategyLabel(r.strategy) }}</td><td>{{ r.bin_code }}</td></tr>
+                      <tr>
+                        <td>{{ i + 1 }}</td><td>{{ r.item_name || r.category_name || 'Everything' }}</td><td>{{ strategyLabel(r.strategy) }}</td><td>{{ r.bin_code }}</td>
+                        <td class="tail">
+                          @if (canEditRule) {<button erp-button size="sm" variant="ghost" type="button" [attr.aria-label]="'Change rule ' + (i + 1)" (click)="editRule(r)">Change</button>}
+                          @if (canDeleteRule) {<button erp-button size="sm" variant="ghost" type="button" [attr.aria-label]="'Delete rule ' + (i + 1)" (click)="ask('putaway-rules', r.id, 'rule ' + (i + 1))">Delete</button>}
+                        </td>
+                      </tr>
                     }
                   </tbody>
                 </table>
@@ -176,14 +187,15 @@ export function refillProblem(r: { item: unknown; binId: string | null; min: str
                 <table class="erp-table" data-refills>
                   <thead><tr><th>Item</th><th>Picking shelf</th><th class="num">Least</th><th class="num">Most</th><th class="num">There now</th><th></th></tr></thead>
                   <tbody>
-                    @for (r of refills(); track r.item_id + r.pick_bin_id) {
+                    @for (r of refills(); track r.id) {
                       <tr>
                         <td>{{ r.item_name }} <span class="muted">{{ r.item_code }}</span></td>
                         <td>{{ r.bin_code }}</td>
                         <td class="num">{{ r.min_qty | qty }}</td>
                         <td class="num">{{ r.max_qty | qty }}</td>
                         <td class="num">{{ r.qty | qty }}</td>
-                        <td class="tail">@if (isLow(r)) {<erp-badge tone="warning">Refill</erp-badge>} @if (canEdit) {<button erp-button size="sm" variant="ghost" type="button" (click)="editRefill(r)">Change</button>}</td>
+                        <td class="tail">@if (isLow(r)) {<erp-badge tone="warning">Refill</erp-badge>} @if (canEdit) {<button erp-button size="sm" variant="ghost" type="button" [attr.aria-label]="'Change refill of ' + r.item_name" (click)="editRefill(r)">Change</button>
+                          <button erp-button size="sm" variant="ghost" type="button" [attr.aria-label]="'Delete refill of ' + r.item_name" (click)="ask('replenishment-rules', r.id, 'the refill rule of ' + r.item_name)">Delete</button>}</td>
                       </tr>
                     }
                   </tbody>
@@ -200,13 +212,17 @@ export function refillProblem(r: { item: unknown; binId: string | null; min: str
         <erp-problem-note [problem]="submit.problem()" />
         @switch (panel()) {
           @case ('bin') {
-            <erp-form-field label="Level"><erp-select [options]="levelOptions" [(value)]="level" ariaLabel="Level" /></erp-form-field>
-            @if (parentOptions().length) {
+            @if (!was()) {<erp-form-field label="Level"><erp-select [options]="levelOptions" [(value)]="level" ariaLabel="Level" /></erp-form-field>}
+            @if (!was() && parentOptions().length) {
               <erp-form-field label="Inside"><erp-select [options]="parentOptions()" [(value)]="parentId" [clearable]="true" placeholder="Top of the warehouse" ariaLabel="Inside" /></erp-form-field>
             }
-            <erp-form-field label="Code" [required]="true" hint="As on the label, like A-01-03" [error]="submit.errors()['code']"><erp-input [(value)]="code" ariaLabel="Location code" (enter)="addBin()" /></erp-form-field>
+            <erp-form-field label="Code" [required]="true" hint="As on the label, like A-01-03" [error]="submit.errors()['code']"><erp-input [(value)]="code" [disabled]="systemBin()" ariaLabel="Location code" (enter)="addBin()" /></erp-form-field>
             @if (level() === 'bin') {
-              <erp-form-field label="Kind"><erp-select [options]="binTypes" [(value)]="binType" ariaLabel="Kind of bin" /></erp-form-field>
+              @if (systemBin()) {
+                <div class="note note-info">Every warehouse has this {{ binKind(binType() ?? '') }} bin: its code and kind stay.</div>
+              } @else {
+                <erp-form-field label="Kind"><erp-select [options]="binTypes" [(value)]="binType" ariaLabel="Kind of bin" /></erp-form-field>
+              }
               <erp-form-field label="Holds up to" hint="Empty = no limit"><erp-decimal-input [precision]="6" [(value)]="capacity" ariaLabel="Capacity" /></erp-form-field>
               <erp-form-field label="Pick order" hint="Pickers walk from the lowest number to the highest"><erp-input [(value)]="sequence" inputmode="numeric" ariaLabel="Pick order" /></erp-form-field>
             }
@@ -221,8 +237,10 @@ export function refillProblem(r: { item: unknown; binId: string | null; min: str
             <erp-form-field label="Order" hint="The lowest number is tried first"><erp-input [(value)]="priority" inputmode="numeric" ariaLabel="Rule order" /></erp-form-field>
           }
           @case ('refill') {
+            @if (!was()) {
             <erp-form-field label="Item" [required]="true"><erp-autocomplete [search]="lookups.searchItems" [display]="itemLabel" [detail]="itemDetail" [(selected)]="refillItem" placeholder="Type an item" ariaLabel="Refill item" /></erp-form-field>
             <erp-form-field label="Picking shelf" [required]="true" [hint]="pickBinOptions().length ? '' : 'Add a bin of the kind Picking shelf first'"><erp-select [options]="pickBinOptions()" [(value)]="refillBin" placeholder="Choose" ariaLabel="Picking shelf" /></erp-form-field>
+            }
             <erp-form-field label="Least" hint="Below this, a refill task is made"><erp-decimal-input [precision]="6" [(value)]="min" ariaLabel="Least" /></erp-form-field>
             <erp-form-field label="Most" [required]="true" hint="Refilled up to this"><erp-decimal-input [precision]="6" [(value)]="max" ariaLabel="Most" /></erp-form-field>
           }
@@ -232,10 +250,21 @@ export function refillProblem(r: { item: unknown; binId: string | null; min: str
       <div dialog-footer>
         <button erp-button type="button" (click)="panel.set(null)">Close</button>
         @switch (panel()) {
-          @case ('bin') {<button erp-button variant="primary" type="button" data-add-bin [loading]="submit.saving()" (click)="addBin()">Add location</button>}
-          @case ('rule') {<button erp-button variant="primary" type="button" data-add-rule [loading]="submit.saving()" (click)="addRule()">Add rule</button>}
+          @case ('bin') {<button erp-button variant="primary" type="button" data-add-bin [loading]="submit.saving()" (click)="addBin()">{{ was() ? 'Save' : 'Add location' }}</button>}
+          @case ('rule') {<button erp-button variant="primary" type="button" data-add-rule [loading]="submit.saving()" (click)="addRule()">{{ was() ? 'Save' : 'Add rule' }}</button>}
           @case ('refill') {<button erp-button variant="primary" type="button" data-save-refill [loading]="submit.saving()" (click)="saveRefill()">Save</button>}
         }
+      </div>
+    </erp-dialog>
+
+    <erp-dialog [title]="'Delete ' + (removing()?.name ?? '') + '?'" [visible]="!!removing()" (visibleChange)="$event || removing.set(null)">
+      <div class="doc-stack">
+        <erp-problem-note [problem]="submit.problem()" />
+        <p class="flat">{{ removing()?.list === 'bins' ? 'Only an empty location that no rule, task or count uses can be deleted.' : 'Tasks already made stay as they are.' }}</p>
+      </div>
+      <div dialog-footer>
+        <button erp-button type="button" (click)="removing.set(null)">Go back</button>
+        <button erp-button variant="danger" type="button" data-delete [loading]="submit.saving()" (click)="remove()">Delete</button>
       </div>
     </erp-dialog>
   `,
@@ -262,6 +291,9 @@ export function refillProblem(r: { item: unknown; binId: string | null; min: str
       min-width: 36px;
       margin-block: -8px;
     }
+    .flat {
+      margin: 0;
+    }
     .tail {
       text-align: end;
       white-space: nowrap;
@@ -284,6 +316,9 @@ export class WmsLocationsPage {
   private readonly auth = inject(AuthStore);
   protected readonly canAdd = this.auth.can('wms.bin.create');
   protected readonly canEdit = this.auth.can('wms.bin.edit');
+  protected readonly canDeleteBin = this.auth.can('wms.bin.delete');
+  protected readonly canEditRule = this.auth.can('wms.putaway_rule.edit');
+  protected readonly canDeleteRule = this.auth.can('wms.putaway_rule.delete');
   protected readonly canRule = this.auth.can('wms.putaway_rule.create');
   protected readonly canFreeze = this.auth.can('wms.count.freeze');
   protected readonly canRun = this.auth.can('wms.task.create');
@@ -297,7 +332,11 @@ export class WmsLocationsPage {
     { id: 'refill', label: 'Shelf refill' },
   ]);
   protected readonly panel = signal<'bin' | 'rule' | 'refill' | null>(null);
-  protected readonly panelTitle = computed(() => ({ bin: 'New location', rule: 'New putaway rule', refill: 'Refill rule' })[this.panel() ?? 'bin']);
+  /** The record being changed; null while adding one. */
+  protected readonly was = signal<{ id: string; version: number; title: string; bin?: Bin } | null>(null);
+  protected readonly systemBin = computed(() => !!this.was()?.bin?.is_system);
+  protected readonly removing = signal<{ list: 'bins' | 'putaway-rules' | 'replenishment-rules'; id: string; name: string } | null>(null);
+  protected readonly panelTitle = computed(() => (this.was()?.title ?? { bin: 'New location', rule: 'New putaway rule', refill: 'New refill rule' }[this.panel() ?? 'bin']));
   protected readonly panelError = signal('');
   protected readonly loading = signal(false);
   protected readonly q = signal('');
@@ -406,6 +445,18 @@ export class WmsLocationsPage {
   protected openPanel(p: 'bin' | 'rule' | 'refill'): void {
     this.submit.reset();
     this.panelError.set('');
+    this.was.set(null);
+    this.level.set('bin');
+    this.parentId.set(null);
+    this.code.set('');
+    this.binType.set('bulk');
+    this.capacity.set('');
+    this.sequence.set('');
+    this.strategy.set('fixed_bin');
+    this.ruleItem.set(null);
+    this.ruleCategory.set(null);
+    this.ruleBin.set(null);
+    this.priority.set('100');
     this.refillItem.set(null);
     this.refillBin.set(this.pickBinOptions()[0]?.value ?? null);
     this.min.set('');
@@ -413,12 +464,50 @@ export class WmsLocationsPage {
     this.panel.set(p);
   }
 
+  protected editBin(b: Bin): void {
+    this.openPanel('bin');
+    this.was.set({ id: b.id, version: b.version, title: `Change ${b.code}`, bin: b });
+    this.level.set(b.level);
+    this.code.set(b.code);
+    this.binType.set(b.bin_type);
+    this.capacity.set(trimZeros(b.capacity_qty ?? ''));
+    this.sequence.set(b.pick_sequence ? String(b.pick_sequence) : '');
+  }
+
+  protected editRule(r: PutawayRule): void {
+    this.openPanel('rule');
+    this.was.set({ id: r.id, version: r.version, title: 'Change putaway rule' });
+    this.strategy.set(r.strategy);
+    this.ruleCategory.set(hasId(r.category_id) ? r.category_id : null);
+    this.ruleBin.set(hasId(r.bin_id) ? r.bin_id : null);
+    this.priority.set(String(r.priority));
+    if (hasId(r.item_id)) this.ruleItem.set({ id: r.item_id, name: r.item_name } as ItemRef);
+  }
+
   protected editRefill(r: ReplenishRule): void {
     this.openPanel('refill');
+    this.was.set({ id: r.id, version: r.version, title: `Refill ${r.item_name} on ${r.bin_code}` });
     this.refillBin.set(r.pick_bin_id);
     this.min.set(trimZeros(r.min_qty));
     this.max.set(trimZeros(r.max_qty));
-    this.lookups.item(r.item_id).subscribe({ next: (i) => this.refillItem.set(i), error: () => undefined });
+  }
+
+  protected ask(list: 'bins' | 'putaway-rules' | 'replenishment-rules', id: string, name: string): void {
+    this.submit.reset();
+    this.removing.set({ list, id, name });
+  }
+
+  protected remove(): void {
+    const r = this.removing();
+    if (!r) return;
+    this.submit.run(
+      () => this.api.remove(r.list, r.id),
+      () => {
+        this.removing.set(null);
+        this.toast.success('Deleted');
+        this.reload();
+      },
+    );
   }
 
   protected toggle(id: string): void {
@@ -468,6 +557,26 @@ export class WmsLocationsPage {
     const level = this.level() ?? 'bin';
     if (!wh) return;
     if (!this.submit.check(this.code().trim() ? {} : { code: 'Type what is written on the location label.' })) return;
+    const was = this.was();
+    if (was) {
+      this.submit.run(
+        () =>
+          this.api.changeBin(was.id, {
+            code: this.code().trim(),
+            bin_type: this.binType() ?? undefined,
+            capacity_qty: this.capacity() || undefined,
+            capacity_weight: was.bin?.capacity_weight ?? undefined,
+            pick_sequence: Number(this.sequence()) || 0,
+            version: was.version,
+          }),
+        (b) => {
+          this.toast.success(`Location ${b.code} changed`);
+          this.panel.set(null);
+          this.reload();
+        },
+      );
+      return;
+    }
     this.submit.run(
       () =>
         this.api.createBin({
@@ -496,22 +605,19 @@ export class WmsLocationsPage {
     const problem = ruleProblem({ strategy, binId: this.ruleBin(), categoryId: this.ruleCategory() }, this.bins());
     this.panelError.set(problem);
     if (problem) return;
-    this.submit.run(
-      () =>
-        this.api.addPutawayRule({
-          warehouse_id: wh,
-          strategy,
-          priority: Number(this.priority()) || 100,
-          item_id: this.ruleItem()?.id,
-          category_id: this.ruleCategory() ?? undefined,
-          bin_id: usesBin ? (this.ruleBin() ?? undefined) : undefined,
-        }),
+    const was = this.was();
+    const body = {
+      strategy,
+      priority: Number(this.priority()) || 100,
+      item_id: this.ruleItem()?.id,
+      category_id: this.ruleCategory() ?? undefined,
+      bin_id: usesBin ? (this.ruleBin() ?? undefined) : undefined,
+    };
+    this.submit.run<unknown>(
+      () => (was ? this.api.changePutawayRule(was.id, { ...body, version: was.version }) : this.api.addPutawayRule({ ...body, warehouse_id: wh })),
       () => {
-        this.toast.success('Rule added');
+        this.toast.success(was ? 'Rule changed' : 'Rule added');
         this.panel.set(null);
-        this.ruleItem.set(null);
-        this.ruleCategory.set(null);
-        this.ruleBin.set(null);
         this.reload();
       },
     );
@@ -520,11 +626,15 @@ export class WmsLocationsPage {
   protected saveRefill(): void {
     const wh = this.wh.id();
     if (!wh) return;
-    const problem = refillProblem({ item: this.refillItem(), binId: this.refillBin(), min: this.min(), max: this.max() });
+    const was = this.was();
+    const problem = refillProblem({ item: was ?? this.refillItem(), binId: this.refillBin(), min: this.min(), max: this.max() });
     this.panelError.set(problem);
     if (problem) return;
     this.submit.run(
-      () => this.api.setReplenishRule({ warehouse_id: wh, item_id: this.refillItem()!.id, pick_bin_id: this.refillBin()!, min_qty: this.min() || '0', max_qty: this.max() }),
+      () =>
+        was
+          ? this.api.changeReplenishRule(was.id, { min_qty: this.min() || '0', max_qty: this.max(), version: was.version })
+          : this.api.setReplenishRule({ warehouse_id: wh, item_id: this.refillItem()!.id, pick_bin_id: this.refillBin()!, min_qty: this.min() || '0', max_qty: this.max() }),
       () => {
         this.toast.success('Refill rule saved');
         this.panel.set(null);

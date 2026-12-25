@@ -268,7 +268,7 @@ export class WmsCountSheetPage {
   constructor() {
     effect(() => {
       const id = this.id();
-      this.api.findCount(id).subscribe({ next: (c) => this.head.set(c), error: () => undefined });
+      this.api.count(id).subscribe({ next: (c) => this.head.set(c), error: () => undefined });
       this.load();
     });
   }

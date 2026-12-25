@@ -1,5 +1,5 @@
 import { rowChanged } from './count-sheet.page';
-import { GateRow, keepGate, stayText } from './gate.page';
+import { stayText } from './gate.page';
 import { kitParts } from './kits.page';
 import { QcRow, qcLines, receiptRows } from './qc.page';
 import { countGap } from './receiving.page';
@@ -50,10 +50,12 @@ describe('warehouse screens', () => {
     });
   });
 
-  it('keeps vehicles inside, and those that left for two weeks', () => {
-    const gate = (id: string, out: string) => ({ id, out }) as GateRow;
-    const kept = keepGate([gate('in', ''), gate('new', '2026-12-20T00:00:00.000Z'), gate('old', '2026-12-01T00:00:00.000Z')], new Date('2026-12-25T00:00:00Z'));
-    expect(kept.map((r) => r.id)).toEqual(['in', 'new']);
+  it('rejects the ticked units of a serial item', () => {
+    const [row] = receiptRows([{ id: 'g', item_id: 'a', lot_id: NIL, qty_pending: '3', serials: ['S1', 'S2', 'S3'] }], []);
+    expect(qcLines([{ ...row, bad: ['S2'], rejected: '1', reason: 'broken' }], () => 'Phone').lines[0]).toEqual(jasmine.objectContaining({ accepted: '2.000000', rejected: '1.000000', rejected_serials: ['S2'] }));
+  });
+
+  it('says how long a vehicle stayed', () => {
     expect(stayText('2026-12-25T08:00:00Z', '2026-12-25T08:45:00Z')).toBe('45 min');
     expect(stayText('2026-12-25T08:00:00Z', '2026-12-25T10:05:00Z')).toBe('2 h 05 min');
   });

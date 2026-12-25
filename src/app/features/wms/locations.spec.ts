@@ -1,7 +1,7 @@
 import { parentsFor, refillProblem, ruleProblem } from './locations.page';
 import { Bin } from './wms.api';
 
-const bin = (id: string, level: string): Bin => ({ id, warehouse_id: 'w', parent_id: '', level, code: id, path: `/${id}/`, bin_type: 'bulk', pick_sequence: 0, frozen: false });
+const bin = (id: string, level: string): Bin => ({ id, warehouse_id: 'w', parent_id: '', level, code: id, path: `/${id}/`, bin_type: 'bulk', pick_sequence: 0, frozen: false, is_system: false, version: 1 });
 
 describe('warehouse locations rules', () => {
   const bins = [bin('Z', 'zone'), bin('R', 'rack'), bin('B', 'bin')];

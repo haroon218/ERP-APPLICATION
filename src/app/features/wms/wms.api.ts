@@ -86,8 +86,12 @@ export interface Bin {
   path: string;
   bin_type: string;
   capacity_qty?: string | null;
+  capacity_weight?: string | null;
   pick_sequence: number;
   frozen: boolean;
+  /** One of the bins every warehouse has: only its capacity and order can change. */
+  is_system: boolean;
+  version: number;
 }
 
 /** GET /wms/putaway-rules?warehouse_id= : where received goods go, lowest priority first. */
@@ -98,10 +102,16 @@ export interface PutawayRule {
   item_name: string;
   category_name: string;
   bin_code: string;
+  /** The nil UUID when the rule is not for one item, category or place. */
+  item_id: string;
+  category_id: string;
+  bin_id: string;
+  version: number;
 }
 
 /** GET /wms/replenishment-rules?warehouse_id= : least and most of an item on its picking shelf. */
 export interface ReplenishRule {
+  id: string;
   item_id: string;
   item_code: string;
   item_name: string;
@@ -111,6 +121,7 @@ export interface ReplenishRule {
   max_qty: string;
   /** What is on the shelf now. */
   qty: string;
+  version: number;
 }
 
 export interface WmsDashboard {
@@ -355,6 +366,22 @@ export interface GateRequest {
   notes?: string;
 }
 
+/** GET /wms/gate-entries row: a vehicle that came in, and when it left. */
+export interface GateRow {
+  id: string;
+  doc_no: string;
+  warehouse_id: string;
+  vehicle_no: string;
+  driver_name: string;
+  driver_phone: string;
+  notes: string;
+  asn_id: string | null;
+  asn_no: string;
+  time_in: string;
+  /** Null while the vehicle is inside. */
+  time_out: string | null;
+}
+
 export interface QcLineRequest {
   grn_line_id?: string;
   item_id?: string;
@@ -362,6 +389,8 @@ export interface QcLineRequest {
   bin_id?: string;
   accepted: string;
   rejected: string;
+  /** Which units of a serial item are rejected, one for each. */
+  rejected_serials?: string[];
   quarantined: string;
   qty2_per_qty?: string;
   reject_bin_id?: string;
@@ -501,39 +530,21 @@ export interface TransferRequest {
   lines: { item_id: string; lot_id?: string; qty: string }[];
 }
 
-/** Transfer lines kept in the browser when the transfer is created: the API has no GET for them. */
-export interface SavedTransferLine {
+/** A line of GET /wms/transfers/{id}. */
+export interface TransferLine {
   line_id: string;
   item_id: string;
+  item_code: string;
   item_name: string;
+  lot_no: string;
   qty: string;
+  qty_received: string;
+  qty_remaining: string;
 }
 
-const TRANSFER_KEY = 'erp.wms.transfer.';
-
-export function saveTransferLines(transferId: string, lines: SavedTransferLine[]): void {
-  try {
-    localStorage.setItem(TRANSFER_KEY + transferId, JSON.stringify(lines));
-  } catch {
-    // Storage full or blocked: receiving then needs the lines typed again.
-  }
-}
-
-export function savedTransferLines(transferId: string): SavedTransferLine[] {
-  try {
-    const raw = localStorage.getItem(TRANSFER_KEY + transferId);
-    return raw ? (JSON.parse(raw) as SavedTransferLine[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-/** Transfer lines from the create answer: line_ids come back in the order the lines were sent. */
-export function transferLinesFromResult(
-  res: Pick<DocResult, 'line_ids'>,
-  sent: { item_id: string; item_name: string; qty: string }[],
-): SavedTransferLine[] {
-  return (res.line_ids ?? []).map((line_id, i) => ({ line_id, item_id: sent[i]?.item_id ?? '', item_name: sent[i]?.item_name ?? '', qty: sent[i]?.qty ?? '0' }));
+export interface Transfer extends TransferRow {
+  notes: string;
+  lines: TransferLine[];
 }
 
 /** Body of a date-only POST: RFC 3339, or {} to mean today. */
@@ -676,6 +687,15 @@ export class WmsApi {
     return this.api.post<unknown>(`/wms/warehouses/${warehouseId}/setup`, null, { silent: true });
   }
 
+  changeBin(id: string, body: { code: string; bin_type?: string; capacity_qty?: string; capacity_weight?: string; pick_sequence: number; version: number }): Observable<Bin> {
+    return this.api.put<Bin>(`/wms/bins/${id}`, clean(body), { silent: true });
+  }
+
+  /** Takes a location, a putaway rule or a refill rule away; the server says why when it cannot. */
+  remove(list: 'bins' | 'putaway-rules' | 'replenishment-rules', id: string): Observable<void> {
+    return this.api.delete<void>(`/wms/${list}/${id}`, { silent: true });
+  }
+
   putawayRules(warehouseId: string): Observable<PutawayRule[]> {
     return this.api.list<PutawayRule>('/wms/putaway-rules', { warehouse_id: warehouseId }, { silent: true }).pipe(map((p) => p.data));
   }
@@ -684,8 +704,16 @@ export class WmsApi {
     return this.api.post<{ id: string }>('/wms/putaway-rules', clean(body), { silent: true });
   }
 
+  changePutawayRule(id: string, body: { strategy: string; priority: number; item_id?: string; category_id?: string; bin_id?: string; version: number }): Observable<void> {
+    return this.api.put<void>(`/wms/putaway-rules/${id}`, clean(body), { silent: true });
+  }
+
   replenishRules(warehouseId: string): Observable<ReplenishRule[]> {
     return this.api.list<ReplenishRule>('/wms/replenishment-rules', { warehouse_id: warehouseId }, { silent: true }).pipe(map((p) => p.data));
+  }
+
+  changeReplenishRule(id: string, body: { min_qty: string; max_qty: string; version: number }): Observable<void> {
+    return this.api.put<void>(`/wms/replenishment-rules/${id}`, body, { silent: true });
   }
 
   setReplenishRule(body: { warehouse_id: string; item_id: string; pick_bin_id: string; min_qty: string; max_qty: string }): Observable<void> {
@@ -730,12 +758,18 @@ export class WmsApi {
     return this.api.get<OpenPurchaseOrder>(`/purchase/orders/${id}`, undefined, { silent: true });
   }
 
+  /** Receipts in stock, those that wait for a quality check first. */
   recentReceipts(): Observable<ReceiptRow[]> {
-    return this.api.list<ReceiptRow>('/purchase/grns', { status: 'posted', limit: 50 }, { silent: true }).pipe(map((p) => p.data));
+    const of = (status: string) => this.api.list<ReceiptRow>('/purchase/grns', { status, limit: 50 }, { silent: true }).pipe(map((p) => p.data));
+    return forkJoin([of('qc_pending'), of('posted')]).pipe(map((l) => l.flat()));
   }
 
   goodsReceipt(id: string): Observable<ReceiptToPutAway> {
     return this.api.get<ReceiptToPutAway>(`/purchase/grns/${id}`, undefined, { silent: true });
+  }
+
+  gateEntries(warehouseId: string, status: 'in' | 'out', cursor: string | null): Observable<Page<GateRow>> {
+    return this.api.list<GateRow>('/wms/gate-entries', { warehouse_id: warehouseId, status, cursor, limit: 50 }, { silent: true });
   }
 
   gateIn(body: GateRequest, idempotencyKey: string): Observable<{ id: string; doc_no: string }> {
@@ -866,9 +900,8 @@ export class WmsApi {
     return this.api.post<{ status: string }>(`/wms/counts/${id}/entries`, clean(body), { silent: true });
   }
 
-  /** One count from the newest lists: the API has no GET for a single count. */
-  findCount(id: string): Observable<CountRow | null> {
-    return this.api.list<CountRow>('/wms/counts', { limit: 200 }, { silent: true }).pipe(map((p) => p.data.find((c) => c.id === id) ?? null));
+  count(id: string): Observable<CountRow> {
+    return this.api.get<CountRow>(`/wms/counts/${id}`, undefined, { silent: true });
   }
 
   postCount(id: string, date: string): Observable<CountPosting> {
@@ -882,6 +915,10 @@ export class WmsApi {
   // Transfers.
   transfers(warehouseId: string | null, status: string | null, cursor: string | null): Observable<Page<TransferRow>> {
     return this.api.list<TransferRow>('/wms/transfers', { warehouse_id: warehouseId, status, cursor, limit: 50 }, { silent: true });
+  }
+
+  transfer(id: string): Observable<Transfer> {
+    return this.api.get<Transfer>(`/wms/transfers/${id}`, undefined, { silent: true });
   }
 
   createTransfer(body: TransferRequest, idempotencyKey: string): Observable<DocResult> {
