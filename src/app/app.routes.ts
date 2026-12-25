@@ -344,9 +344,22 @@ export const routes: Routes = [
       },
       {
         path: 'credit/customers/:id',
-        title: 'Customer khata',
+        title: 'Customer account',
         canActivate: [permissionGuard('reports.credit.view', 'acct.receipt.view')],
-        loadComponent: () => import('./features/credit/khata.page').then((m) => m.KhataPage),
+        data: { kind: 'customer' },
+        loadComponent: () => import('./features/parties/party-account.page').then((m) => m.PartyAccountPage),
+      },
+      {
+        path: 'credit/loans',
+        title: 'Cash lent',
+        canActivate: [permissionGuard('sales.loan.view', 'sales.loan.post')],
+        loadComponent: () => import('./features/credit/loan-list.page').then((m) => m.LoanListPage),
+      },
+      {
+        path: 'credit/loans/:id',
+        title: 'Loan',
+        canActivate: [permissionGuard('sales.loan.view')],
+        loadComponent: () => import('./features/credit/loan-detail.page').then((m) => m.LoanDetailPage),
       },
       {
         path: 'make',
