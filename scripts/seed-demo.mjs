@@ -187,7 +187,7 @@ async function seed(spec) {
         item[code] = { code, price, ...(await post('/inventory/items', { code, name: label, unit: 'pcs', sale_price: String(price), category_id: await cat('Finished goods') })) };
         const bom = await post('/mfg/boms', { item_id: item[code].id, output_qty: '1', lines: Object.entries(recipe).map(([c, q]) => ({ item_id: item[c].id, qty: q })) });
         const make = async (qty, back) => post('/mfg/work-orders', { warehouse_id: wh, date: ts(day(back)), item_id: item[code].id, bom_id: bom.id, qty: String(qty), planned_start: ts(day(back)), planned_end: ts(day(back - 3)) });
-        const n = price < 1000 ? 600 : price < 20000 ? 30 : 12;
+        const n = price < 1000 ? 600 : price < 20000 ? 30 : 20;
         const wo = await make(n, 20);
         await post(`/mfg/work-orders/${wo.id}/release`);
         await post(`/mfg/work-orders/${wo.id}/completions`, { date: ts(day(18)), qty: String(n), final: true, ...madeLot(item[code]) });
