@@ -19,6 +19,10 @@ export interface CompanyAccess {
   brand_color?: string | null;
   /** The industry template the company was set up from, e.g. pharmacy; empty for a blank company. */
   industry_template?: string;
+  /** The type whose trade-specific screens it shares: a hardware shop works like a retail one. */
+  industry_family?: string;
+  /** What a new item starts as: stockable or service. */
+  default_item_type?: string;
   /** Not sent by /auth/me today; branches are loaded from GET /branches. Used when present. */
   branches?: BranchRef[];
 }

@@ -69,10 +69,7 @@
     "currencyHint": "Three letters, e.g. PKR. It cannot be changed later.",
     "timezone": "Time zone",
     "cardModules": "Modules",
-    "template": "Industry template",
-    "templateHint": "Optional. Ticks the modules and loads the units, categories and accounts that fit the business.",
-    "noTemplate": "None (general)",
-    "modulesHint": "The areas this company may use. Only the platform admin can change them.",
+    "modulesHint": "Ticked to fit the business. The company sees only these; its own admin can hide some but never add more.",
     "cardOwner": "Owner",
     "ownerName": "Owner name",
     "ownerEmail": "Owner email",
@@ -138,7 +135,8 @@
     "password": "At least {{ n }} characters.",
     "currency": "Three letters, e.g. PKR.",
     "code": "1–20 letters, digits, hyphen or underscore, starting with a letter or digit.",
-    "mfaCode": "Enter the 6-digit code."
+    "mfaCode": "Enter the 6-digit code.",
+    "type": "Choose the type of business."
   },
   "plan": {
     "label": "Plan",
@@ -202,5 +200,21 @@
     "saved": "{{ name }} can sign in now",
     "savedHint": "Give them the address of this console, their email and the password you set.",
     "another": "Add another"
+  },
+  "type": {
+    "title": "Type of business",
+    "label": "Type of business",
+    "help": "One click sets up the modules, screens, accounts, units, categories and job roles that fit.",
+    "search": "Search, e.g. restaurant, medicine, hardware",
+    "none": "No type matches. Try another word, or choose the modules yourself.",
+    "custom": "Something else",
+    "customHint": "Start with the basics and choose the modules yourself.",
+    "group": {
+      "shops": "Shops",
+      "food": "Food",
+      "trade": "Wholesale and distribution",
+      "making": "Manufacturing",
+      "services": "Services and projects"
+    }
   }
 }

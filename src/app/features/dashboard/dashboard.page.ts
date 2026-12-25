@@ -1,3 +1,4 @@
+import { SetupGuideComponent } from './setup-guide';
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
@@ -34,7 +35,7 @@ function monthRange(offset: number): { from: string; to: string; label: string }
 @Component({
   selector: 'erp-dashboard-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [
+  imports: [SetupGuideComponent, 
     RouterLink,
     TranslocoPipe,
     ButtonComponent,
@@ -64,6 +65,7 @@ function monthRange(offset: number): { from: string; to: string; label: string }
         </span>
       }
     </erp-page-header>
+    <erp-setup-guide />
 
     @switch (view()) {
       @case ('owner') {

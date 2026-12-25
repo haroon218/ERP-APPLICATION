@@ -527,7 +527,7 @@ export class ItemFormPage {
             categories: cats.map((c) => ({ value: c.id, label: c.name })),
           };
           if (!id) {
-            this.values.set({ item_type: 'stockable' });
+            this.values.set({ item_type: this.context.company()?.default_item_type || 'stockable' });
             return of(simpleItemSchema(this.options.units, this.options.categories));
           }
           return this.api.get(id).pipe(

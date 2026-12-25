@@ -99,6 +99,8 @@ export interface IndustryTemplate {
   code: string;
   name: string;
   description: string;
+  /** shops, food, trade, making or services. */
+  group?: string;
   modules: string[];
   item_features: string[];
 }
@@ -158,7 +160,8 @@ export const MODULE_KEYS = [
   'multi_currency',
 ] as const;
 
-/** The modules an operator can switch, in the order the form shows them (quick_flows is always on). */
+/** The modules an operator can switch, in the order the form shows them. Quick flows are always on; multi_currency has
+ * no functions yet, so it is not offered. */
 export const PICKABLE_MODULES: string[] = [
   'pos',
   'restaurant',
@@ -172,7 +175,6 @@ export const PICKABLE_MODULES: string[] = [
   'sales_advanced',
   'projects',
   'fixed_assets',
-  'multi_currency',
 ];
 
 /** The switchable modules that are on, in the form's order. */
@@ -180,15 +182,18 @@ export function pickable(keys: readonly string[]): string[] {
   return PICKABLE_MODULES.filter((k) => keys.includes(k));
 }
 
-/** The ticks for a template: its modules; without a template every module. */
+/** The type of a business that fits none of the ready ones: the operator picks its modules. */
+export const CUSTOM_TYPE = 'custom';
+
+/** The ticks for a business type: its modules; without one, nothing until the operator picks. */
 export function modulesFor(template: IndustryTemplate | null | undefined): string[] {
-  return template ? pickable(template.modules) : [...PICKABLE_MODULES];
+  return template ? pickable(template.modules) : [];
 }
 
 // ---------- forms ----------
 
 /** Field problem codes; the screen shows `platform.err.<code>`. Rules mirror the server's (provision.go). */
-export type FieldProblems = Record<string, 'required' | 'slug' | 'email' | 'password' | 'currency' | 'code' | 'mfaCode'>;
+export type FieldProblems = Record<string, 'required' | 'slug' | 'email' | 'password' | 'currency' | 'code' | 'mfaCode' | 'type'>;
 
 export interface AccountForm {
   slug: string;
@@ -219,7 +224,7 @@ export function blankAccount(): AccountForm {
     base_currency: 'PKR',
     timezone: 'Asia/Karachi',
     industry_template: '',
-    modules: [...PICKABLE_MODULES],
+    modules: [],
     plan: '',
     owner_name: '',
     owner_email: '',
@@ -228,7 +233,7 @@ export function blankAccount(): AccountForm {
 }
 
 export function blankCompany(): CompanyForm {
-  return { code: '', name: '', base_currency: 'PKR', timezone: 'Asia/Karachi', industry_template: '', modules: [...PICKABLE_MODULES] };
+  return { code: '', name: '', base_currency: 'PKR', timezone: 'Asia/Karachi', industry_template: '', modules: [] };
 }
 
 const SLUG = /^[a-z0-9][a-z0-9-]{1,48}[a-z0-9]$/;
@@ -245,6 +250,7 @@ export function validateAccount(f: AccountForm): FieldProblems {
   if (!f.company_name.trim()) p['company_name'] = 'required';
   if (!CURRENCY.test(f.base_currency.trim().toUpperCase())) p['base_currency'] = 'currency';
   if (!f.timezone) p['timezone'] = 'required';
+  if (!f.industry_template) p['industry_template'] = 'type';
   if (!f.owner_name.trim()) p['owner_name'] = 'required';
   if (!EMAIL.test(f.owner_email.trim())) p['owner_email'] = 'email';
   if (f.owner_password.length < MIN_PASSWORD) p['owner_password'] = 'password';
@@ -259,7 +265,7 @@ export function accountBody(f: AccountForm): ProvisionBody {
     company_name: name,
     base_currency: f.base_currency.trim().toUpperCase(),
     timezone: f.timezone,
-    industry_template: f.industry_template || undefined,
+    industry_template: f.industry_template === CUSTOM_TYPE ? undefined : f.industry_template,
     owner_name: f.owner_name.trim(),
     owner_email: f.owner_email.trim().toLowerCase(),
     owner_password: f.owner_password,
@@ -275,6 +281,7 @@ export function validateCompany(f: CompanyForm): FieldProblems {
   if (!f.name.trim()) p['name'] = 'required';
   if (!CURRENCY.test(f.base_currency.trim().toUpperCase())) p['base_currency'] = 'currency';
   if (!f.timezone) p['timezone'] = 'required';
+  if (!f.industry_template) p['industry_template'] = 'type';
   return p;
 }
 
@@ -284,7 +291,7 @@ export function companyBody(f: CompanyForm): AddCompanyBody {
     name: f.name.trim(),
     base_currency: f.base_currency.trim().toUpperCase(),
     timezone: f.timezone,
-    industry_template: f.industry_template || undefined,
+    industry_template: f.industry_template === CUSTOM_TYPE ? undefined : f.industry_template,
     modules: pickable(f.modules),
   };
 }

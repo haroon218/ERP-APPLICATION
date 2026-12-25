@@ -20,6 +20,8 @@ import {
   SelectComponent,
   SkeletonComponent,
 } from '../../shared/ui';
+import { switchModule } from '../../core/auth/modules';
+import { BusinessTypePickerComponent } from './business-type-picker';
 import { ModulePickerComponent } from './module-picker';
 import {
   CompanyForm,
@@ -60,6 +62,7 @@ import {
     ProblemNoteComponent,
     SelectComponent,
     SkeletonComponent,
+    BusinessTypePickerComponent,
     ModulePickerComponent,
   ],
   template: `
@@ -182,9 +185,12 @@ import {
               <erp-select [options]="zones()" [value]="form().timezone" (valueChange)="setField('timezone', $event ?? '')" [ariaLabel]="'platform.form.timezone' | transloco" />
             </erp-form-field>
           </div>
-          <erp-form-field [label]="'platform.form.template' | transloco" [hint]="'platform.form.templateHint' | transloco" [error]="addErrors()['industry_template']">
-            <erp-select [options]="templateOptions()" [value]="form().industry_template" (valueChange)="pickTemplate($event ?? '')" [ariaLabel]="'platform.form.template' | transloco" />
-          </erp-form-field>
+          <h2>{{ 'platform.type.title' | transloco }}</h2>
+          @if (addErrors()['industry_template']; as e) {
+            <p class="field-error" role="alert">{{ e }}</p>
+          }
+          <erp-business-type-picker [types]="templates()" [value]="form().industry_template" (valueChange)="pickTemplate($event)" />
+          <h2>{{ 'platform.form.cardModules' | transloco }}</h2>
           <p class="muted lead">{{ 'platform.form.modulesHint' | transloco }}</p>
           @if (addErrors()['modules']; as e) {
             <p class="field-error" role="alert">{{ e }}</p>
@@ -199,6 +205,10 @@ import {
     </erp-dialog>
   `,
   styles: `
+    .add h2 {
+      margin: var(--sp-5, 24px) 0 var(--sp-2);
+      font-size: 15px;
+    }
     .cols {
       display: grid;
       grid-template-columns: minmax(0, 1fr) 340px;
@@ -340,10 +350,6 @@ export class PlatformAccountPage {
     return tn ? this.t()('platform.account.subtitle', { slug: tn.slug, date: tn.created_at.slice(0, 10) }) : '';
   });
   protected readonly zones = computed(() => timeZones(this.form().timezone).map((z) => ({ value: z, label: z })));
-  protected readonly templateOptions = computed(() => [
-    { value: '', label: this.t()('platform.form.noTemplate') },
-    ...this.templates().map((x) => ({ value: x.code, label: x.name })),
-  ]);
 
   constructor() {
     this.api.plans().subscribe({ next: (list) => this.plans.set(list), error: () => this.plans.set([]) });
@@ -414,7 +420,9 @@ export class PlatformAccountPage {
 
   protected pickTemplate(code: string): void {
     const tpl = this.templates().find((x) => x.code === code) ?? null;
-    this.form.update((f) => ({ ...f, industry_template: code, modules: modulesFor(tpl) }));
+    const allowed = this.allowed();
+    this.setField('industry_template', code);
+    this.setField('modules', modulesFor(tpl).filter((k) => !allowed || allowed.includes(k)));
   }
 
   protected addCompany(): void {
@@ -463,11 +471,11 @@ export class PlatformAccountPage {
     if (saving?.id === c.id) return saving.modules;
     const offer = this.offer();
     const on = pickable(c.modules);
-    return offer?.company.id === c.id ? on.filter((k) => k !== offer.key) : on;
+    return offer?.company.id === c.id ? switchModule(on, offer.key, false) : on;
   }
 
   protected flip(c: PlatformCompany, key: string, on: boolean): void {
-    if (on) this.saveModules(c, [...c.modules, key]);
+    if (on) this.saveModules(c, switchModule(c.modules, key, true));
     else this.offer.set({ company: c, key });
   }
 
@@ -478,7 +486,7 @@ export class PlatformAccountPage {
   protected confirmOff(): void {
     const o = this.offer();
     this.offer.set(null);
-    if (o) this.saveModules(o.company, o.company.modules.filter((k) => k !== o.key));
+    if (o) this.saveModules(o.company, switchModule(o.company.modules, o.key, false));
   }
 
   private saveModules(c: PlatformCompany, modules: string[]): void {

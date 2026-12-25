@@ -4,6 +4,7 @@ import { Observable } from 'rxjs';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
 import { ProblemDetails, toProblem } from '../../core/errors/problem';
+import { switchModule } from '../../core/auth/modules';
 import { ApiClient } from '../../core/http/api-client';
 import { translator } from '../../core/i18n/translator';
 import { ToastService } from '../../core/notify/toast.service';
@@ -25,15 +26,13 @@ export const ALWAYS_ON = 'quick_flows';
 
 /** The list to send after a box is ticked or cleared, in the order of `all`. */
 export function toggled(all: string[], on: string[], key: string, checked: boolean): string[] {
-  const set = new Set(on);
-  if (checked) set.add(key);
-  else set.delete(key);
+  const set = new Set(switchModule(on, key, checked));
   return all.filter((k) => k !== ALWAYS_ON && set.has(k));
 }
 
 /**
- * Settings → Modules (S2, ADR-0045): the company admin switches this company's modules on and off. Modules outside
- * the account's plan stay greyed out; the super admin changes the plan in the console. Switching a module off
+ * Settings → Modules (S2, ADR-0045): the company admin switches this company's modules on and off. Only what
+ * the super admin opened for the company is listed. Switching a module off
  * hides its screens and refuses its requests; no data is removed.
  */
 @Component({
@@ -47,17 +46,15 @@ export function toggled(all: string[], on: string[], key: string, checked: boole
       @if (data(); as d) {
         <erp-card [title]="d.plan ? ('settings.modules.plan' | transloco: { plan: d.plan }) : ('settings.modules.noPlan' | transloco)">
           <div class="grid" role="group" [attr.aria-label]="'settings.modules.title' | transloco">
-            @for (k of d.all; track k) {
-              <div class="mod" [class.off]="!allowed(k)">
+            @for (k of d.allowed; track k) {
+              <div class="mod">
                 <span class="txt">
                   <strong [id]="'mod-' + k">{{ 'settings.modules.names.' + k | transloco }}</strong>
                   @if (k === always) {
                     <span class="muted">{{ 'settings.modules.alwaysOn' | transloco }}</span>
-                  } @else if (!allowed(k)) {
-                    <span class="muted">{{ 'settings.modules.notInPlan' | transloco }}</span>
                   }
                 </span>
-                <button class="sw" type="button" role="switch" [attr.data-module]="k" [attr.aria-labelledby]="'mod-' + k" [attr.aria-checked]="isOn(k)" [disabled]="k === always || !allowed(k) || saving()" (click)="toggle(k, !isOn(k))"><i></i></button>
+                <button class="sw" type="button" role="switch" [attr.data-module]="k" [attr.aria-labelledby]="'mod-' + k" [attr.aria-checked]="isOn(k)" [disabled]="k === always || saving()" (click)="toggle(k, !isOn(k))"><i></i></button>
               </div>
             }
           </div>
@@ -87,9 +84,6 @@ export function toggled(all: string[], on: string[], key: string, checked: boole
       padding: var(--sp-2) var(--sp-3);
       border: 1px solid var(--border);
       border-radius: var(--r-md);
-    }
-    .off {
-      background: var(--surface-2);
     }
     .txt {
       display: grid;
@@ -130,10 +124,6 @@ export class ModulesPage {
 
   protected isOn(key: string): boolean {
     return key === ALWAYS_ON || this.draft().includes(key);
-  }
-
-  protected allowed(key: string): boolean {
-    return this.data()?.allowed.includes(key) ?? false;
   }
 
   protected toggle(key: string, checked: boolean): void {

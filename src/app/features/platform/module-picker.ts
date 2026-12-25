@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, input, model, output } from '@angular/core';
 import { TranslocoPipe } from '@jsverse/transloco';
+import { switchModule } from '../../core/auth/modules';
 import { PICKABLE_MODULES } from './platform.api';
 
 /**
@@ -137,7 +138,7 @@ export class ModulePickerComponent {
   protected readonly keys = PICKABLE_MODULES;
 
   protected toggle(key: string, on: boolean): void {
-    this.value.update((v) => (on ? [...v.filter((k) => k !== key), key] : v.filter((k) => k !== key)));
+    this.value.update((v) => switchModule(v, key, on));
     this.flipped.emit({ key, on });
   }
 }

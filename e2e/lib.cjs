@@ -58,7 +58,7 @@ async function signIn(page, tenant, email, password) {
   await box.nth(1).fill(email);
   await box.nth(2).fill(password);
   // Sign-in is limited per minute; a sweep of many accounts waits its turn.
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 12; i++) {
     const [r] = await Promise.all([page.waitForResponse((x) => x.url().endsWith('/auth/login')), page.locator('button[type=submit]').click()]);
     if (r.status() !== 429) return;
     if (page.problems) page.problems.length = 0;

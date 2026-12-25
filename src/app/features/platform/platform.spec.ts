@@ -24,6 +24,7 @@ import {
   accountBody,
   blankAccount,
   groupSecret,
+  CUSTOM_TYPE,
   modulesFor,
   validateAccount,
 } from './platform.api';
@@ -73,19 +74,21 @@ describe('platform console helpers', () => {
 
   it('ticks the template modules, or all modules without a template; quick flows are not a choice', () => {
     expect(modulesFor(TEMPLATES[0])).toEqual(['pos', 'credit']);
-    expect(modulesFor(null)).toEqual(PICKABLE_MODULES);
+    expect(modulesFor(null)).toEqual([]); // nothing the operator did not choose
     expect(PICKABLE_MODULES).not.toContain('quick_flows');
-    expect(PICKABLE_MODULES.length).toBe(13);
+    expect(PICKABLE_MODULES.length).toBe(12);
+    expect(PICKABLE_MODULES).not.toContain('multi_currency'); // it has no functions yet
   });
 
   it('checks a new account like the server and builds the provisioning body', () => {
     const f = { ...blankAccount(), slug: 'Bad Slug', owner_email: 'nope', owner_password: 'short' };
-    expect(validateAccount(f)).toEqual({ slug: 'slug', company_name: 'required', owner_name: 'required', owner_email: 'email', owner_password: 'password' });
+    expect(validateAccount(f)).toEqual({ slug: 'slug', company_name: 'required', industry_template: 'type', owner_name: 'required', owner_email: 'email', owner_password: 'password' });
     const ok = {
       ...blankAccount(),
       slug: ' Acme-Traders ',
       company_name: 'Acme Traders',
       base_currency: 'usd',
+      industry_template: CUSTOM_TYPE,
       owner_name: 'Ayesha',
       owner_email: 'Ayesha@Acme.test',
       owner_password: 'a-long-password',
@@ -334,17 +337,34 @@ describe('platform console', () => {
     expect(text(f)).toContain('It cannot be changed later.');
     const ticked = (): string[] =>
       [...(f.nativeElement as HTMLElement).querySelectorAll<HTMLInputElement>('input[data-module]')].filter((i) => i.checked).map((i) => i.dataset['module']!);
-    expect(ticked()).toEqual(PICKABLE_MODULES); // no template: everything on
+    expect(ticked()).toEqual([]); // nothing until a type is chosen
 
     call(f, 'save');
     await f.whenStable();
     expect(ctrl.match((r) => r.method === 'POST').length).toBe(0);
     expect(text(f)).toContain('Required.');
 
-    call(f, 'pickTemplate', 'pharmacy');
-    await f.whenStable();
-    expect(ticked()).toEqual(['pos', 'credit']);
+    expect(text(f)).toContain('Choose the type of business.');
     expect(text(f)).toContain('Lots and expiry on every medicine.');
+
+    const tile = (code: string): HTMLButtonElement => f.nativeElement.querySelector(`button[data-type="${code}"]`);
+    tile('custom').click();
+    await f.whenStable();
+    expect(ticked()).toEqual([]);
+    tile('pharmacy').click();
+    await f.whenStable();
+    expect(tile('pharmacy').getAttribute('aria-checked')).toBe('true');
+    expect(text(f)).not.toContain('Choose the type of business.');
+    expect(ticked()).toEqual(['pos', 'credit']);
+    // A module brings what it cannot work without, and takes along what needs it.
+    const click = async (key: string): Promise<void> => {
+      (f.nativeElement.querySelector(`input[data-module="${key}"]`) as HTMLInputElement).click();
+      await f.whenStable();
+    };
+    await click('payroll');
+    expect(ticked()).toEqual(['pos', 'credit', 'hr', 'payroll']);
+    await click('hr');
+    expect(ticked()).toEqual(['pos', 'credit']);
     // The operator changes the template's choice: HR on, credit off.
     (f.nativeElement.querySelector('input[data-module="hr"]') as HTMLInputElement).click();
     (f.nativeElement.querySelector('input[data-module="credit"]') as HTMLInputElement).click();
@@ -400,8 +420,9 @@ describe('platform console', () => {
     // On saves at once, with the version.
     box('payroll').click();
     let put = one('PUT', url);
-    expect(put.request.body).toEqual({ modules: ['pos', 'credit', 'payroll'], version: 4 });
-    put.flush({ ...MAIN, modules: ['quick_flows', 'pos', 'credit', 'payroll'], version: 5 });
+    expect([...put.request.body.modules].sort()).toEqual(['credit', 'hr', 'payroll', 'pos']); // payroll brings HR
+    expect(put.request.body.version).toBe(4);
+    put.flush({ ...MAIN, modules: ['quick_flows', 'pos', 'credit', 'hr', 'payroll'], version: 5 });
     await f.whenStable();
     expect(box('payroll').checked).toBeTrue();
     // Off asks first; "Cancel" puts the switch back.
@@ -415,8 +436,8 @@ describe('platform console', () => {
     await f.whenStable();
     call(f, 'confirmOff');
     put = one('PUT', url);
-    expect(put.request.body).toEqual({ modules: ['credit', 'payroll'], version: 5 });
-    put.flush({ ...MAIN, modules: ['quick_flows', 'credit', 'payroll'], version: 6 });
+    expect(put.request.body).toEqual({ modules: ['credit', 'hr', 'payroll'], version: 5 });
+    put.flush({ ...MAIN, modules: ['quick_flows', 'credit', 'hr', 'payroll'], version: 6 });
     await f.whenStable();
     expect(box('pos').checked).toBeFalse();
 

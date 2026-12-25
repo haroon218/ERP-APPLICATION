@@ -14,6 +14,7 @@ import {
   ProblemNoteComponent,
   SelectComponent,
 } from '../../shared/ui';
+import { BusinessTypePickerComponent } from './business-type-picker';
 import { ModulePickerComponent } from './module-picker';
 import {
   AccountForm,
@@ -49,6 +50,7 @@ import {
     PageHeaderComponent,
     ProblemNoteComponent,
     SelectComponent,
+    BusinessTypePickerComponent,
     ModulePickerComponent,
   ],
   template: `
@@ -70,6 +72,13 @@ import {
       <form (submit)="$event.preventDefault(); save()" novalidate>
         <erp-problem-note [problem]="saveError()" />
         <erp-card [flush]="true">
+          <erp-form-section [title]="'platform.type.title' | transloco" [help]="'platform.type.help' | transloco" [wide]="true">
+            @if (errors()['industry_template']; as e) {
+              <p class="field-error" role="alert">{{ e }}</p>
+            }
+            <erp-business-type-picker [types]="templates()" [value]="v().industry_template" (valueChange)="pickTemplate($event)" />
+          </erp-form-section>
+
           <erp-form-section [title]="'platform.form.cardAccount' | transloco" [help]="'platform.form.accountHelp' | transloco">
             <erp-form-field [label]="'platform.form.companyName' | transloco" [required]="true" [error]="errors()['company_name']">
               <erp-input [value]="v().company_name" (valueChange)="set('company_name', $event)" [invalid]="!!errors()['company_name']" [ariaLabel]="'platform.form.companyName' | transloco" />
@@ -106,9 +115,6 @@ import {
 
           <erp-form-section [title]="'platform.form.cardModules' | transloco" [help]="'platform.form.modulesHint' | transloco" [wide]="true">
             <div class="pair">
-              <erp-form-field [label]="'platform.form.template' | transloco" [hint]="template()?.description ?? ('platform.form.templateHint' | transloco)" [error]="errors()['industry_template']">
-                <erp-select [options]="templateOptions()" [value]="v().industry_template" (valueChange)="pickTemplate($event ?? '')" [ariaLabel]="'platform.form.template' | transloco" />
-              </erp-form-field>
               <erp-form-field [label]="'platform.plan.label' | transloco" [hint]="'platform.plan.formHint' | transloco" [error]="errors()['plan']">
                 <erp-select [options]="planOptions()" [value]="v().plan" (valueChange)="pickPlan($event ?? '')" [ariaLabel]="'platform.plan.label' | transloco" />
               </erp-form-field>
@@ -176,11 +182,6 @@ export class PlatformAccountFormPage {
   protected readonly done = signal<{ slug: string; email: string; tenantId: string } | null>(null);
 
   protected readonly zones = computed(() => timeZones(this.v().timezone).map((z) => ({ value: z, label: z })));
-  protected readonly templateOptions = computed(() => [
-    { value: '', label: this.t()('platform.form.noTemplate') },
-    ...this.templates().map((x) => ({ value: x.code, label: x.name })),
-  ]);
-  protected readonly template = computed(() => this.templates().find((x) => x.code === this.v().industry_template) ?? null);
   protected readonly plans = signal<Plan[]>([]);
   protected readonly planOptions = computed(() => [
     { value: '', label: this.t()('platform.plan.none') },
@@ -202,11 +203,12 @@ export class PlatformAccountFormPage {
     if (this.errors()[key]) this.errors.update(({ [key]: _, ...rest }) => rest);
   }
 
-  /** A template ticks its own modules; the operator can still change them. */
+  /** A business type ticks its own modules; the operator can still change them. */
   protected pickTemplate(code: string): void {
     const tpl = this.templates().find((x) => x.code === code) ?? null;
     const plan = this.plans().find((x) => x.code === this.v().plan);
-    this.v.update((v) => ({ ...v, industry_template: code, modules: planModules(plan, modulesFor(tpl)) }));
+    this.set('industry_template', code);
+    this.set('modules', planModules(plan, modulesFor(tpl)));
   }
 
   /** A plan keeps only the modules it allows (S2, ADR-0045). */
@@ -223,7 +225,10 @@ export class PlatformAccountFormPage {
     const errors = Object.fromEntries(Object.entries(problems).map(([f, code]) => [f, t(`platform.err.${code}`, { n: MIN_PASSWORD })]));
     this.errors.set(errors);
     this.saveError.set(null);
-    if (Object.keys(errors).length) return;
+    if (Object.keys(errors).length) {
+      setTimeout(() => document.querySelector('.field-error, erp-form-field [role=alert]')?.scrollIntoView({ block: 'center' }));
+      return;
+    }
 
     this.saving.set(true);
     const body = accountBody(form);
