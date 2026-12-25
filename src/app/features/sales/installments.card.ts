@@ -47,7 +47,7 @@ export function feeDue(i: Pick<Installment, 'open_amount' | 'due_date' | 'late_f
       </erp-card>
     } @else if (canCreate && hasOpen()) {
       <erp-card title="Installments">
-        <p class="muted">The customer still owes {{ open() | money }}. Split it into parts with their own due dates.</p>
+        <p class="muted ask">The customer still owes {{ open() | money }}. Split it into parts with their own due dates.</p>
         <button erp-button type="button" (click)="start()">Pay in installments</button>
       </erp-card>
     }
@@ -79,6 +79,7 @@ export function feeDue(i: Pick<Installment, 'open_amount' | 'due_date' | 'late_f
     </erp-dialog>
   `,
   styles: `
+    .ask { margin: 0 0 var(--sp-3); }
     .pad { padding: 0 var(--sp-3) var(--sp-2); margin: 0; }
     .err { color: var(--danger); }
   `,

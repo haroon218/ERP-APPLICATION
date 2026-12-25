@@ -173,6 +173,7 @@ export function runSummary(runs: RecurringRun[]): string {
     .lines { display: block; margin-block: var(--sp-4); }
     .foot { display: flex; justify-content: flex-end; gap: var(--sp-2); }
     .scroll { overflow-x: auto; }
+    @media (max-width: 720px) { .scroll > table { min-width: 620px; } }
     .err { color: var(--danger); font-size: 12px; }
   `,
 })

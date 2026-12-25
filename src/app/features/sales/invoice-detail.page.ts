@@ -167,6 +167,9 @@ export function returnable(l: Pick<InvoiceLine, 'qty' | 'returned_qty'>): string
     </erp-dialog>
   `,
   styles: `
+    a[card-actions] {
+      color: var(--brand-500);
+    }
     .gap {
       margin-bottom: var(--sp-4);
     }
@@ -179,6 +182,7 @@ export function returnable(l: Pick<InvoiceLine, 'qty' | 'returned_qty'>): string
     .scroll {
       overflow-x: auto;
     }
+    @media (max-width: 720px) { .scroll > table { min-width: 620px; } }
     .sums {
       max-width: 320px;
       margin-inline-start: auto;

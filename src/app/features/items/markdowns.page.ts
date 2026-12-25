@@ -153,6 +153,7 @@ export function markedDown(price: string, percent: string): string {
   styles: `
     .acts { display: flex; gap: var(--sp-2); justify-content: flex-end; }
     .scroll { overflow-x: auto; }
+    @media (max-width: 720px) { .scroll > table { min-width: 620px; } }
     .lbl { margin: var(--sp-5) 0 var(--sp-3); font-weight: 600; }
     .err { color: var(--danger); }
     p.muted { font-size: 13px; }

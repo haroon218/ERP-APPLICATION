@@ -35,7 +35,7 @@ function withDefault(l: PartyAddress[]): PartyAddress[] {
               <div class="grow">
                 <strong>{{ c.name }}</strong>@if (c.role) {<span class="muted"> · {{ c.role }}</span>}
                 @if (c.phone || c.email) {
-                  <div class="muted small">{{ c.phone }}{{ c.phone && c.email ? ' · ' : '' }}{{ c.email }}</div>
+                  <div class="muted small"><bdi dir="ltr">{{ c.phone }}</bdi>{{ c.phone && c.email ? ' · ' : '' }}{{ c.email }}</div>
                 }
               </div>
               @if (canEdit()) {
