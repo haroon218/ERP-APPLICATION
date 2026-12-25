@@ -103,7 +103,7 @@ async function buying(s) {
   const { page } = s;
   const vendorName = `Test Mill ${RUN}`, name = `Test Rice ${RUN}`;
   let vendor, item, wh, order, grns = [], bill;
-  const onHand = async (id = item.id) => (await s.rows(`/inventory/stock?item_id=${id}`)).filter((r) => r.item_id === id).reduce((n, r) => n + num(r.on_hand ?? r.qty), 0);
+  const onHand = async (id = item.id) => (await s.rows(`/inventory/stock/${id}`)).reduce((n, r) => n + num(r.on_hand ?? r.qty), 0);
   s.onHand = onHand;
 
   await step(s, 'setup: vendor', async () => {
@@ -224,7 +224,7 @@ async function buying(s) {
     const r = await s.save('save-landed', 'landed');
     await s.hook('landed-done').waitFor();
     expect('answer', !!r, true);
-    const value = (await s.rows(`/inventory/stock?item_id=${item.id}`)).filter((x) => x.item_id === item.id).reduce((n, x) => n + num(x.value ?? x.stock_value), 0);
+    const value = (await s.rows(`/inventory/stock/${item.id}`)).reduce((n, x) => n + num(x.value ?? x.stock_value), 0);
     if (value) expect('stock value', Math.round(value), 3300);
     await s.button('Done').click();
     await s.calm();
