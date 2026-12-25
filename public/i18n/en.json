@@ -195,7 +195,7 @@
       "subcontracting": "Subcontracting",
       "workCenters": "Work Centers",
       "routings": "Routings",
-      "signInSecurity": "Sign-in Security",
+      "signinSecurity": "Sign-in Security",
       "auditLog": "Audit Log",
       "backgroundJobs": "Background Jobs"
     },

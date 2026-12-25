@@ -195,7 +195,7 @@
       "subcontracting": "التصنيع لدى الغير",
       "workCenters": "مراكز العمل",
       "routings": "مسارات التصنيع",
-      "signInSecurity": "أمان تسجيل الدخول",
+      "signinSecurity": "أمان تسجيل الدخول",
       "auditLog": "سجل التدقيق",
       "backgroundJobs": "مهام الخلفية"
     },

@@ -129,7 +129,7 @@ export function templateProblem(name: string, html: string): string | null {
           </div>
         </erp-card>
         <erp-card title="How it prints (sample figures)">
-          <button erp-button header-actions size="sm" type="button" data-preview [loading]="previewing()" (click)="preview()">Refresh</button>
+          <button erp-button card-actions size="sm" type="button" data-preview [loading]="previewing()" (click)="preview()">Refresh</button>
           @if (shown(); as doc) {
             <iframe title="Print preview" sandbox="" [srcdoc]="doc" data-preview-frame></iframe>
           } @else {

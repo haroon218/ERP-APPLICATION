@@ -40,17 +40,17 @@ export function sampleCsv(kind: string): string {
     <div class="doc-stack">
       <erp-card [flush]="true">
         <erp-form-section title="1. What is in the file" help="Start from the sample: its first row holds the column names.">
-          <div class="seg full" role="radiogroup" aria-label="What to import">
+          <div class="full"><div class="seg" role="radiogroup" aria-label="What to import">
             @for (k of kinds; track k.value) {
               <button type="button" role="radio" [attr.aria-checked]="kind() === k.value" (click)="setKind(k.value)">{{ k.label }}</button>
             }
-          </div>
+          </div></div>
           <div class="full">
             <div class="chips">
               @for (c of info().needed; track c) {<span class="chip need">{{ c }}</span>}
               @for (c of info().optional; track c) {<span class="chip">{{ c }}</span>}
             </div>
-            <p class="muted">Dark columns are needed; the others you may leave out.</p>
+            <p class="muted hint">Dark columns are needed; the others you may leave out.</p>
             <button erp-button size="sm" type="button" data-sample (click)="sample()">Download a sample file</button>
           </div>
         </erp-form-section>
@@ -112,6 +112,9 @@ export function sampleCsv(kind: string): string {
       border-color: var(--text);
       background: var(--text);
       color: var(--surface);
+    }
+    .hint {
+      margin: var(--sp-2) 0 var(--sp-3);
     }
     .pick {
       display: flex;
