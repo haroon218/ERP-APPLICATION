@@ -65,7 +65,8 @@ async function sweep(browser, tenant) {
     if (at !== r && !(r === '/m' || at.startsWith(r))) why.push('went to ' + at);
     if (seen.error) why.push('error state: ' + seen.error);
     if (seen.wide > 1 || seen.main > 1) why.push(`wider than the window by ${Math.max(seen.wide, seen.main)}px`);
-    if (seen.raw.length) why.push('untranslated: ' + seen.raw.join(', '));
+    if (seen.raw.length && r !== '/settings/webhooks') // lists event names like purchase.bill.posted
+      why.push('untranslated: ' + seen.raw.join(', '));
     if (why.length) { bad++; check(`${tenant} ${r}`, false, why.join('\n     ')); }
     if (args.includes('--shots')) await page.screenshot({ path: `${SHOTS}/${tenant}${lang && '-' + lang}${theme === 'dark' ? '-dark' : ''}${width < 900 ? '-phone' : ''}${r.replace(/\W+/g, '_')}.png` });
   }
