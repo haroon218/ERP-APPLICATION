@@ -120,6 +120,7 @@ export const NAV: NavGroup[] = [
     items: [
       { label: 'Assembly', route: '/make/assembly', sub: 'Quick making', permission: 'mfg.assembly.create', keywords: 'kit pack gift set recipe' },
       { label: 'Unpack', route: '/make/unpack', sub: 'Quick making', permission: 'mfg.assembly.create', keywords: 'open kit gift set parts dismantle disassemble' },
+      { label: 'Disassemble', route: '/make/disassemble', sub: 'Quick making', permission: 'mfg.assembly.create', keywords: 'take apart finished product parts back dismantle salvage' },
       { label: 'Break Bulk', route: '/make/break-bulk', sub: 'Quick making', permission: 'mfg.assembly.create', keywords: 'sort grade waste yield' },
       { label: 'Mix', route: '/make/mix', sub: 'Quick making', permission: 'mfg.assembly.create', keywords: 'blend combine bulk' },
       { label: 'Repack', route: '/make/repack', sub: 'Quick making', permission: 'mfg.assembly.create', keywords: 'pack packet portion bulk' },
@@ -128,8 +129,10 @@ export const NAV: NavGroup[] = [
       { label: 'Batches', route: '/make/batches', sub: 'Production', trades: ['process_manufacturing', 'bakery'], permission: 'mfg.assembly.create', keywords: 'process formula batch yield by-product co-product strength potency chemical food paint' },
       { label: 'Planning (MRP)', route: '/make/mrp', sub: 'Production', permission: 'mfg.mrp.view', keywords: 'mrp material requirements plan shortage suggest make buy schedule' },
       { label: 'Subcontracting', route: '/make/subcontracting', sub: 'Production', permission: 'mfg.subcontract.view', keywords: 'job work outside vendor processing polish paint stitch fabricator' },
+      { label: 'Production History', route: '/make/history', sub: 'Costs and tracing', permission: 'mfg.assembly.view', keywords: 'transformations made log cancel undo assembly mix batch' },
       { label: 'Costing Card', route: '/make/costing', sub: 'Costs and tracing', permission: 'mfg.costing.view', keywords: 'recipe cost margin' },
       { label: 'Lot Trace', route: '/make/trace', sub: 'Costs and tracing', permission: 'mfg.assembly.view', keywords: 'batch recall traceability' },
+      { label: 'Recipes', route: '/make/recipes', sub: 'Setup', permission: 'mfg.bom.view', keywords: 'bom bill of materials recipe formula ingredients components version' },
       { label: 'Work Centers', route: '/make/work-centers', sub: 'Setup', permission: 'mfg.work_center.view', keywords: 'machine station bench capacity rate hour oee' },
       { label: 'Routings', route: '/make/routings', sub: 'Setup', permission: 'mfg.routing.view', keywords: 'operations steps process sequence minutes setup' },
     ],
@@ -148,8 +151,10 @@ export const NAV: NavGroup[] = [
       { label: 'Cheques', route: '/accounts/cheques', sub: 'Money', permission: 'acct.cheque.view', keywords: 'cheque check pdc post dated bounce deposit' },
       { label: 'Journal Entries', route: '/accounts/journals', sub: 'Books', permission: 'acct.journal.view', keywords: 'journal voucher jv entry opening balances' },
       { label: 'Financial Statements', route: '/accounts/statements', sub: 'Books', permission: 'reports.acct.view', keywords: 'trial balance profit loss balance sheet ledger cash book' },
+      { label: 'Balances by Age', route: '/accounts/aging', sub: 'Books', permission: ['reports.acct.view', 'reports.credit.view'], keywords: 'aging ageing receivables payables overdue who owes due' },
       { label: 'Tax', route: '/accounts/tax', sub: 'Books', permission: 'acct.tax.view', keywords: 'gst sales tax fbr further tax withholding exempt zero rated return' },
       { label: 'Chart of Accounts', route: '/accounts/chart', sub: 'Setup', permission: 'acct.account.view', keywords: 'accounts coa ledger heads' },
+      { label: 'Posting Accounts', route: '/accounts/posting-accounts', sub: 'Setup', permission: 'acct.account.view', keywords: 'account roles mapping default ledger which account' },
       { label: 'Periods and Year End', route: '/accounts/periods', sub: 'Setup', permission: 'core.fiscal_period.view', keywords: 'close month lock year end closing fiscal' },
     ],
   },
@@ -178,6 +183,8 @@ export const NAV: NavGroup[] = [
     label: 'Reports',
     items: [
       { label: 'Reports', route: '/reports', permission: [...REPORT_PERMISSIONS], keywords: 'csv export sales purchases stock valuation expiry' },
+      { label: 'Scheduled Reports', route: '/reports/schedules', permission: 'reports.schedule', keywords: 'automatic daily weekly monthly email csv run output' },
+      { label: 'Group Reports', route: '/reports/companies', permission: 'reports.consolidated.view', keywords: 'consolidated several companies group total compare' },
     ],
   },
   {
