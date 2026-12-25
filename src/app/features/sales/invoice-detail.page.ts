@@ -167,6 +167,9 @@ export function returnable(l: Pick<InvoiceLine, 'qty' | 'returned_qty'>): string
     </erp-dialog>
   `,
   styles: `
+    a[card-actions] {
+      color: var(--brand-500);
+    }
     .gap {
       margin-bottom: var(--sp-4);
     }

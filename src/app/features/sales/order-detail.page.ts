@@ -218,6 +218,9 @@ export function deliveryLines(lines: OrderDetailLine[], qty: Record<string, stri
     </erp-dialog>
   `,
   styles: `
+    a[card-actions] {
+      color: var(--brand-500);
+    }
     .err {
       color: var(--danger);
     }

@@ -28,6 +28,7 @@ import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
 import { dec, formatMoney, toFixed } from '../../shared/util/decimal';
 import { trimZeros } from '../../shared/util/doc-lines';
 import { today } from '../../shared/util/load';
+import { ltr } from '../../shared/util/bidi';
 import { BakeryApi, Preorder, pickupText, preorderProblem, preorderTotal, preorderTotals } from './bakery.api';
 
 interface OrderRow extends LineRow {
@@ -242,7 +243,7 @@ export class PreordersPage {
     if (!p) return [];
     const f: [string, string][] = [
       ['Customer', p.customer_name],
-      ['Phone', p.customer_phone || '—'],
+      ['Phone', ltr(p.customer_phone) || '—'],
       ['Pickup', this.when(p.pickup_at)],
       ['Notes', p.notes || '—'],
     ];
