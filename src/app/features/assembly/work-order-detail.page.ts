@@ -30,7 +30,7 @@ interface IssueRow {
 export function issueBody(date: string, rows: IssueRow[]): IssueRequest {
   return {
     date: rfc3339(date),
-    lines: rows.filter((r) => r.qty !== '' && dec(r.qty).gt(0)).map((r) => ({ item_id: r.item_id, lot_id: r.lot_id || undefined, qty: toQtyString(r.qty) })),
+    lines: rows.filter((r) => r.qty !== '' && dec(r.qty).gt(0)).map((r) => ({ item_id: r.item_id, ...(r.lot_id ? { lot_id: r.lot_id } : {}), qty: toQtyString(r.qty) })),
   };
 }
 

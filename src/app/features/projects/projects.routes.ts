@@ -17,6 +17,18 @@ export const PROJECTS_ROUTES: Routes = [
     loadComponent: () => import('./project-form.page').then((m) => m.ProjectFormPage),
   },
   {
+    path: 'entries',
+    title: 'Project entries',
+    canActivate: [permissionGuard('projects.entry.view')],
+    loadComponent: () => import('./entry-list.page').then((m) => m.ProjectEntryListPage),
+  },
+  {
+    path: 'entries/:id',
+    title: 'Project entry',
+    canActivate: [permissionGuard('projects.entry.view')],
+    loadComponent: () => import('./entry-detail.page').then((m) => m.ProjectEntryDetailPage),
+  },
+  {
     path: ':id/edit',
     title: 'Edit project',
     canActivate: [permissionGuard('projects.project.edit')],

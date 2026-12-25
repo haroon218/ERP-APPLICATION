@@ -26,7 +26,8 @@ import { countVariance } from './wms/count-sheet.page';
 import { countBody } from './wms/counts.page';
 import { putawayBody } from './wms/putaway.page';
 import { asnFromOrder, receiptLines } from './wms/receiving.page';
-import { isUuid, packBody, pickBody } from './wms/shipping.page';
+import { packBody, packLots, pickBody, pickOrder, shipRows, shipStep } from './wms/ship.util';
+import { SlipCarton, WmsTask } from './wms/wms.api';
 import { taskLeft } from './wms/tasks.page';
 import { transferBody } from './wms/transfers.page';
 
@@ -164,16 +165,50 @@ describe('warehouse flow helpers', () => {
   });
 
   it('picks and packs one order', () => {
-    expect(isUuid(` ${ID} `)).toBeTrue();
-    expect(isUuid('SO-1')).toBeFalse();
-    const lines = [{ _id: 1, item: item('fan'), qty: '2' }];
-    expect(pickBody('w', 'single', null, 'sales.order', ` ${ID}`, lines)).toEqual({
+    const order = pickOrder('sales.order', ID, [{ item_id: 'fan', toPick: '2' }, { item_id: 'rice', toPick: '0' }]);
+    const nothing = pickOrder('sales.order', 'o2', [{ item_id: 'rice', toPick: '0' }]);
+    expect(pickBody('w', 'single', null, [order, nothing])).toEqual({
       warehouse_id: 'w', strategy: 'single', staging_bin_id: undefined, orders: [{ source_type: 'sales.order', source_id: ID, lines: [{ item_id: 'fan', qty: '2.000000' }] }],
     });
-    const pack = packBody('w', 'sales.order', ID, null, null, '', '', lines);
+    const carton = { type: '', weight: '', length: '', width: '0', height: '' };
+    const pack = packBody('w', 'sales.order', ID, null, carton, [{ item_id: 'fan', lot_id: '', qty: '2' }, { item_id: 'rice', lot_id: 'l1', qty: '' }]);
     expect(pack.carton_type).toBeUndefined();
     expect(pack.weight).toBeUndefined();
-    expect(pack.lines.length).toBe(1);
+    expect(pack.width).toBeUndefined();
+    expect(pack.lines).toEqual([{ item_id: 'fan', lot_id: undefined, qty: '2.000000' }]);
+  });
+
+  describe('packing by lot', () => {
+    const codes = { fan: 'FAN', rice: 'RICE' };
+    const task = (item_id: string, qty: string, qty_done: string, lot_id = NIL_UUID, status = 'done') => ({ item_id, lot_id, qty, qty_done, status }) as WmsTask;
+    const carton = (item_code: string, lot_no: string, qty: string, status = 'packed') => ({ status, lines: [{ item_code, lot_no, qty }] }) as unknown as SlipCarton;
+
+    it('leaves what is picked and in no carton, lot by lot', () => {
+      const tasks = [task('rice', '5', '5', 'l1'), task('rice', '3', '3', 'l2'), task('fan', '2', '1', NIL_UUID, 'in_progress'), task('fan', '9', '9', NIL_UUID, 'cancelled')];
+      const lots = { l1: 'A', l2: 'B' };
+      expect(packLots(tasks, [], codes, lots)).toEqual([
+        { item_id: 'rice', lot_id: 'l1', qty: '5' }, { item_id: 'rice', lot_id: 'l2', qty: '3' }, { item_id: 'fan', lot_id: '', qty: '1' },
+      ]);
+      // Shipped cartons count as packed, cancelled ones do not.
+      const cartons = [carton('RICE', 'B', '3', 'shipped'), carton('RICE', 'A', '2'), carton('FAN', '', '1', 'cancelled')];
+      expect(packLots(tasks, cartons, codes, lots)).toEqual([{ item_id: 'rice', lot_id: 'l1', qty: '3' }, { item_id: 'fan', lot_id: '', qty: '1' }]);
+    });
+
+    it('gives a carton of a lot without a name to the picked lot that has none', () => {
+      const tasks = [task('rice', '5', '5', 'l1'), task('rice', '3', '3', 'gone')];
+      expect(packLots(tasks, [carton('RICE', 'OLD', '3')], codes, { l1: 'A' })).toEqual([{ item_id: 'rice', lot_id: 'l1', qty: '5' }]);
+    });
+
+    it('says which step the order is at', () => {
+      const lines = [{ item_id: 'fan', item_name: 'Fan', uom: 'pcs', qty: '4', qty_delivered: '0' }] as unknown as Parameters<typeof shipRows>[0];
+      const step = (tasks: WmsTask[], cartons: SlipCarton[]) => shipStep(shipRows(lines, tasks, cartons, codes));
+      expect(step([], [])).toBe('Pick');
+      expect(step([task('fan', '4', '4')], [])).toBe('Pack');
+      expect(step([task('fan', '4', '4')], [carton('FAN', '', '4')])).toBe('Ship');
+      expect(shipRows(lines, [task('fan', '3', '1', NIL_UUID, 'in_progress')], [], codes)[0]).toEqual(
+        jasmine.objectContaining({ open: '4', toPick: '1', picking: '2', toPack: '1', ready: '0' }),
+      );
+    });
   });
 
   it('counts, variances and transfers', () => {

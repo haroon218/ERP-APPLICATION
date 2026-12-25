@@ -296,6 +296,98 @@ async function making(s) {
   });
 }
 
+async function projects(s) {
+  const { page } = s;
+  let customer, vendor, p;
+  const item = {};
+  const proj = () => s.get(`/projects/${p.id}`);
+  const start = async (kind) => { await page.locator(`[data-entry="${kind}"]`).click(); await page.waitForTimeout(500); };
+  const post = () => s.save(page.locator('[data-post-entry]'), `/projects/${p.id}/entries`);
+
+  await step(s, 'setup projects', async () => {
+    customer = await s.post('/core/parties', { name: `Builder ${RUN}`, is_customer: true });
+    vendor = await s.post('/core/parties', { name: `Mason ${RUN}`, is_vendor: true });
+    Object.assign(item, await s.post('/inventory/items', { code: `CEM${RUN}`, name: `Cement ${RUN}`, unit: 'pcs', cost_price: '1000', sale_price: '1200' }));
+    const w = await s.rows('/warehouses');
+    await s.post('/inventory/opening-stock', { warehouse_id: (w.find((x) => x.is_default) ?? w[0]).id, date: `${iso(-2)}T00:00:00Z`, lines: [{ item_id: item.id, qty: '50', unit_cost: '1000' }] });
+  });
+  await step(s, 'project: created with budget and work', async () => {
+    await s.go('/projects/new');
+    await s.fill('Code', `J${RUN}`);
+    await s.fill('Name', `Boundary wall ${RUN}`);
+    await s.fill('Starts', iso());
+    await s.fill('Ends', iso(60));
+    await s.pick('Customer', `Builder ${RUN}`);
+    await s.fill('Contract value', '200000');
+    await s.fill('Retention %', '10');
+    await s.fill('Budget materials', '50000');
+    await s.fill('Budget labour', '20000');
+    await s.fill('Work row 1', 'Brick work');
+    await s.fill('Unit row 1', 'm2');
+    await s.fill('Quantity row 1', '100');
+    await s.fill('Rate row 1', '2000');
+    p = await s.save(/^Save project/, '/projects');
+    expect('ends', (await proj()).end_date.slice(0, 10), iso(60));
+    await s.see(`Boundary wall ${RUN}`);
+  });
+  if (!p) return;
+  await step(s, 'project: material, hours, subcontractor and other cost', async () => {
+    await s.go(`/projects/${p.id}`);
+    await start('material');
+    await s.pick('Material row 1', `CEM${RUN}`);
+    await s.fill('Qty row 1', '10');
+    await post();
+    await start('labor');
+    await s.fill('Who worked row 1', 'Mason');
+    await s.fill('Hours row 1', '8');
+    await s.fill('Cost per hour row 1', '500');
+    await s.fill('Bill rate row 1', '800');
+    await post();
+    await start('subcontract');
+    await s.pick('Subcontractor', `Mason ${RUN}`);
+    await s.fill('Amount', '20000');
+    await post();
+    await start('expense');
+    await s.fill('Spent on', 'Transport');
+    await s.fill('Amount', '1500');
+    await post();
+    const t = (await proj()).totals;
+    expect('material', num(t.material), 10000);
+    expect('labour', num(t.labor), 4000);
+    expect('cost', num(t.cost), 35500);
+    expect('held from the subcontractor', num(t.retention_payable), 2000);
+    expect('to bill', num(t.unbilled), 6400);
+    expect('on screen', num(await page.locator('[data-cost]').innerText()), 35500);
+  });
+  await step(s, 'project: progress bill with money held back', async () => {
+    await start('bill');
+    await s.fill('Done now Brick work', '30');
+    const e = await post();
+    const t = (await proj()).totals;
+    expect('billed', num(t.billed), 60000);
+    expect('held by the customer', num(t.retention_receivable), 6000);
+    expect('customer owes', (await s.rows(`/acct/parties/${customer.id}/open-items?side=ar`)).reduce((n, i) => n + num(i.open_amount), 0), 54000);
+    await s.go(`/projects/entries/${e.id}`);
+    await s.see('Brick work');
+    await s.see('54,000.00');
+    await page.getByRole('link', { name: 'Journal', exact: true }).click();
+    await s.settle();
+    await s.see(e.doc_no);
+  });
+  await step(s, 'project: time billed on, closed and reopened', async () => {
+    await s.go(`/projects/${p.id}`);
+    await start('time_bill');
+    await post();
+    expect('nothing left to bill', num((await proj()).totals.unbilled), 0);
+    await page.locator('[data-toggle-project]').click();
+    await s.save(page.locator('[data-confirm-toggle]'), `/projects/${p.id}`, 'PUT');
+    expect('status', (await proj()).status, 'closed');
+    await page.locator('[data-toggle-project]').click();
+    await s.save(page.locator('[data-confirm-toggle]'), `/projects/${p.id}`, 'PUT');
+    expect('status', (await proj()).status, 'open');
+  });
+}
+
 module.exports = { session, step, expect, iso, num, RUN };
 
 if (require.main === module)
@@ -304,6 +396,7 @@ if (require.main === module)
     try {
       const s = await session(browser, 'main');
       await making(s);
+      await projects(s);
     } finally {
       await browser.close();
     }
