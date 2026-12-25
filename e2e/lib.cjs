@@ -57,7 +57,13 @@ async function signIn(page, tenant, email, password) {
   await box.nth(0).fill(tenant);
   await box.nth(1).fill(email);
   await box.nth(2).fill(password);
-  await page.locator('button[type=submit]').click();
+  // Sign-in is limited per minute; a sweep of many accounts waits its turn.
+  for (let i = 0; i < 6; i++) {
+    const [r] = await Promise.all([page.waitForResponse((x) => x.url().endsWith('/auth/login')), page.locator('button[type=submit]').click()]);
+    if (r.status() !== 429) return;
+    page.problems.length = 0;
+    await page.waitForTimeout(12_000);
+  }
 }
 
 /** Module names on the rail, in order. */
