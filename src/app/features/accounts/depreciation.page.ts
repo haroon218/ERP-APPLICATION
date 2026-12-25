@@ -53,9 +53,9 @@ export const catchUp = (l: DepreciationLine): string => (l.months > 1 ? `${l.mon
                 <tbody>
                   @for (l of lines(); track l.asset_id) {
                     <tr>
-                      <td><a [routerLink]="['/accounts/assets', l.asset_id]">{{ l.name }}</a> <span class="muted">{{ l.code }}</span>
+                      <td><a [routerLink]="['/accounts/assets', l.asset_id]">{{ l.name }}</a> <span class="muted code">{{ l.code }}</span>
                         @if (catchUp(l); as c) {
-                          <div class="muted small">{{ c }}</div>
+                          <div class="muted small" dir="auto">{{ c }}</div>
                         }
                       </td>
                       <td>{{ l.category_name }}</td>
@@ -67,7 +67,7 @@ export const catchUp = (l: DepreciationLine): string => (l.months > 1 ? `${l.mon
                   }
                 </tbody>
                 <tfoot>
-                  <tr><th colspan="4">Posted on {{ preview.data()!.post_on }}</th><th class="num">{{ preview.data()!.total | money }}</th><th></th></tr>
+                  <tr><th colspan="4">Goes into the books on {{ preview.data()!.post_on }}</th><th class="num">{{ preview.data()!.total | money }}</th><th></th></tr>
                 </tfoot>
               </table>
             </div>
@@ -106,7 +106,7 @@ export const catchUp = (l: DepreciationLine): string => (l.months > 1 ? `${l.mon
                 <tbody>
                   @for (l of detail.data()!.lines; track l.asset_id) {
                     <tr>
-                      <td><a [routerLink]="['/accounts/assets', l.asset_id]">{{ l.name }}</a> <span class="muted">{{ l.code }}</span></td>
+                      <td><a [routerLink]="['/accounts/assets', l.asset_id]">{{ l.name }}</a> <span class="muted code">{{ l.code }}</span></td>
                       <td class="num">{{ l.amount | money }}</td>
                       <td class="num">{{ l.book_value | money }}</td>
                     </tr>
@@ -144,6 +144,9 @@ export const catchUp = (l: DepreciationLine): string => (l.months > 1 ? `${l.mon
     }
     .flat {
       margin: 14px;
+    }
+    .code {
+      white-space: nowrap;
     }
     .small {
       font-size: 12px;
