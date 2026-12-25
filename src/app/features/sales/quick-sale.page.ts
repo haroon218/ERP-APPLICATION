@@ -560,8 +560,8 @@ export class QuickSalePage {
       ...(this.rows().some(serialLine)
         ? [{ key: 'serials', header: t('sales.quick.col.serials'), type: 'text' as const, width: '240px', placeholder: t('sales.quick.col.serialsHint'), enabled: serialLine, error: (_: ItemLine, i: number) => this.errors()[`lines[${i}].serials`] }]
         : []),
-      { key: 'price', header: t('sales.quick.col.price'), type: 'decimal', width: '100px', precision: 2, error: (_, i) => this.errors()[`lines[${i}].unit_price`] },
-      { key: 'amount', header: t('sales.quick.col.amount'), type: 'decimal', width: '110px', precision: 2, error: (_, i) => this.errors()[`lines[${i}].amount`] },
+      { key: 'price', header: t('sales.quick.col.price'), type: 'decimal', width: '92px', precision: 2, error: (_, i) => this.errors()[`lines[${i}].unit_price`] },
+      { key: 'amount', header: t('sales.quick.col.amount'), type: 'decimal', width: '100px', precision: 2, error: (_, i) => this.errors()[`lines[${i}].amount`] },
       ...(this.canDiscount
         ? [{ key: 'discount', header: t('sales.quick.col.discount'), type: 'decimal' as const, width: '90px', precision: 2, enabled: (r: ItemLine) => !!r.item && !r.by_amount, error: (_: ItemLine, i: number) => this.errors()[`lines[${i}].discount`] }]
         : []),

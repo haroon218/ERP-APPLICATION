@@ -94,6 +94,7 @@ export interface Preorder {
   deposit_no: string;
   balance: string;
   status: 'open' | 'collected' | 'cancelled';
+  invoice_id: string | null;
   invoice_no: string;
   cancel_reason: string;
   lines: PreorderLine[];
@@ -148,6 +149,17 @@ export function pickupText(pickupAt: string, todayIso: string): string {
   return `${dt.getUTCDate()} ${dt.toLocaleString('en', { month: 'short', timeZone: 'UTC' })} ${t}`;
 }
 
+/** The strip above the list: open orders, those due today, those past their pickup time, and what is still to collect. */
+export function preorderTotals(rows: Pick<Preorder, 'status' | 'pickup_at' | 'balance'>[], nowLocal: string): { open: number; today: number; late: number; toCollect: string } {
+  const open = rows.filter((r) => r.status === 'open');
+  return {
+    open: open.length,
+    today: open.filter((r) => r.pickup_at.slice(0, 10) === nowLocal.slice(0, 10)).length,
+    late: open.filter((r) => r.pickup_at < nowLocal).length,
+    toCollect: toFixed(sum(open.map((r) => r.balance)), 2),
+  };
+}
+
 /** Sale value of the stale batches: what the day's waste would have sold for. */
 export function staleSaleValue(rows: StaleRow[]): string {
   return toFixed(sum(rows.map((r) => dec(r.qty).times(dec(r.sale_price || '0')))), 2);
@@ -173,6 +185,10 @@ export class BakeryApi {
     return this.api
       .get<{ items: Preorder[] | null }>('/sales/preorders', { status: status || undefined, date: date || undefined }, { silent: true })
       .pipe(map((r) => r.items ?? []));
+  }
+
+  preorder(id: string): Observable<Preorder> {
+    return this.api.get<Preorder>(`/sales/preorders/${id}`, undefined, { silent: true });
   }
 
   createPreorder(body: PreorderInput, idempotencyKey: string): Observable<Preorder> {

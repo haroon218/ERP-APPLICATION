@@ -30,7 +30,7 @@ export interface FollowUpBill {
         @for (m of list(); track m.id) {
           <li>
             <div class="grow">
-              <strong>{{ channel(m.channel) }}</strong> <span class="muted">{{ m.created_at | day }}</span>
+              <strong>{{ channel(m.channel) }}</strong>&ngsp;<span class="muted">{{ m.created_at | day }}</span>
               @if (m.note) {<div>{{ m.note }}</div>}
               @if (m.next_follow_up) {<div class="muted small">Next: {{ m.next_follow_up | day }}</div>}
             </div>
