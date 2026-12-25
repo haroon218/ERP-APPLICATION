@@ -652,3 +652,14 @@ kbd {
   gap: var(--sp-2);
   align-items: end;
 }
+
+/* Figures keep their written order in right-to-left screens: -2,420.00, 5 pcs, 0 / 5. */
+[dir='rtl'] :is(.num, .kpis b, .totals dd) {
+  unicode-bidi: plaintext;
+}
+[dir='rtl'] .num {
+  text-align: left;
+}
+[dir='rtl'] .kpis b {
+  text-align: right;
+}
