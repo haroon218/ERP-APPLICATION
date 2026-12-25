@@ -421,7 +421,6 @@ async function books(s) {
     bank = await s.save(s.inDialog('Save account'), '/acct/bank-accounts');
     await s.see(bankName);
   });
-  if (!bank) return;
   await step(s, 'journal: must balance, then posts and shows in the register', async () => {
     await s.go('/accounts/journals/new');
     await s.pick('Account line 1', bankName);
@@ -491,13 +490,24 @@ async function books(s) {
     const g = await s.save(s.inDialog('Save group'), '/tax/groups');
     expect('tax in the group', JSON.stringify(g).includes(t.id), true);
   });
-  await step(s, 'statements balance and open the ledger', async () => {
-    const tb = await s.get(`/acct/reports/trial-balance?from=${iso(-30)}&to=${iso()}`);
-    await s.go('/accounts/statements?tab=trial');
-    await s.see('Trial balance');
-    expect('trial balance', num(tb.total_debit ?? tb.totals?.debit), num(tb.total_credit ?? tb.totals?.credit));
-    await s.go('/accounts/statements?tab=balance');
-    await s.see('Balance sheet');
+  await step(s, 'statements show the figures of the books', async () => {
+    const money = (v) => num(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const year = `${iso().slice(0, 4)}-01-01`;
+    const tb = await s.get(`/acct/reports/trial-balance?from=${year}&to=${iso()}`);
+    const side = (k) => tb.rows.reduce((n, r) => n + num(r[k]), 0);
+    expect('debits less credits', (side('closing_debit') - side('closing_credit')).toFixed(2), '0.00');
+    await s.go(`/accounts/statements?tab=tb&from=${year}&to=${iso()}`);
+    await s.see(money(side('closing_debit')));
+    const bs = await s.get(`/acct/reports/balance-sheet?as_of=${iso()}`);
+    expect('balanced', bs.balanced, true);
+    await s.go(`/accounts/statements?tab=bs&to=${iso()}`);
+    await s.see(money(bs.total_assets));
+    await s.go(`/accounts/statements?tab=pl&from=${year}&to=${iso()}`);
+    await s.see(money((await s.get(`/acct/reports/profit-loss?from=${year}&to=${iso()}`)).net_profit));
+    await page.getByRole('link', { name: 'Rent', exact: true }).first().click();
+    await s.settle();
+    await s.see('General ledger');
+    expect('ledger opened', new URL(page.url()).searchParams.get('tab'), 'gl');
   });
   await step(s, 'report: opened, saved as a view, view removed', async () => {
     await s.go('/reports?report=sales.by_item');

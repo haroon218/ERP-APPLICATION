@@ -104,7 +104,7 @@ export class ExpenseListPage {
 
   protected readonly columns: GridColumn<ExpenseRow>[] = [
     { field: 'doc_no', header: 'Expense', width: '120px' },
-    { field: 'doc_date', header: 'Date', type: 'date', width: '110px' },
+    { field: 'doc_date', header: 'Date', type: 'date', width: '130px' },
     { field: 'accounts', header: 'Spent on' },
     { field: 'notes', header: 'Note', format: (r) => [r.party_name, r.notes].filter(Boolean).join(' · ') },
     { field: 'paid_from', header: 'Paid from', width: '170px' },

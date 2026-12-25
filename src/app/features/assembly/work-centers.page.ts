@@ -73,7 +73,7 @@ import { ShopfloorApi, WorkCenter, workCenterProblem } from './shopfloor.api';
   styles: `
     .pad { padding: 12px 18px; }
     .wide { overflow-x: auto; }
-    .stack { display: grid; gap: var(--sp-3); }
+    .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
     .stack p { margin: 0; }
   `,
 })

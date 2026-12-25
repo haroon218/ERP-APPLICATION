@@ -44,7 +44,7 @@ import { DashboardApi, OwnerDashboard } from './dashboard.api';
         <section class="alerts" aria-label="Needs attention">
           @for (a of d.alerts; track $index) {
             <p>
-              <erp-icon name="alert" [size]="16" /><span>{{ grouped(a.message) }}</span>
+              <erp-icon name="alert" [size]="16" /><span dir="auto">{{ grouped(a.message) }}</span>
               @if (a.route) {
                 <a [routerLink]="a.route">Open</a>
               }

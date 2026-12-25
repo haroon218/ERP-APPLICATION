@@ -286,7 +286,7 @@ const ACTIONS: { kind: EntryKind; label: string }[] = [
     .bar.red i { background: var(--danger); }
     .over { color: var(--danger); }
     .done { width: 150px; }
-    .stack { display: grid; gap: var(--sp-3); }
+    .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
     .stack p { margin: 0; }
     .line { display: flex; gap: 12px; align-items: flex-start; }
     .line small { display: block; color: var(--text-muted); }

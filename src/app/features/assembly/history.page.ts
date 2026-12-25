@@ -66,7 +66,7 @@ export class MakeHistoryPage {
 
   protected readonly columns: GridColumn<MadeSummary>[] = [
     { field: 'doc_no', header: 'No.', width: '130px' },
-    { field: 'date', header: 'Date', type: 'date', width: '110px' },
+    { field: 'date', header: 'Date', type: 'date', width: '130px' },
     { field: 'kind', header: 'Kind', width: '150px', format: (r) => madeLabel(r.kind) },
     { field: 'item_name', header: 'Item', format: (r) => (r.item_code ? `${r.item_name} (${r.item_code})` : r.item_name || '—') },
     { field: 'qty', header: 'Qty', type: 'qty', width: '110px' },

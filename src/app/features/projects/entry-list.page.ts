@@ -45,7 +45,7 @@ export class ProjectEntryListPage {
   protected readonly list = listState<Entry>((c) => this.api.entryPage({ kind: this.kind(), project_id: this.project() ?? undefined }, c));
   protected readonly columns: GridColumn<Entry>[] = [
     { field: 'doc_no', header: 'No.', width: '130px' },
-    { field: 'date', header: 'Date', type: 'date', width: '110px' },
+    { field: 'date', header: 'Date', type: 'date', width: '130px' },
     { field: 'project_code', header: 'Project', width: '110px' },
     { field: 'kind', header: 'What', width: '170px', format: (e) => KIND_LABEL[e.kind] ?? e.kind },
     { field: 'party_name', header: 'Who', format: (e) => e.party_name || (e.kind === 'labor' ? `${trimZeros(e.hours)} hours` : '—') },

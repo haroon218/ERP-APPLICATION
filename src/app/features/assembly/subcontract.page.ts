@@ -137,7 +137,7 @@ export function subcontractProblem(vendor: boolean, item: boolean, qty: string, 
   styles: [LINKS, `
     .pad { padding: 12px 18px; }
     .wide { overflow-x: auto; }
-    .stack { display: grid; gap: var(--sp-4); }
+    .stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-4); }
     .stack p { margin: 0; }
     .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: var(--sp-3) var(--sp-4); }
     .all { grid-column: 1 / -1; }
