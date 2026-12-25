@@ -74,7 +74,7 @@ import { DEVICE_KINDS, HrSetupApi, ImportResult, PendingPunch, parsePunchCsv } f
             <tbody>
               @for (p of list.rows(); track p.id) {
                 <tr>
-                  <td><strong>{{ p.employee_name }}</strong><br /><span class="muted">{{ p.employee_no }}</span></td>
+                  <td class="nowrap"><strong>{{ p.employee_name }}</strong><br /><span class="muted">{{ p.employee_no }}</span></td>
                   <td class="nowrap">{{ p.punched_at | date: 'EEE d MMM y, HH:mm' }}</td>
                   <td>{{ p.direction ? label(p.direction) : 'Either' }}</td>
                   <td>{{ flags(p) }}</td>

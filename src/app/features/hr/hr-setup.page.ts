@@ -268,6 +268,10 @@ export function shiftProblem(v: { code: string; name: string; start: string; end
     </erp-dialog>
   `,
   styles: `
+    erp-tabs {
+      display: block;
+      margin-block-end: var(--sp-4);
+    }
     .scroll {
       overflow-x: auto;
     }
