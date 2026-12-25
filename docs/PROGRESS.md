@@ -9,18 +9,18 @@ Branch `claude/frontend-redesign`. Read `docs/DESIGN.md` first. Update this file
 - Till, kitchen display, restaurant set-up, registers, exchanges, offline receipt review. `e2e/pos.cjs`: shift to Z report, table to kitchen to bill, delivery, offline.
 - Sell, credit, customers, pricing, bakery (`e2e/sell.cjs`, `e2e/bakery.cjs`); people, payroll, settings, two-factor sign-in, audit log (`e2e/people.cjs`). Documents go out by WhatsApp.
 - Items, stock, buying, warehouse, handheld (`e2e/stock.cjs`); making, projects, accounts, reports, home (`e2e/books.cjs`, `e2e/periods.cjs`).
+- Own password, changing and deleting set-up records, serial numbers on goods receipts, gate, transfers and counts read from the server (`e2e/fixes.cjs`).
 - `e2e/coverage.cjs`: backend operations without a screen.
 
 ## Tests
-All in `e2e/`, against a running stack: `modules` (super admin → company → modules), `pos`, `bakery`, `sell`, `people`, `stock`, `books`, `periods`, and `sweep` (every menu screen of every trade; `--lang`, `--theme`, `--width`).
+All in `e2e/`, against a running stack: `modules` (super admin → company → modules), `pos`, `bakery`, `sell`, `people`, `stock`, `books`, `periods`, `fixes`, and `sweep` (every menu screen of every trade; `--lang`, `--theme`, `--width`).
 
 ## Known gap
 About 141 back-office screens have English text in the template (they had it before the redesign). Layout works right to left; the words need moving to `public/i18n`.
 
 ## Needs the backend
-- Automatic pick tasks ignore picks made by hand, so an order can be picked twice and then not shipped.
-- No endpoint to change one's own password; to edit or delete departments, shifts, leave types, holidays, bins; to edit recipes, routings, work centers.
-- No serial numbers on a receipt against an order. Gate vehicles, count lines and transfer lines cannot be read back.
+- Salary structures cannot be changed or deleted; pay groups and components can be changed or switched off, not deleted.
+- A return to the vendor of a billed serial item does not name its serial numbers.
 - Fixed assets and multi-currency are module switches only, without endpoints.
 
 ## Local stack
