@@ -92,6 +92,20 @@ export function packLots(tasks: WmsTask[], cartons: SlipCarton[], codes: Record<
   return rows.filter((r) => r.qty.gt(0)).map((r) => ({ item_id: r.item_id, lot_id: r.lot_id, qty: r.qty.toString() }));
 }
 
+/**
+ * What to put in the next carton: the picked goods, but not more than the order still needs. An order can have more
+ * picked than ordered when it was put on pick tasks twice; the server refuses to ship that.
+ */
+export function packPlan(lots: { item_id: string; lot_id: string; qty: string }[], rows: Pick<ShipRow, 'item_id' | 'open' | 'ready'>[]): { item_id: string; lot_id: string; qty: string; max: string }[] {
+  const room = new Map(rows.map((r) => [r.item_id, max0(dec(r.open).minus(dec(r.ready)))]));
+  return lots.map((l) => {
+    const left = room.get(l.item_id) ?? dec(0);
+    const qty = left.lt(dec(l.qty)) ? left : dec(l.qty);
+    room.set(l.item_id, left.minus(qty));
+    return { ...l, qty: qty.toString(), max: l.qty };
+  });
+}
+
 /** The pick lines of an order: what is open and on no pick task yet. */
 export function pickOrder(sourceType: string, sourceId: string, rows: Pick<ShipRow, 'item_id' | 'toPick'>[]): PickOrder {
   return {

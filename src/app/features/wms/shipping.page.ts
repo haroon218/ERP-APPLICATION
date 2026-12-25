@@ -109,6 +109,9 @@ import { Bin, OrderToShip, ShipmentRow, WmsApi, WmsWarehouse } from './wms.api';
     @if (wh.id(); as id) {<erp-pick-drawer [(visible)]="pickOpen" [warehouseId]="id" [bins]="bins()" [orders]="toPick()" (made)="chosen.set(none)" />}
   `,
   styles: `
+    .scroll {
+      overflow-x: auto;
+    }
     .pad {
       padding: var(--sp-4);
     }

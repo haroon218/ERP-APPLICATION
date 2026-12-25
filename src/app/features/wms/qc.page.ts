@@ -182,6 +182,9 @@ export function receiptRows(lines: Pick<GrnLine, 'id' | 'item_id' | 'lot_id' | '
     </div>
   `,
   styles: `
+    .scroll {
+      overflow-x: auto;
+    }
     .pad {
       padding: var(--sp-4);
     }

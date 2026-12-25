@@ -232,6 +232,9 @@ const TASK_STATUSES = [
     </erp-dialog>
   `,
   styles: `
+    .scroll {
+      overflow-x: auto;
+    }
     .pad {
       padding: var(--sp-4);
     }

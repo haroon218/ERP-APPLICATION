@@ -26,7 +26,7 @@ import { countVariance } from './wms/count-sheet.page';
 import { countBody } from './wms/counts.page';
 import { putawayBody } from './wms/putaway.page';
 import { asnFromOrder, receiptLines } from './wms/receiving.page';
-import { packBody, packLots, pickBody, pickOrder, shipRows, shipStep } from './wms/ship.util';
+import { packBody, packLots, packPlan, pickBody, pickOrder, shipRows, shipStep } from './wms/ship.util';
 import { SlipCarton, WmsTask } from './wms/wms.api';
 import { taskLeft } from './wms/tasks.page';
 import { transferBody } from './wms/transfers.page';
@@ -199,6 +199,12 @@ describe('warehouse flow helpers', () => {
       expect(packLots(tasks, [carton('RICE', 'OLD', '3')], codes, { l1: 'A' })).toEqual([{ item_id: 'rice', lot_id: 'l1', qty: '5' }]);
     });
 
+    it('never suggests to pack more than the order still needs', () => {
+      const lots = [{ item_id: 'fan', lot_id: '', qty: '4' }, { item_id: 'fan', lot_id: 'l1', qty: '4' }];
+      expect(packPlan(lots, [{ item_id: 'fan', open: '6', ready: '1' }]).map((l) => [l.qty, l.max])).toEqual([['4', '4'], ['1', '4']]);
+      expect(packPlan(lots, [{ item_id: 'fan', open: '4', ready: '4' }]).map((l) => l.qty)).toEqual(['0', '0']);
+    });
+
     it('says which step the order is at', () => {
       const lines = [{ item_id: 'fan', item_name: 'Fan', uom: 'pcs', qty: '4', qty_delivered: '0' }] as unknown as Parameters<typeof shipRows>[0];
       const step = (tasks: WmsTask[], cartons: SlipCarton[]) => shipStep(shipRows(lines, tasks, cartons, codes));
@@ -213,7 +219,11 @@ describe('warehouse flow helpers', () => {
 
   it('counts, variances and transfers', () => {
     const count = countBody({ warehouseId: 'w', kind: 'full', scheduled: '', blind: true, freeze: false, tolerancePct: '', abcClass: 'A', notes: '' });
-    expect(count).toEqual({ warehouse_id: 'w', kind: 'full', scheduled_date: undefined, blind: true, freeze: undefined, tolerance_pct: undefined, abc_class: undefined, notes: undefined });
+    expect(count).toEqual({ warehouse_id: 'w', kind: 'full', scheduled_date: undefined, blind: true, freeze: undefined, tolerance_pct: undefined, abc_class: undefined, bin_ids: undefined, item_ids: undefined, notes: undefined });
+    // A full count takes everything; a part of the stock can be chosen by class, bins or items.
+    const form = { warehouseId: 'w', scheduled: '', blind: false, freeze: true, tolerancePct: '5', abcClass: '', notes: '', binIds: ['b1'], itemIds: [] };
+    expect(countBody({ ...form, kind: 'full' }).bin_ids).toBeUndefined();
+    expect(countBody({ ...form, kind: 'cycle' })).toEqual(jasmine.objectContaining({ freeze: true, tolerance_pct: '5', bin_ids: ['b1'], item_ids: undefined }));
     expect(countVariance({ system_qty: '10', counted_qty: '8.5' })).toBe('-1.5');
     expect(countVariance({ system_qty: null, counted_qty: '8' })).toBe('');
     expect(taskLeft({ qty: '10', qty_done: '12' })).toBe('0');

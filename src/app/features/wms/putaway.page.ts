@@ -151,6 +151,9 @@ const blankRow = (): PutawayRow => ({ _id: newRowId(), item: null, lots: [], lot
     }
   `,
   styles: `
+    .scroll {
+      overflow-x: auto;
+    }
     .wide {
       min-width: 240px;
     }

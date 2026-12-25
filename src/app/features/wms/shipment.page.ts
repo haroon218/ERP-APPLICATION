@@ -107,6 +107,9 @@ import { PackingSlip, Shipment, WmsApi } from './wms.api';
     }
   `,
   styles: `
+    .scroll {
+      overflow-x: auto;
+    }
     .pad {
       margin: 0;
       padding: var(--sp-4);

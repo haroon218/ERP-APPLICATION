@@ -144,6 +144,9 @@ function read(): GateRow[] {
     </erp-dialog>
   `,
   styles: `
+    .scroll {
+      overflow-x: auto;
+    }
     .small {
       font-size: 12.5px;
       color: var(--text-muted);

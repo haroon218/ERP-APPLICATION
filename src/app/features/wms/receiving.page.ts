@@ -196,6 +196,9 @@ export function countGap(l: Pick<ReceivingLine, 'qty_remaining' | 'qty_max_recei
     </erp-dialog>
   `,
   styles: `
+    .scroll {
+      overflow-x: auto;
+    }
     .head {
       display: flex;
       gap: var(--sp-3);
