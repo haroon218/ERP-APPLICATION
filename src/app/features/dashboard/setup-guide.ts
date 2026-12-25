@@ -24,6 +24,7 @@ const STEPS: Record<string, { route: string; permission: string }> = {
   project: { route: '/projects', permission: 'projects.project.create' },
   employees: { route: '/people/employees', permission: 'hr.employee.create' },
   payroll: { route: '/payroll/runs', permission: 'payroll.run.view' },
+  assets: { route: '/accounts/assets', permission: 'acct.fixed_asset.create' },
   sale: { route: '/sales/quick', permission: 'sales.quick_sale.post' },
 };
 const HIDDEN_KEY = 'erp.setup.hidden.';

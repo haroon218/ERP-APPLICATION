@@ -214,7 +214,10 @@
       "gate": "Gate",
       "qualityCheck": "Quality Check",
       "kits": "Kits",
-      "cashLent": "Cash Lent"
+      "cashLent": "Cash Lent",
+      "assetRegister": "Asset Register",
+      "depreciation": "Depreciation",
+      "assetCategories": "Asset Categories"
     },
     "sub": {
       "everyday": "Everyday",
@@ -244,7 +247,8 @@
       "usersAndAccess": "Users and access",
       "registers": "Registers",
       "customise": "Customise",
-      "dataAndIntegrations": "Data and integrations"
+      "dataAndIntegrations": "Data and integrations",
+      "fixedAssets": "Fixed assets"
     },
     "about": {
       "sell": "Sales, orders and customer money",
@@ -420,6 +424,8 @@
     "payroll": "Run the first payroll",
     "payrollHint": "A monthly pay group and a simple salary structure are ready.",
     "sale": "Make your first sale",
-    "saleHint": "An invoice for a customer, or a cash sale."
+    "saleHint": "An invoice for a customer, or a cash sale.",
+    "assets": "Add your fixed assets",
+    "assetsHint": "Vehicles, machines and buildings. Depreciation is then worked out for you."
   }
 }

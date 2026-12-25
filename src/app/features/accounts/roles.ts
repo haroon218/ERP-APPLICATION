@@ -19,6 +19,7 @@ export interface RoleGroup {
 const MFG = ['mfg.assembly.view', 'mfg.work_order.view'];
 const PAY = ['payroll.run.view'];
 const PROJ = ['projects.project.view'];
+const ASSETS = ['acct.fixed_asset.view'];
 const POS = ['pos.shift.view', 'reports.pos.view'];
 
 /** The posting accounts in the order a bookkeeper looks for them. */
@@ -130,6 +131,8 @@ export const ROLE_GROUPS: RoleGroup[] = [
       { role: 'fixed_assets', label: 'Fixed assets', help: 'Equipment, vehicles, furniture', type: 'asset' },
       { role: 'accum_depreciation', label: 'Depreciation so far', help: 'Taken off the value of assets', type: 'asset' },
       { role: 'depreciation_expense', label: 'Depreciation', help: 'Wear of assets in the period', type: 'expense' },
+      { role: 'asset_disposal_gain', label: 'Gain on selling assets', help: 'Sold for more than the book value', type: 'income', need: ASSETS },
+      { role: 'asset_disposal_loss', label: 'Loss on selling assets', help: 'Sold for less, or scrapped', type: 'expense', need: ASSETS },
       { role: 'opening_equity', label: 'Opening balance equity', help: 'What does not balance in the opening entry', type: 'equity' },
       { role: 'retained_earnings', label: 'Retained earnings', help: 'Profit kept when a year is closed', type: 'equity' },
     ],

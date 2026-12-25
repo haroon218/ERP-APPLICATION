@@ -109,6 +109,13 @@ async function seed(spec) {
   auth['X-Company-Id'] = company;
   const get = (p) => call('GET', p, undefined, auth);
   const post = (p, b) => call('POST', p, b, auth);
+  /** A record the company may already have been opened with (its modules bring the basics): that one, or a new one. */
+  const use = (p, b) =>
+    post(p, b).catch(async (e) => {
+      if (e.status !== 409) throw e;
+      const l = await get(p);
+      return (l.items ?? l.data).find((x) => (b.code ? x.code === b.code : x.name === b.name));
+    });
   if ((await get('/inventory/items?limit=1')).items?.length) return `${name}: already has data, left alone`;
 
   const on = new Set((await get('/company/modules')).modules);
@@ -209,12 +216,12 @@ async function seed(spec) {
 
   if (on.has('pos'))
     await part('till', async () => {
-      const term = await post('/pos/terminals', { code: 'TILL-1', name: 'Front counter', warehouse_id: wh, max_line_discount_pct: '10' });
+      const term = await use('/pos/terminals', { code: 'TILL-1', name: 'Front counter', warehouse_id: wh, max_line_discount_pct: '10' });
       if (on.has('restaurant')) {
-        for (let i = 1; i <= 10; i++) await post('/pos/tables', { code: 'T' + i, area: i <= 6 ? 'Main hall' : 'Family hall', seats: i % 3 ? 4 : 6 });
+        for (let i = 1; i <= 10; i++) await use('/pos/tables', { code: 'T' + i, area: i <= 6 ? 'Main hall' : 'Family hall', seats: i % 3 ? 4 : 6 });
         const cats = async (...n) => Promise.all(n.map(cat));
-        await post('/pos/kitchen-stations', { name: 'Kitchen', sort: 1, category_ids: await cats('Rice', 'Karahi', 'Burgers') });
-        await post('/pos/kitchen-stations', { name: 'Grill', sort: 2, category_ids: await cats('BBQ') });
+        await use('/pos/kitchen-stations', { name: 'Kitchen', sort: 1, category_ids: await cats('Rice', 'Karahi', 'Burgers') });
+        await use('/pos/kitchen-stations', { name: 'Grill', sort: 2, category_ids: await cats('BBQ') });
         await post('/pos/delivery-zones', { name: 'Gulshan', charge: '120', free_above: '3000' });
         await post('/pos/delivery-zones', { name: 'Clifton', charge: '200' });
         await post('/pos/riders', { name: 'Waqas', phone: '0301 5550101' });
@@ -264,22 +271,22 @@ async function seed(spec) {
 
   if (on.has('hr'))
     await part('people', async () => {
-      const dep = await post('/hr/departments', { code: 'OPS', name: 'Operations' });
-      const off = await post('/hr/departments', { code: 'ADMIN', name: 'Administration' });
-      const shift = await post('/hr/shifts', { code: 'DAY', name: 'Day shift', start_time: '09:00', end_time: '18:00', grace_minutes: 10, break_minutes: 60, half_day_minutes: 240, ot_rules: { allowed: true, min_minutes: 30, round_to: 15, rate_normal: '1.5' } });
-      const leave = await post('/hr/leave/types', { code: 'CL', name: 'Casual leave', is_paid: true, policy: { accrual: 'yearly_upfront', days_per_year: '10' } });
+      const dep = await use('/hr/departments', { code: 'OPS', name: 'Operations' });
+      const off = await use('/hr/departments', { code: 'ADMIN', name: 'Administration' });
+      const shift = await use('/hr/shifts', { code: 'DAY', name: 'Day shift', start_time: '09:00', end_time: '18:00', grace_minutes: 10, break_minutes: 60, half_day_minutes: 240, ot_rules: { allowed: true, min_minutes: 30, round_to: 15, rate_normal: '1.5' } });
+      const leave = await use('/hr/leave/types', { code: 'CL', name: 'Casual leave', is_paid: true, policy: { accrual: 'yearly_upfront', days_per_year: '10' } });
       let group, structure;
       if (on.has('payroll')) {
-        await post('/payroll/components', { code: 'BASIC', name: 'Basic pay', kind: 'earning', calc: 'fixed', sort_order: 10, taxable: true });
-        await post('/payroll/components', { code: 'HRA', name: 'House rent', kind: 'earning', calc: 'formula', formula: 'BASIC * 0.2', sort_order: 20, taxable: true });
-        structure = await post('/payroll/structures', { code: 'STAFF', name: 'Staff', lines: [{ component: 'BASIC' }, { component: 'HRA' }] });
-        group = await post('/payroll/pay-groups', { code: 'MONTHLY', name: 'Monthly staff', frequency: 'monthly', country: 'PK', tax_year_start_month: 7, pay_without_attendance: true });
+        await use('/payroll/components', { code: 'BASIC', name: 'Basic pay', kind: 'earning', calc: 'fixed', sort_order: 10, taxable: true });
+        await use('/payroll/components', { code: 'HRA', name: 'House rent', kind: 'earning', calc: 'formula', formula: 'BASIC * 0.2', sort_order: 20, taxable: true });
+        structure = await use('/payroll/structures', { code: 'STAFF', name: 'Staff', lines: [{ component: 'BASIC' }, { component: 'HRA' }] });
+        group = await use('/payroll/pay-groups', { code: 'MONTHLY', name: 'Monthly staff', frequency: 'monthly', country: 'PK', tax_year_start_month: 7, pay_without_attendance: true });
       }
       const first = day(0).slice(0, 8) + '01';
       const prev = new Date(Date.UTC(+first.slice(0, 4), +first.slice(5, 7) - 2, 1)).toISOString().slice(0, 10);
       const emps = [];
       for (const [i, [n, role, pay]] of STAFF.entries()) {
-        const des = await post('/hr/designations', { code: 'D' + (i + 1), name: role });
+        const des = await use('/hr/designations', { code: 'D' + (i + 1), name: role });
         const e = await post('/hr/employees', { name: n, phone: `0333 555 ${2000 + i * 41}`, department_id: i % 3 ? dep.id : off.id, designation_id: des.id, join_date: ts(prev), pay_type: 'monthly', default_shift_id: shift.id, weekly_off: [0], ...(group ? { pay_group_id: group.id } : {}) });
         emps.push(e);
         if (structure) await post('/payroll/salaries', { employee_id: e.id, structure_id: structure.id, effective_from: ts(prev), values: { BASIC: String(pay) } });
