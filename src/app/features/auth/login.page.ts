@@ -1,89 +1,59 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { TranslocoPipe, TranslocoService } from '@jsverse/transloco';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ProblemDetails, fieldErrors, toProblem } from '../../core/errors/problem';
 import { ButtonComponent, FormFieldComponent, InputComponent } from '../../shared/ui';
+import { AuthFrameComponent } from './auth-frame';
 
 const TENANT_KEY = 'erp.tenant';
 
 @Component({
   selector: 'erp-login-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, ButtonComponent, FormFieldComponent, InputComponent],
+  imports: [RouterLink, TranslocoPipe, AuthFrameComponent, ButtonComponent, FormFieldComponent, InputComponent],
   template: `
-    <main>
+    <erp-auth-frame>
       <form (submit)="submit($event)" novalidate>
-        <h1>Sign in</h1>
-        <p class="sub">Use your work account.</p>
+        <h1>{{ 'auth.title' | transloco }}</h1>
+        <p class="sub">{{ 'auth.sub' | transloco }}</p>
         @if (problem(); as p) {
-          <div class="alert" role="alert">
+          <div class="note note-danger" role="alert">
             <strong>{{ p.title }}</strong>
             @if (p.detail) {
               <span>{{ p.detail }}</span>
             }
           </div>
         }
-        <erp-form-field label="Company account" [required]="true" [error]="errors()['tenant']" hint="The short name your business signed up with.">
-          <erp-input [(value)]="tenant" autocomplete="organization" [invalid]="!!errors()['tenant']" ariaLabel="Company account" />
+        <erp-form-field [label]="'auth.tenant' | transloco" [error]="errors()['tenant']" [hint]="'auth.tenantHint' | transloco">
+          <erp-input [(value)]="tenant" autocomplete="organization" [invalid]="!!errors()['tenant']" [ariaLabel]="'auth.tenant' | transloco" />
         </erp-form-field>
-        <erp-form-field label="Email" [required]="true" [error]="errors()['email']">
-          <erp-input type="email" [(value)]="email" autocomplete="username" [invalid]="!!errors()['email']" ariaLabel="Email" />
+        <erp-form-field [label]="'auth.email' | transloco" [error]="errors()['email']">
+          <erp-input type="email" [(value)]="email" autocomplete="username" [invalid]="!!errors()['email']" [ariaLabel]="'auth.email' | transloco" />
         </erp-form-field>
-        <erp-form-field label="Password" [required]="true" [error]="errors()['password']">
-          <erp-input type="password" [(value)]="password" autocomplete="current-password" [invalid]="!!errors()['password']" ariaLabel="Password" (enter)="submit()" />
+        <erp-form-field [label]="'auth.password' | transloco" [error]="errors()['password']" [hint]="caps() ? ('auth.caps' | transloco) : ''">
+          <span class="pw" (keyup)="caps.set($any($event).getModifierState?.('CapsLock') === true)">
+            <erp-input [type]="see() ? 'text' : 'password'" [(value)]="password" autocomplete="current-password" [invalid]="!!errors()['password']" [ariaLabel]="'auth.password' | transloco" (enter)="submit()" />
+            <button type="button" (click)="see.set(!see())" [attr.aria-pressed]="see()">{{ (see() ? 'auth.hide' : 'auth.show') | transloco }}</button>
+          </span>
         </erp-form-field>
-        <button erp-button variant="primary" size="lg" type="submit" [loading]="busy()">Sign in</button>
-        <a class="platform" routerLink="/platform">Platform admin</a>
+        <button erp-button variant="primary" size="lg" type="submit" [loading]="busy()">{{ 'auth.submit' | transloco }}</button>
+        <p class="help">{{ 'auth.forgot' | transloco }}</p>
+        <a class="platform" routerLink="/platform">{{ 'auth.platform' | transloco }}</a>
       </form>
-    </main>
+    </erp-auth-frame>
   `,
-  styles: `
-    main {
-      min-height: 100vh;
-      display: grid;
-      place-items: center;
-      padding: var(--sp-4);
-    }
-    form {
-      width: min(400px, 100%);
-      display: grid;
-      gap: var(--sp-4);
-      padding: var(--sp-8);
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--r-lg);
-      box-shadow: var(--shadow-2);
-    }
-    h1 {
-      margin: 0;
-      font-size: 24px;
-      line-height: 32px;
-      font-weight: 600;
-    }
-    .sub {
-      margin: calc(var(--sp-3) * -1) 0 0;
-      color: var(--text-muted);
-    }
-    .alert {
-      display: grid;
-      gap: 2px;
-      padding: var(--sp-3);
-      background: var(--danger-bg);
-      color: var(--danger);
-      border-radius: var(--r-md);
-    }
-    .platform {
-      justify-self: center;
-      font-size: 12px;
-      color: var(--text-muted);
-    }
-  `,
+  styleUrl: './auth.css',
 })
 export class LoginPage {
   private readonly auth = inject(AuthStore);
   private readonly router = inject(Router);
   private readonly route = inject(ActivatedRoute);
 
+  private readonly i18n = inject(TranslocoService);
+
+  protected readonly see = signal(false);
+  protected readonly caps = signal(false);
   protected readonly tenant = signal(localStorage.getItem(TENANT_KEY) ?? '');
   protected readonly email = signal('');
   protected readonly password = signal('');
@@ -95,9 +65,9 @@ export class LoginPage {
     e?.preventDefault();
     if (this.busy()) return;
     const local: Record<string, string> = {};
-    if (!this.tenant().trim()) local['tenant'] = 'Enter your company account name.';
-    if (!/^\S+@\S+\.\S+$/.test(this.email().trim())) local['email'] = 'Enter a valid email address.';
-    if (!this.password()) local['password'] = 'Enter your password.';
+    if (!this.tenant().trim()) local['tenant'] = this.i18n.translate('auth.needTenant');
+    if (!/^\S+@\S+\.\S+$/.test(this.email().trim())) local['email'] = this.i18n.translate('auth.needEmail');
+    if (!this.password()) local['password'] = this.i18n.translate('auth.needPassword');
     this.errors.set(local);
     this.problem.set(null);
     if (Object.keys(local).length) return;
@@ -111,7 +81,7 @@ export class LoginPage {
       },
       error: (err: unknown) => {
         const p = toProblem(err);
-        this.problem.set(p.status === 401 ? { ...p, title: 'Email or password is not correct', detail: 'Check them and try again.' } : p);
+        this.problem.set(p.status === 401 ? { ...p, title: this.i18n.translate('auth.wrong'), detail: this.i18n.translate('auth.wrongDetail') } : p);
         this.errors.set(fieldErrors(p));
         this.busy.set(false);
       },

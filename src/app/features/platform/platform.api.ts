@@ -3,6 +3,7 @@ import { Observable, map } from 'rxjs';
 import { OperatorSession } from '../../core/auth/auth.store';
 import { PlatformTokens } from '../../core/auth/platform-session.store';
 import { ApiClient, Page } from '../../core/http/api-client';
+import type { Tone } from '../../shared/ui';
 
 // Operator console API (backend: internal/platform/auth/platform_admin.go for sign-in,
 // internal/modules/core/platform_accounts.go and provision.go for accounts). Every call is marked
@@ -38,6 +39,14 @@ export interface TenantSummary {
   status: 'trial' | 'active' | 'suspended' | 'cancelled' | 'purged';
   created_at: string;
 }
+
+export const STATUS_TONE: Record<TenantSummary['status'], Tone> = {
+  trial: 'info',
+  active: 'success',
+  suspended: 'warning',
+  cancelled: 'neutral',
+  purged: 'neutral',
+};
 
 /** GET /platform/tenants/{id} (core.TenantDetail). */
 export interface TenantDetail extends TenantSummary {
@@ -350,6 +359,10 @@ export class PlatformApi {
   }
 
   /** "Manage account": a tenant session for the account's super admin user (ADR-0032). */
+  addOperator(body: { full_name: string; email: string; password: string }): Observable<{ id: string; email: string; full_name: string }> {
+    return this.api.post('/platform/admins', body, { platform: true, silent: true });
+  }
+
   startSession(tenantId: string): Observable<OperatorSession> {
     return this.api.post<OperatorSession>(`/platform/tenants/${tenantId}/session`, { reason: 'manage account' }, { platform: true, silent: true });
   }

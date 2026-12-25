@@ -66,8 +66,8 @@ export interface GridSort {
         </ng-template>
         <ng-template #body let-row>
           <tr class="row" tabindex="0" (click)="rowClick.emit(row)" (keydown.enter)="rowClick.emit(row)">
-            @for (c of columns(); track c.field) {
-              <td [class.num]="isNum(c)">
+            @for (c of columns(); track c.field; let first = $first) {
+              <td [class.num]="isNum(c)" [class.lead]="first && !isNum(c)">
                 @if (c.type === 'badge') {
                   @if (cell(row, c)) {<erp-badge [tone]="c.tone ? c.tone(row) : 'neutral'">{{ cell(row, c) }}</erp-badge>}
                 } @else {
@@ -96,6 +96,9 @@ export interface GridSort {
     .row {
       cursor: pointer;
     }
+    .lead {
+      font-weight: 550;
+    }
     .num {
       text-align: end;
       font-variant-numeric: tabular-nums;
@@ -104,9 +107,9 @@ export interface GridSort {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: var(--sp-2) var(--sp-3);
+      padding: 9px 14px;
       color: var(--text-muted);
-      font-size: 12px;
+      font-size: 12.5px;
       border-top: 1px solid var(--border);
     }
   `,

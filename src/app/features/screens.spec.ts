@@ -78,7 +78,7 @@ describe('screens render', () => {
     const f = await render(LoginPage);
     const el: HTMLElement = f.nativeElement;
     expect(el.querySelectorAll('input').length).toBeGreaterThanOrEqual(3);
-    (el.querySelector('button[type=submit], button') as HTMLButtonElement).click();
+    (el.querySelector('button[type=submit]') as HTMLButtonElement).click();
     await f.whenStable();
     expect(el.querySelector('[role=alert]')).not.toBeNull();
     ctrl.verify();

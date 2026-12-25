@@ -10,8 +10,10 @@ import { LanguageService } from '../i18n/language.service';
 import { ApiClient } from '../http/api-client';
 import { ShortcutService } from '../shortcuts/shortcut.service';
 import { ThemeService } from '../theme/theme.service';
+import { IconComponent, IconName } from '../../shared/ui/icon';
 import { CommandPaletteComponent } from './command-palette';
-import { NavGroup, navGroupKey, navItemKey, visibleNav } from './nav';
+import { NavGroup, bySub, navForTrade, navGroupKey, navItemKey, navSlug, navSubKey, visibleNav } from './nav';
+import { MODULE_ICON, screenIcon } from './nav-icons';
 
 interface AppNotification {
   id: string;
@@ -22,88 +24,101 @@ interface AppNotification {
   created_at: string;
 }
 
-const HIDDEN_KEY = 'erp.sidebar.collapsed';
-const OPEN_KEY = 'erp.nav.open';
+const SLIM_KEY = 'erp.sidebar.collapsed';
+/** A window that gets the focus back asks for the user's modules again, at most this often. */
+const RECHECK_MS = 15_000;
 
-function readOpen(): string[] {
-  try {
-    const v = JSON.parse(localStorage.getItem(OPEN_KEY) ?? '[]');
-    return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : [];
-  } catch {
-    return [];
+/** "+ New" in the top bar: the records people make all day. */
+const CREATES: { key: string; route: string; icon: IconName; permission: string }[] = [
+  { key: 'newSale', route: '/sales/quick', icon: 'bag', permission: 'sales.quick_sale.post' },
+  { key: 'newPayment', route: '/credit/receive', icon: 'cash', permission: 'acct.receipt.post' },
+  { key: 'newPurchase', route: '/purchase/quick', icon: 'truck', permission: 'purchase.quick_purchase.create' },
+  { key: 'newExpense', route: '/accounts/expenses/new', icon: 'card', permission: 'acct.expense.create' },
+  { key: 'newItem', route: '/items/new', icon: 'box', permission: 'inventory.item.create' },
+  { key: 'newCustomer', route: '/parties/customers/new', icon: 'users', permission: 'core.party.create' },
+  { key: 'newVendor', route: '/parties/vendors/new', icon: 'store', permission: 'core.party.create' },
+];
+
+/** The menu entry whose route matches the URL best (longest prefix). */
+function bestMatch(groups: NavGroup[], url: string): { label: string; route: string } | null {
+  const path = url.split(/[?#]/)[0];
+  let best: { label: string; route: string } | null = null;
+  for (const g of groups) {
+    if (path === `/menu/${navSlug(g)}`) return { label: g.label, route: path };
+    for (const i of g.items) {
+      if ((path === i.route || path.startsWith(i.route + '/')) && (!best || i.route.length > best.route.length)) {
+        best = { label: g.label, route: i.route };
+      }
+    }
   }
+  return best;
 }
 
 /** The group whose entry matches the URL best (longest route prefix), if any. */
 export function activeGroup(groups: NavGroup[], url: string): string | null {
-  const path = url.split(/[?#]/)[0];
-  let best: { label: string; len: number } | null = null;
-  for (const g of groups) {
-    for (const i of g.items) {
-      if ((path === i.route || path.startsWith(i.route + '/')) && (!best || i.route.length > best.len)) {
-        best = { label: g.label, len: i.route.length };
-      }
-    }
-  }
-  return best?.label ?? null;
+  return bestMatch(groups, url)?.label ?? null;
 }
 
 /**
- * App shell: the sidebar (sections that open into their screens; a section with one screen is a
- * plain link), the top bar, the command palette, notifications and the routed page. In super admin
- * mode (ADR-0032) a strip above the top bar says whose account is open and leads back to the console.
+ * App shell: a rail with the modules the company has, a menu with the screens of the module being
+ * looked at, the top bar, the command palette and the routed page. In super admin mode (ADR-0032)
+ * a strip above the top bar says whose account is open and leads back to the console.
  */
 @Component({
   selector: 'erp-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, TranslocoPipe, CommandPaletteComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, TranslocoPipe, CommandPaletteComponent, IconComponent],
+  host: { '(document:click)': 'away($event)', '(document:keydown.escape)': 'open.set(null)', '(window:focus)': 'recheck()' },
   template: `
     <a class="skip" href="#main">{{ 'shell.skip' | transloco }}</a>
-    <div class="shell" [class.hidden]="hidden()" [class.drawer-open]="drawer()">
-      <aside [attr.aria-label]="'shell.mainNav' | transloco">
-        <div class="brand">
-          <span class="mark" aria-hidden="true">{{ tenantMark() }}</span>
-          <span class="names">
-            <span class="tenant">{{ auth.me()?.tenant?.name || 'ERP' }}</span>
-            @if (ctx.company(); as c) {
-              @if (c.name !== auth.me()?.tenant?.name) {
-                <span class="company">{{ c.name }}</span>
-              }
-            }
-          </span>
-        </div>
-        <nav>
+    <div class="shell" [class.slim]="slim()" [class.drawer-open]="drawer()">
+      <aside [attr.aria-label]="'shell.mainNav' | transloco" [class.peek]="peek()" [class.docked]="docked()" (mouseleave)="peek.set(false)">
+        <nav class="rail">
+          <a class="mark" routerLink="/home" [title]="auth.me()?.tenant?.name ?? 'ERP'" (click)="leaveMenu()">
+            <span aria-hidden="true">{{ tenantMark() }}</span>
+            <span class="sr-only">{{ auth.me()?.tenant?.name || 'ERP' }}</span>
+          </a>
           @for (g of groups(); track g.label) {
             @if (g.items.length === 1) {
-              @let only = g.items[0];
-              <a class="top" [routerLink]="only.route" routerLinkActive="active" (click)="drawer.set(false)">{{ itemKey(only) | transloco }}</a>
+              <a class="mod" [routerLink]="g.items[0].route" [class.on]="current() === g.label" [class.look]="shown()?.label === g.label" (click)="leaveMenu()">
+                <erp-icon [name]="icon(g)" [size]="21" /><span>{{ groupKey(g) | transloco }}</span>
+              </a>
             } @else {
-              @let section = groupKey(g) | transloco;
-              @let open = isOpen(g.label);
-              <div class="section" [class.current]="current() === g.label">
-                <button
-                  type="button"
-                  class="head"
-                  [attr.aria-expanded]="open"
-                  [attr.aria-controls]="'nav-' + g.label"
-                  (click)="toggleGroup(g.label)"
-                >
-                  <span>{{ section }}</span>
-                  <span class="chev" [class.open]="open" aria-hidden="true"></span>
-                </button>
-                @if (open) {
-                  <ul class="items" [id]="'nav-' + g.label">
-                    @for (item of g.items; track item.route) {
-                      <li>
-                        <a [routerLink]="item.route" routerLinkActive="active" (click)="drawer.set(false)">{{ itemKey(item) | transloco }}</a>
-                      </li>
-                    }
-                  </ul>
-                }
-              </div>
+              <button
+                type="button"
+                class="mod"
+                [class.on]="current() === g.label"
+                [class.look]="shown()?.label === g.label"
+                [attr.aria-expanded]="shown()?.label === g.label && (docked() || peek())"
+                aria-controls="erp-module-menu"
+                (click)="look(g.label)"
+              >
+                <erp-icon [name]="icon(g)" [size]="21" /><span>{{ groupKey(g) | transloco }}</span>
+              </button>
             }
           }
+          <button type="button" class="fold" (click)="toggleSidebar()" [attr.aria-label]="(slim() ? 'shell.showMenu' : 'shell.hideMenu') | transloco">
+            <erp-icon class="flip" [name]="slim() ? 'right' : 'left'" />
+          </button>
         </nav>
+        @if (shown(); as g) {
+          @if (g.items.length > 1) {
+            <div class="menu" id="erp-module-menu" role="navigation" [attr.aria-label]="groupKey(g) | transloco">
+              <h2>{{ groupKey(g) | transloco }}</h2>
+              <a [routerLink]="['/menu', slug(g)]" routerLinkActive="active" (click)="leaveMenu()"><erp-icon name="grid" [size]="17" /><span>{{ 'shell.overview' | transloco }}</span></a>
+              @for (s of menu(); track s.sub) {
+                @if (s.sub) {
+                  <h3>{{ subKey(s.sub) | transloco }}</h3>
+                }
+                @for (item of s.items; track item.route) {
+                  <a [routerLink]="item.route" [class.active]="activeRoute() === item.route" [attr.aria-current]="activeRoute() === item.route ? 'page' : null" (click)="leaveMenu()">
+                    <erp-icon [name]="itemIcon(item.route)" [size]="17" /><span>{{ itemKey(item) | transloco }}</span>
+                  </a>
+                }
+              }
+            </div>
+          }
+        }
       </aside>
       <div class="scrim" (click)="drawer.set(false)"></div>
 
@@ -116,22 +131,20 @@ export function activeGroup(groups: NavGroup[], url: string): string | null {
           </div>
         }
         <header class="topbar">
-          <button
-            type="button"
-            class="icon-btn"
-            (click)="toggleSidebar()"
-            [attr.aria-label]="(hidden() ? 'shell.showMenu' : 'shell.hideMenu') | transloco"
-            [attr.aria-expanded]="!hidden()"
-          >
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12" /></svg>
+          <button type="button" class="icon-btn burger" (click)="drawer.set(true)" [attr.aria-label]="'shell.showMenu' | transloco" [attr.aria-expanded]="drawer()">
+            <erp-icon name="menu" [size]="20" />
           </button>
           <div class="ctx">
-            <label class="sr-only" for="erp-company">{{ 'shell.company' | transloco }}</label>
-            <select id="erp-company" class="erp-control compact" [value]="ctx.companyId() ?? ''" (change)="switchCompany($any($event.target).value)">
-              @for (c of ctx.companies(); track c.id) {
-                <option [value]="c.id" [selected]="c.id === ctx.companyId()">{{ c.name }}</option>
-              }
-            </select>
+            @if (ctx.companies().length > 1) {
+              <label class="sr-only" for="erp-company">{{ 'shell.company' | transloco }}</label>
+              <select id="erp-company" class="erp-control compact" [value]="ctx.companyId() ?? ''" (change)="switchCompany($any($event.target).value)">
+                @for (c of ctx.companies(); track c.id) {
+                  <option [value]="c.id" [selected]="c.id === ctx.companyId()">{{ c.name }}</option>
+                }
+              </select>
+            } @else {
+              <strong class="where">{{ ctx.company()?.name ?? auth.me()?.tenant?.name }}</strong>
+            }
             @if (ctx.branches().length > 1) {
               <label class="sr-only" for="erp-branch">{{ 'shell.branch' | transloco }}</label>
               <select id="erp-branch" class="erp-control compact" [value]="ctx.branchId()" (change)="ctx.setBranch($any($event.target).value)">
@@ -142,38 +155,33 @@ export function activeGroup(groups: NavGroup[], url: string): string | null {
             }
           </div>
           <button type="button" class="search" (click)="palette.set(true)" [attr.aria-label]="'shell.openPalette' | transloco">
-            <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5" /><path d="M10.5 10.5 14 14" /></svg>
+            <erp-icon name="search" [size]="16" />
             <span class="search-text">{{ 'shell.searchJump' | transloco }}</span>
             <kbd>Ctrl K</kbd>
           </button>
           <div class="right">
-            <label class="sr-only" for="erp-lang">{{ 'lang.label' | transloco }}</label>
-            <select id="erp-lang" class="erp-control compact lang" [value]="language.lang()" (change)="setLang($any($event.target).value)">
-              @for (l of languages; track l.id) {
-                <option [value]="l.id" [selected]="l.id === language.lang()">{{ l.label }}</option>
-              }
-            </select>
-            <button type="button" class="icon-btn" (click)="theme.toggle()" [attr.aria-label]="(theme.mode() === 'dark' ? 'shell.lightTheme' : 'shell.darkTheme') | transloco">
-              @if (theme.mode() === 'dark') {
-                <svg viewBox="0 0 16 16" aria-hidden="true">
-                  <circle cx="8" cy="8" r="3" />
-                  <path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1" />
-                </svg>
-              } @else {
-                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.5A5.5 5.5 0 0 1 6.5 2.5a5.5 5.5 0 1 0 7 7Z" /></svg>
-              }
-            </button>
-            <div class="menu">
-              <button type="button" class="icon-btn" (click)="toggleNotifications()" [attr.aria-expanded]="notifOpen()" [attr.aria-label]="'shell.notifications' | transloco">
-                <svg viewBox="0 0 16 16" aria-hidden="true">
-                  <path d="M4 11V7a4 4 0 0 1 8 0v4l1.2 1.5H2.8L4 11Z" />
-                  <path d="M6.5 14a1.5 1.5 0 0 0 3 0" />
-                </svg>
+            @if (creates().length) {
+              <div class="menu-box">
+                <button type="button" class="new" (click)="toggle('new')" [attr.aria-expanded]="open() === 'new'" aria-haspopup="menu">
+                  <erp-icon name="plus" [size]="16" /><span>{{ 'shell.create' | transloco }}</span>
+                </button>
+                @if (open() === 'new') {
+                  <div class="dropdown" role="menu" [attr.aria-label]="'shell.quickActions' | transloco">
+                    @for (c of creates(); track c.route) {
+                      <a role="menuitem" [routerLink]="c.route" (click)="open.set(null)"><erp-icon [name]="c.icon" [size]="16" />{{ 'shell.' + c.key | transloco }}</a>
+                    }
+                  </div>
+                }
+              </div>
+            }
+            <div class="menu-box">
+              <button type="button" class="icon-btn" (click)="toggle('notif')" [attr.aria-expanded]="open() === 'notif'" [attr.aria-label]="'shell.notifications' | transloco">
+                <erp-icon name="bell" />
                 @if (unread() > 0) {
                   <span class="dot">{{ unread() }}</span>
                 }
               </button>
-              @if (notifOpen()) {
+              @if (open() === 'notif') {
                 <div class="dropdown wide" role="region" [attr.aria-label]="'shell.notifications' | transloco">
                   @for (n of notifications(); track n.id) {
                     <button type="button" class="notif" [class.unread]="!n.read_at" (click)="markRead(n)">
@@ -188,16 +196,25 @@ export function activeGroup(groups: NavGroup[], url: string): string | null {
                 </div>
               }
             </div>
-            <div class="menu">
-              <button type="button" class="user" (click)="userOpen.set(!userOpen())" [attr.aria-expanded]="userOpen()">
-                <span class="avatar" aria-hidden="true">{{ initials() }}</span>
-                <span class="uname">{{ auth.me()?.user?.full_name }}</span>
-              </button>
-              @if (userOpen()) {
-                <div class="dropdown" role="menu">
-                  <p class="none">{{ auth.me()?.user?.email }}</p>
-                  <button type="button" role="menuitem" (click)="auth.logout()">
-                    {{ (auth.operatorAccount() ? 'shell.backToConsole' : 'shell.signOut') | transloco }}
+            <div class="menu-box">
+              <button type="button" class="face" (click)="toggle('user')" [attr.aria-expanded]="open() === 'user'" [attr.aria-label]="('shell.account' | transloco) + ': ' + (auth.me()?.user?.full_name ?? '')">{{ initials() }}</button>
+              @if (open() === 'user') {
+                <div class="dropdown user">
+                  <p class="who">
+                    <strong>{{ auth.me()?.user?.full_name }}</strong>
+                    <span>{{ auth.me()?.user?.email }}</span>
+                  </p>
+                  <div class="seg" role="group" [attr.aria-label]="'shell.theme' | transloco">
+                    <button type="button" [attr.aria-pressed]="theme.mode() === 'light'" (click)="theme.mode.set('light')">{{ 'shell.light' | transloco }}</button>
+                    <button type="button" [attr.aria-pressed]="theme.mode() === 'dark'" (click)="theme.mode.set('dark')">{{ 'shell.dark' | transloco }}</button>
+                  </div>
+                  <div class="seg" role="group" [attr.aria-label]="'shell.language' | transloco">
+                    @for (l of languages; track l.id) {
+                      <button type="button" [attr.data-lang]="l.id" [attr.aria-pressed]="l.id === language.lang()" (click)="setLang(l.id)">{{ l.label }}</button>
+                    }
+                  </div>
+                  <button type="button" class="line" (click)="auth.logout()">
+                    <erp-icon class="flip" name="out" [size]="16" />{{ (auth.operatorAccount() ? 'shell.backToConsole' : 'shell.signOut') | transloco }}
                   </button>
                 </div>
               }
@@ -205,7 +222,7 @@ export function activeGroup(groups: NavGroup[], url: string): string | null {
           </div>
         </header>
         <main id="main" tabindex="-1">
-          <router-outlet />
+          <div class="page"><router-outlet /></div>
         </main>
       </div>
     </div>
@@ -221,21 +238,26 @@ export class ShellComponent {
   protected readonly languages = LANGUAGES;
   protected readonly itemKey = navItemKey;
   protected readonly groupKey = navGroupKey;
+  protected readonly subKey = navSubKey;
+  protected readonly slug = navSlug;
+  protected readonly itemIcon = screenIcon;
   private readonly api = inject(ApiClient);
   private readonly router = inject(Router);
   private readonly shortcuts = inject(ShortcutService);
 
-  /** Desktop: the sidebar is put away. Narrow screens use the drawer instead. */
-  protected readonly hidden = signal(localStorage.getItem(HIDDEN_KEY) === '1');
-  /** Narrow screens: the sidebar slides over the page. */
+  /** Wide screens: only the rail stays; the menu opens over the page. */
+  protected readonly slim = signal(localStorage.getItem(SLIM_KEY) === '1');
+  /** Narrow screens: rail and menu slide over the page. */
   protected readonly drawer = signal(false);
+  /** The menu is open over the page. */
+  protected readonly peek = signal(false);
   protected readonly palette = signal(false);
-  protected readonly userOpen = signal(false);
-  protected readonly notifOpen = signal(false);
+  protected readonly open = signal<'new' | 'notif' | 'user' | null>(null);
   protected readonly notifications = signal<AppNotification[]>([]);
   protected readonly unread = computed(() => this.notifications().filter((n) => !n.read_at).length);
 
   protected readonly groups = computed(() => visibleNav((p) => this.auth.can(p)));
+  protected readonly creates = computed(() => CREATES.filter((c) => this.auth.can(c.permission)));
   private readonly url = toSignal(
     this.router.events.pipe(
       filter((e): e is NavigationEnd => e instanceof NavigationEnd),
@@ -243,9 +265,27 @@ export class ShellComponent {
     ),
     { initialValue: this.router.url },
   );
-  /** The section holding the page on screen. */
-  protected readonly current = computed(() => activeGroup(this.groups(), this.url()));
-  private readonly opened = signal<string[]>(readOpen());
+  private readonly match = computed(() => bestMatch(this.groups(), this.url()));
+  /** The module holding the page on screen, and the menu entry of that page. */
+  protected readonly current = computed(() => this.match()?.label ?? null);
+  protected readonly activeRoute = computed(() => this.match()?.route ?? '');
+  /** The module picked on the rail; its menu shows before any of its pages is opened. */
+  private readonly picked = signal<string | null>(null);
+  protected readonly shown = computed(() => {
+    const label = this.picked() ?? this.current();
+    return this.groups().find((g) => g.label === label) ?? null;
+  });
+  /** The menu has its own column when the page belongs to a module with several screens. */
+  protected readonly docked = computed(() => {
+    const here = this.groups().find((g) => g.label === this.current());
+    return !this.slim() && !!here && here.items.length > 1;
+  });
+  /** The module's screens for this trade, and always the one that is open. */
+  protected readonly menu = computed(() => {
+    const industry = this.ctx.industry();
+    return bySub((this.shown()?.items ?? []).filter((i) => navForTrade(i, industry) || i.route === this.activeRoute()));
+  });
+  private checkedAt = Date.now();
 
   protected readonly tenantMark = computed(() => initialsOf(this.auth.me()?.tenant?.name ?? 'ERP'));
   protected readonly initials = computed(() => initialsOf(this.auth.me()?.user.full_name ?? '?'));
@@ -260,30 +300,54 @@ export class ShellComponent {
     effect(() => {
       if (this.ctx.companyId()) this.ctx.loadBranches();
     });
-    // The section of the page on screen is always open.
-    effect(() => {
-      const g = this.current();
-      if (g && !this.opened().includes(g)) this.opened.update((list) => [...list, g]);
-    });
     this.router.events
       .pipe(
         filter((e) => e instanceof NavigationEnd),
         takeUntilDestroyed(),
       )
       .subscribe(() => {
-        this.userOpen.set(false);
-        this.notifOpen.set(false);
+        this.open.set(null);
+        this.picked.set(null);
       });
     this.loadNotifications();
   }
 
-  protected isOpen(label: string): boolean {
-    return this.opened().includes(label);
+  protected icon(g: NavGroup): IconName {
+    return MODULE_ICON[g.label] ?? 'grid';
   }
 
-  protected toggleGroup(label: string): void {
-    this.opened.update((list) => (list.includes(label) ? list.filter((l) => l !== label) : [...list, label]));
-    localStorage.setItem(OPEN_KEY, JSON.stringify(this.opened()));
+  /** Shows a module's menu; a second click on the same module closes a menu that lies over the page. */
+  protected look(label: string): void {
+    const again = this.shown()?.label === label;
+    this.picked.set(label);
+    if (!this.docked()) this.peek.set(!(this.peek() && again));
+  }
+
+  /** A menu entry was chosen: put away whatever lies over the page. */
+  protected leaveMenu(): void {
+    this.drawer.set(false);
+    this.peek.set(false);
+    this.picked.set(null);
+  }
+
+  protected toggle(which: 'new' | 'notif' | 'user'): void {
+    this.open.update((o) => (o === which ? null : which));
+    if (this.open() === 'notif') this.loadNotifications();
+  }
+
+  protected away(e: MouseEvent): void {
+    const el = e.target as HTMLElement;
+    if (this.open() && !el.closest?.('.menu-box')) this.open.set(null);
+  }
+
+  /**
+   * The super admin may have switched a module on or off meanwhile. /auth/me says which modules
+   * the company has, so the menu, the guards and the buttons follow without a new sign-in.
+   */
+  protected recheck(): void {
+    if (Date.now() - this.checkedAt < RECHECK_MS || !this.auth.isAuthenticated()) return;
+    this.checkedAt = Date.now();
+    this.auth.loadMe().subscribe({ error: () => undefined });
   }
 
   protected setLang(id: string): void {
@@ -295,8 +359,9 @@ export class ShellComponent {
       this.drawer.update((d) => !d);
       return;
     }
-    this.hidden.update((c) => !c);
-    localStorage.setItem(HIDDEN_KEY, this.hidden() ? '1' : '0');
+    this.slim.update((c) => !c);
+    this.peek.set(false);
+    localStorage.setItem(SLIM_KEY, this.slim() ? '1' : '0');
   }
 
   protected switchCompany(id: string): void {
@@ -304,11 +369,6 @@ export class ShellComponent {
     // Every screen holds company data: go home so nothing from the old company stays on screen.
     void this.router.navigateByUrl('/home');
     this.loadNotifications();
-  }
-
-  protected toggleNotifications(): void {
-    this.notifOpen.update((o) => !o);
-    if (this.notifOpen()) this.loadNotifications();
   }
 
   protected markRead(n: AppNotification): void {

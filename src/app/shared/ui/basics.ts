@@ -1,5 +1,7 @@
 import { ChangeDetectionStrategy, Component, booleanAttribute, computed, input, output } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { ProblemDetails } from '../../core/errors/problem';
+import { IconComponent } from './icon';
 
 /** Button. Use on a native element: `<button erp-button variant="primary">Save</button>`. */
 @Component({
@@ -22,26 +24,26 @@ import { ProblemDetails } from '../../core/errors/problem';
       align-items: center;
       justify-content: center;
       gap: var(--sp-2);
-      height: 36px;
-      padding: 0 var(--sp-4);
+      height: var(--control-h);
+      padding: 0 14px;
       border-radius: var(--r-md);
       border: 1px solid transparent;
       font: inherit;
-      font-weight: 500;
+      font-weight: 550;
       cursor: pointer;
       white-space: nowrap;
       text-decoration: none;
       transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
     }
     :host(.sm) {
-      height: 32px;
-      padding: 0 var(--sp-3);
+      height: 30px;
+      padding: 0 10px;
       font-size: 13px;
     }
     :host(.lg) {
-      height: 48px;
-      padding: 0 var(--sp-6);
-      font-size: 16px;
+      height: 44px;
+      padding: 0 var(--sp-5);
+      font-size: 15px;
     }
     :host(.primary) {
       background: var(--brand-500);
@@ -104,7 +106,12 @@ export class ButtonComponent {
   template: `
     @if (title()) {
       <header>
-        <h2>{{ title() }}</h2>
+        <div>
+          <h2>{{ title() }}</h2>
+          @if (subtitle()) {
+            <p>{{ subtitle() }}</p>
+          }
+        </div>
         <div class="actions"><ng-content select="[card-actions]" /></div>
       </header>
     }
@@ -116,20 +123,33 @@ export class ButtonComponent {
       background: var(--surface);
       border: 1px solid var(--border);
       border-radius: var(--r-lg);
-      box-shadow: var(--shadow-1);
     }
     header {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: space-between;
-      padding: var(--sp-3) var(--sp-4);
+      gap: var(--sp-2) var(--sp-3);
+      min-height: 46px;
+      padding: 7px var(--sp-4);
       border-bottom: 1px solid var(--border);
     }
     h2 {
       margin: 0;
-      font-size: 16px;
-      line-height: 24px;
-      font-weight: 500;
+      font-size: 14.5px;
+      line-height: 20px;
+      font-weight: 600;
+    }
+    p {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--text-muted);
+    }
+    .actions {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--sp-2);
     }
     .body {
       padding: var(--sp-4);
@@ -141,6 +161,8 @@ export class ButtonComponent {
 })
 export class CardComponent {
   readonly title = input('');
+  /** One line under the title: what the section is for. */
+  readonly subtitle = input('');
   readonly flush = input(false);
 }
 
@@ -157,11 +179,11 @@ export type Tone = 'neutral' | 'success' | 'warning' | 'danger' | 'info' | 'bran
       display: inline-flex;
       align-items: center;
       gap: var(--sp-1);
-      padding: 0 var(--sp-2);
-      height: 22px;
-      border-radius: var(--r-full);
-      font-size: 12px;
-      font-weight: 500;
+      padding: 0 7px;
+      height: 21px;
+      border-radius: var(--r-sm);
+      font-size: 12.5px;
+      font-weight: 550;
       background: var(--surface-2);
       color: var(--text-muted);
       white-space: nowrap;
@@ -334,13 +356,20 @@ export class ErrorStateComponent {
   readonly retry = output<void>();
 }
 
-/** Page header: title, optional subtitle and an actions slot. */
+/**
+ * Page header: an optional way back, the title, a badge slot beside it, one line of help and the
+ * actions. `back` is the list a record belongs to, `backLabel` its name.
+ */
 @Component({
   selector: 'erp-page-header',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [RouterLink, IconComponent],
   template: `
-    <div>
-      <h1>{{ title() }}</h1>
+    <div class="text">
+      @if (back()) {
+        <a class="back" [routerLink]="back()"><erp-icon class="flip" name="left" [size]="15" />{{ backLabel() }}</a>
+      }
+      <h1>{{ title() }}<ng-content select="[header-badge]" /></h1>
       @if (subtitle()) {
         <p>{{ subtitle() }}</p>
       }
@@ -350,20 +379,37 @@ export class ErrorStateComponent {
   styles: `
     :host {
       display: flex;
-      align-items: flex-start;
+      align-items: flex-end;
       justify-content: space-between;
-      gap: var(--sp-4);
-      margin-bottom: var(--sp-4);
+      gap: var(--sp-3) var(--sp-4);
+      margin-bottom: 18px;
       flex-wrap: wrap;
     }
+    .text {
+      min-width: 0;
+    }
+    .back {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      margin-bottom: 2px;
+      color: var(--brand-500);
+      font-weight: 550;
+      text-decoration: none;
+    }
+    .back:hover {
+      text-decoration: underline;
+    }
     h1 {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
       margin: 0;
-      font-size: 20px;
-      line-height: 28px;
-      font-weight: 600;
     }
     p {
-      margin: 0;
+      margin: 2px 0 0;
+      max-width: 90ch;
       color: var(--text-muted);
     }
     .actions {
@@ -377,7 +423,108 @@ export class ErrorStateComponent {
 export class PageHeaderComponent {
   readonly title = input.required<string>();
   readonly subtitle = input('');
+  readonly back = input<string | unknown[] | null>(null);
+  readonly backLabel = input('');
 }
+
+/**
+ * One part of a form: its name and purpose on the left, the fields on the right (stacked on narrow
+ * screens). Put several inside one flush erp-card.
+ */
+@Component({
+  selector: 'erp-form-section',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="about">
+      <h2>{{ title() }}</h2>
+      @if (help()) {
+        <p>{{ help() }}</p>
+      }
+    </div>
+    <div class="fields" [class.wide]="wide()"><ng-content /></div>
+  `,
+  styles: `
+    :host {
+      display: grid;
+      grid-template-columns: 220px minmax(0, 1fr);
+      gap: var(--sp-4) var(--sp-8);
+      padding: 20px;
+      border-block-end: 1px solid var(--border);
+    }
+    :host(:last-child) {
+      border-block-end: 0;
+    }
+    h2 {
+      margin: 0;
+      font-size: 14.5px;
+      font-weight: 600;
+    }
+    p {
+      margin: 3px 0 0;
+      font-size: 12.5px;
+      line-height: 18px;
+      color: var(--text-muted);
+    }
+    .fields {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+      gap: 14px 16px;
+      align-items: start;
+      max-width: 760px;
+    }
+    .fields.wide {
+      grid-template-columns: minmax(0, 1fr);
+      max-width: none;
+    }
+    .fields ::ng-deep > .full {
+      grid-column: 1 / -1;
+    }
+    @media (max-width: 900px) {
+      :host {
+        grid-template-columns: minmax(0, 1fr);
+        padding: 16px;
+      }
+    }
+  `,
+})
+export class FormSectionComponent {
+  readonly title = input.required<string>();
+  readonly help = input('');
+  /** One column over the full width: line grids and tables. */
+  readonly wide = input(false, { transform: booleanAttribute });
+}
+
+/** The buttons of a form, always in reach at the bottom of the page. Main action last. */
+@Component({
+  selector: 'erp-form-actions',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="info"><ng-content select="[form-info]" /></div>
+    <ng-content />
+  `,
+  styles: `
+    :host {
+      position: sticky;
+      z-index: 20;
+      bottom: calc(var(--page-pad-b, 0px) * -1);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--sp-2);
+      margin-block-start: var(--sp-4);
+      padding: 10px 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--r-lg);
+      box-shadow: 0 -4px 14px rgb(16 26 52 / 0.06);
+    }
+    .info {
+      margin-inline-end: auto;
+      color: var(--text-muted);
+    }
+  `,
+})
+export class FormActionsComponent {}
 
 /** Status stepper for document screens: draft → submitted → approved → posted. */
 @Component({
@@ -477,7 +624,9 @@ export interface TabItem {
       background: none;
       color: var(--text-muted);
       font: inherit;
-      padding: var(--sp-2) var(--sp-3);
+      font-weight: 550;
+      padding: 9px var(--sp-3);
+      margin-bottom: -1px;
       border-bottom: 2px solid transparent;
       cursor: pointer;
       white-space: nowrap;
@@ -485,7 +634,6 @@ export interface TabItem {
     button.active {
       color: var(--brand-500);
       border-bottom-color: var(--brand-500);
-      font-weight: 600;
     }
   `,
 })

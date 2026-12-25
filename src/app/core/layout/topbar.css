@@ -1,6 +1,7 @@
-/* Top bar, menus and the super admin strip of the shell (shell.css holds the layout and the sidebar). */
+/* Top bar, its menus, the super admin strip and the page area (shell.css holds rail and menu). */
 .main {
   display: flex;
+  flex: 1;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
@@ -10,19 +11,11 @@
   align-items: center;
   gap: var(--sp-3);
   flex: none;
-  padding: 6px var(--sp-4);
-  background: var(--text);
-  color: var(--surface);
+  padding: 7px clamp(12px, 1.8vw, 28px);
+  background: #f3b14b;
+  color: #2a1a00;
   font-size: 13px;
-}
-.operator strong {
-  padding: 1px 8px;
-  border: 1px solid color-mix(in srgb, var(--surface) 40%, transparent);
-  border-radius: var(--r-full);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+  font-weight: 550;
 }
 .operator span {
   min-width: 0;
@@ -31,193 +24,275 @@
   white-space: nowrap;
 }
 .operator button {
-  margin-inline-start: auto;
   flex: none;
-  border: 1px solid color-mix(in srgb, var(--surface) 45%, transparent);
+  margin-inline-start: auto;
+  padding: 0;
+  border: 0;
   background: none;
   color: inherit;
   font: inherit;
-  font-weight: 600;
-  padding: 3px 10px;
-  border-radius: var(--r-md);
+  font-weight: 650;
+  text-decoration: underline;
   cursor: pointer;
-}
-.operator button:hover {
-  background: color-mix(in srgb, var(--surface) 12%, transparent);
 }
 .topbar {
   display: flex;
+  flex: none;
   align-items: center;
   gap: var(--sp-3);
   height: var(--topbar-h);
-  padding: 0 var(--sp-3);
+  padding: 0 clamp(12px, 1.8vw, 28px);
   background: var(--surface);
   border-bottom: 1px solid var(--border);
-  flex: none;
-}
-svg {
-  width: 16px;
-  height: 16px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  flex: none;
 }
 .ctx {
   display: flex;
+  align-items: center;
   gap: var(--sp-2);
+  min-width: 0;
 }
 .ctx select {
   width: auto;
-  max-width: 200px;
+  max-width: 220px;
+  font-weight: 550;
+}
+.where {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
 }
 .search {
-  flex: 1;
-  max-width: 400px;
   display: flex;
+  flex: 0 1 280px;
   align-items: center;
-  gap: var(--sp-2);
-  height: 32px;
-  padding: 0 10px;
+  gap: 9px;
+  height: 34px;
+  padding: 0 8px 0 11px;
   border: 1px solid var(--border);
-  border-radius: var(--r-md);
+  border-radius: 6px;
   background: var(--bg);
-  color: var(--text-muted);
-  cursor: pointer;
+  color: var(--text-disabled);
   font: inherit;
-  font-size: 13px;
+  cursor: pointer;
 }
 .search:hover {
   border-color: var(--border-strong);
 }
+.search-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .search kbd {
   margin-inline-start: auto;
-  font-family: inherit;
-  font-size: 11px;
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
   padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
   background: var(--surface);
+  white-space: nowrap;
+  opacity: 1;
 }
 .right {
-  margin-inline-start: auto;
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 6px;
+  margin-inline-start: auto;
+}
+.new {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--brand-500);
+  color: var(--on-brand);
+  font: inherit;
+  font-weight: 550;
+  cursor: pointer;
+}
+.new:hover {
+  background: var(--brand-600);
 }
 .icon-btn {
   position: relative;
   display: grid;
   place-items: center;
-  border: 0;
-  background: none;
   width: 34px;
   height: 34px;
-  border-radius: var(--r-md);
-  cursor: pointer;
+  border: 0;
+  border-radius: 8px;
+  background: none;
   color: var(--text-muted);
+  cursor: pointer;
 }
-.icon-btn:hover,
-.user:hover {
+.icon-btn:hover {
   background: var(--surface-2);
   color: var(--text);
+}
+.topbar .burger {
+  display: none;
 }
 .dot {
   position: absolute;
-  top: 3px;
-  inset-inline-end: 3px;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 3px;
-  border-radius: var(--r-full);
+  top: 2px;
+  inset-inline-end: 1px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
   background: var(--danger);
-  color: #fff;
-  font-size: 10px;
-  line-height: 15px;
+  color: var(--surface);
+  font-size: 10.5px;
+  line-height: 16px;
+  font-weight: 600;
   text-align: center;
 }
-.menu {
-  position: relative;
-}
-.user {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  border: 0;
-  background: none;
-  height: 34px;
-  padding: 0 var(--sp-2);
-  border-radius: var(--r-md);
-  cursor: pointer;
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
-}
-.avatar {
+.face {
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  color: var(--text);
-  font-size: 11px;
-  font-weight: 600;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--brand-50);
+  color: var(--brand-500);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.menu-box {
+  position: relative;
 }
 .dropdown {
   position: absolute;
   z-index: 60;
   inset-inline-end: 0;
-  top: calc(100% + 4px);
-  min-width: 200px;
+  top: calc(100% + 6px);
+  display: grid;
+  gap: 2px;
+  min-width: 210px;
+  padding: 6px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  box-shadow: var(--shadow-2);
-  padding: var(--sp-1);
+  border-radius: 10px;
+  box-shadow: var(--shadow-3);
 }
 .dropdown.wide {
-  width: 320px;
-  max-height: 360px;
+  width: min(340px, 86vw);
+  max-height: 400px;
   overflow: auto;
 }
-.dropdown button {
-  display: grid;
-  width: 100%;
-  text-align: start;
+.dropdown.user {
+  gap: 6px;
+  width: 250px;
+}
+.dropdown a,
+.line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
   border: 0;
+  border-radius: 6px;
   background: none;
-  padding: var(--sp-2) var(--sp-3);
-  border-radius: var(--r-sm);
-  cursor: pointer;
   color: var(--text);
   font: inherit;
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
 }
-.dropdown button:hover {
+.dropdown a:hover,
+.line:hover,
+.notif:hover {
   background: var(--surface-2);
 }
-.notif span {
-  color: var(--text-muted);
-  font-size: 12px;
+.dropdown .seg {
+  display: flex;
 }
-.notif.unread {
-  border-inline-start: 3px solid var(--brand-500);
+.dropdown .seg button {
+  flex: 1;
+  padding: 0 4px;
+}
+.who {
+  display: grid;
+  margin: 0;
+  padding: 6px 10px;
+}
+.who span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--text-disabled);
+}
+.notif {
+  display: grid;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.notif strong {
+  font-weight: 500;
+}
+.notif.unread strong {
+  color: var(--text);
+  font-weight: 600;
 }
 .none {
   margin: 0;
-  padding: var(--sp-2) var(--sp-3);
+  padding: 18px 10px;
   color: var(--text-muted);
-  font-size: 12px;
+  text-align: center;
 }
 main {
+  --page-pad-b: 40px;
   flex: 1;
   overflow: auto;
-  padding: var(--sp-5) var(--sp-6);
   outline: none;
 }
-.lang {
-  inline-size: auto;
+.page {
+  max-width: 1720px;
+  margin: 0 auto;
+  padding: 18px clamp(12px, 1.8vw, 28px) var(--page-pad-b);
+}
+@media (max-width: 900px) {
+  .topbar {
+    gap: var(--sp-2);
+  }
+  .topbar .burger {
+    display: grid;
+  }
+  .search {
+    flex: none;
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  .search-text,
+  .search kbd,
+  .new span,
+  .operator span {
+    display: none;
+  }
+  .new {
+    width: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  .ctx {
+    flex: 0 1 auto;
+  }
+  .ctx select,
+  .where {
+    max-width: 34vw;
+  }
 }

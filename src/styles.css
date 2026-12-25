@@ -1,4 +1,7 @@
 @import 'tailwindcss';
+@import '@fontsource-variable/ibm-plex-sans';
+@import '@fontsource/ibm-plex-sans-arabic/400.css';
+@import '@fontsource/ibm-plex-sans-arabic/600.css';
 @import './styles/tokens.css';
 
 /* Map design tokens into Tailwind theme so utilities like bg-surface work. */
@@ -32,11 +35,26 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font-family: Inter, 'Noto Naskh Arabic', 'Noto Nastaliq Urdu', system-ui, -apple-system, 'Segoe UI',
-    Roboto, sans-serif;
-  font-size: 14px;
-  line-height: 22px;
+  font-family: var(--font);
+  font-size: 13.5px;
+  line-height: 20px;
   -webkit-font-smoothing: antialiased;
+}
+
+h1 {
+  font-size: 21px;
+  line-height: 27px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+}
+
+::selection {
+  background: var(--brand-50);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
 }
 
 .num {
@@ -49,58 +67,226 @@ body {
   outline-offset: 2px;
 }
 
+/* ---- controls: every text box, date and select looks like this, native or PrimeNG ---- */
 .erp-control {
-  height: 36px;
+  height: var(--control-h);
   width: 100%;
   border: 1px solid var(--border-strong);
   border-radius: var(--r-md);
-  background: var(--surface);
+  background-color: var(--surface);
   color: var(--text);
-  padding: 0 var(--sp-3);
+  padding: 0 10px;
   font: inherit;
   transition: border-color var(--dur-fast) var(--ease);
 }
-.erp-control:hover {
-  border-color: var(--text-muted);
+textarea.erp-control {
+  height: auto;
+  min-height: 76px;
+  padding: 8px 10px;
+  line-height: 20px;
+  resize: vertical;
+}
+select.erp-control {
+  appearance: none;
+  padding-inline-end: 28px;
+  text-overflow: ellipsis;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2376839c' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-size: 16px;
+  background-position: right 7px center;
+}
+[dir='rtl'] select.erp-control {
+  background-position: left 7px center;
+}
+.erp-control::placeholder {
+  color: var(--text-disabled);
+}
+.erp-control:hover:not(:disabled) {
+  border-color: var(--text-disabled);
+}
+.erp-control:focus {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+  border-color: transparent;
 }
 .erp-control:disabled {
-  color: var(--text-disabled);
-  background: var(--surface-2);
+  color: var(--text-muted);
+  background-color: var(--sunk);
+  cursor: not-allowed;
 }
 .erp-control[aria-invalid='true'] {
   border-color: var(--danger);
 }
 .erp-control.compact {
   height: 32px;
-  padding: 0 var(--sp-2);
+  padding-inline-start: var(--sp-2);
+}
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--brand-500);
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex: none;
 }
 
+/* PrimeNG select and dialog in the same dress (the kit is only used through shared/ui). */
+.p-select.erp-select {
+  width: 100%;
+  height: var(--control-h);
+  align-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  box-shadow: none;
+}
+.p-select.erp-select.p-select-sm {
+  height: 32px;
+}
+.p-select.erp-select:not(.p-disabled):hover {
+  border-color: var(--text-disabled);
+}
+.p-select.erp-select:not(.p-disabled).p-focus {
+  outline: 2px solid var(--focus);
+  outline-offset: -1px;
+  border-color: transparent;
+}
+.p-select.erp-select.p-invalid {
+  border-color: var(--danger);
+}
+.p-select.erp-select.p-disabled {
+  background: var(--sunk);
+  opacity: 1;
+}
+.p-select.erp-select .p-select-label {
+  padding: 0 10px;
+  font-size: 13.5px;
+  line-height: 32px;
+  color: var(--text);
+}
+.p-select.erp-select .p-select-label.p-placeholder {
+  color: var(--text-disabled);
+}
+.p-select.erp-select .p-select-dropdown {
+  width: 28px;
+  color: var(--text-disabled);
+}
+.p-select-overlay.p-component {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-3);
+  color: var(--text);
+}
+.p-select-overlay .p-select-option {
+  padding: 7px 10px;
+  border-radius: var(--r-md);
+  font-size: 13.5px;
+  color: var(--text);
+}
+.p-select-overlay .p-select-option.p-focus {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.p-select-overlay .p-select-option.p-select-option-selected {
+  background: var(--brand-50);
+  color: var(--brand-500);
+  font-weight: 600;
+}
+.p-dialog.p-component {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-3);
+}
+.p-dialog .p-dialog-header {
+  padding: 12px 12px 12px 20px;
+  border-bottom: 1px solid var(--border);
+}
+[dir='rtl'] .p-dialog .p-dialog-header {
+  padding: 12px 20px 12px 12px;
+}
+.p-dialog .p-dialog-title {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+.p-dialog .p-dialog-content {
+  padding: 20px;
+}
+.p-dialog .p-dialog-footer {
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+}
+.p-dialog .p-dialog-footer:not(:has(*)) {
+  display: none;
+}
+.p-dialog-mask.p-overlay-mask {
+  background: rgb(10 18 38 / 0.45);
+}
+/* A dialog opened from the side: details and short edits without leaving the list. */
+.p-dialog.erp-side {
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0;
+  border-radius: 0;
+  border-block: 0;
+}
+.p-dialog.erp-side .p-dialog-content {
+  flex: 1;
+}
+
+/* ---- tables ---- */
 .erp-table {
   width: 100%;
   border-collapse: collapse;
   font-size: 13px;
   line-height: 20px;
 }
-.erp-table th {
+.erp-table th,
+.p-datatable .p-datatable-thead > tr > th {
   text-align: start;
-  font-weight: 600;
+  font-size: 12.5px;
+  font-weight: 550;
   color: var(--text-muted);
-  background: var(--surface-2);
-  padding: var(--sp-2) var(--sp-3);
-  border-bottom: 1px solid var(--border);
-  position: sticky;
-  top: 0;
+  background: var(--sunk);
+  padding: 8px 14px;
+  border: 0 solid var(--border);
+  border-bottom-width: 1px;
   white-space: nowrap;
 }
-.erp-table td {
-  padding: var(--sp-2) var(--sp-3);
-  border-bottom: 1px solid var(--border);
+.erp-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
 }
-.erp-table tbody tr:hover {
-  background: var(--surface-2);
+.erp-table td,
+.p-datatable .p-datatable-tbody > tr > td {
+  padding: 9px 14px;
+  border: 0 solid var(--border);
+  border-bottom-width: 1px;
+}
+.erp-table tbody tr:last-child td,
+.p-datatable .p-datatable-tbody > tr:last-child > td {
+  border-bottom-width: 0;
+}
+.erp-table tfoot td {
+  font-weight: 600;
+  border-top: 1px solid var(--border-strong);
+}
+.erp-table tbody tr:hover,
+.p-datatable.p-datatable-hoverable .p-datatable-tbody > tr:hover {
+  background: color-mix(in oklab, var(--surface), var(--brand-500) 5%);
+  color: var(--text);
+}
+.p-datatable .p-datatable-tbody > tr {
+  background: var(--surface);
+  color: var(--text);
 }
 .erp-table th.num,
-.erp-table td.num {
+.erp-table td.num,
+.p-datatable .p-datatable-thead > tr > th.num {
   text-align: end;
 }
 
@@ -195,6 +381,196 @@ kbd {
   font-family: inherit;
   font-size: 11px;
   opacity: 0.8;
+}
+
+/* ---- page furniture (docs/DESIGN.md) ---- */
+/* A strip of key figures with hairlines between them. <div class="kpis"><div><b>12</b><span>Open</span></div></div> */
+.kpis {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  margin-block-end: var(--sp-4);
+}
+.kpis > * {
+  display: block;
+  min-width: 0;
+  padding: 14px 18px 13px;
+  border-inline-start: 1px solid var(--border);
+  color: inherit;
+  text-decoration: none;
+}
+.kpis > :first-child {
+  border-inline-start: 0;
+}
+.kpis > a:hover {
+  background: var(--brand-50);
+}
+.kpis b {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 24px;
+  line-height: 30px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.kpis b small {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-disabled);
+}
+.kpis span {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.kpis .warn b {
+  color: var(--warning);
+}
+.kpis .bad b {
+  color: var(--danger);
+}
+.kpis .good b {
+  color: var(--success);
+}
+@media (max-width: 900px) {
+  .kpis {
+    grid-auto-flow: row;
+    grid-template-columns: 1fr 1fr;
+  }
+  .kpis > * {
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--border);
+    padding: 11px 14px;
+  }
+  .kpis > :nth-child(-n + 2) {
+    border-block-start: 0;
+  }
+  .kpis > :nth-child(even) {
+    border-inline-start: 1px solid var(--border);
+  }
+  .kpis b {
+    font-size: 20px;
+  }
+}
+/* Search and filters on top of a list, inside its card. */
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-block-end: 1px solid var(--border);
+}
+.toolbar > .search {
+  flex: 0 1 260px;
+}
+.toolbar > .filter {
+  flex: 0 1 170px;
+  min-width: 0;
+}
+.toolbar > .end {
+  margin-inline-start: auto;
+}
+/* Label and value pairs of a record. */
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 14px 20px;
+  margin: 0;
+}
+.facts dt {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+.facts dd {
+  margin: 1px 0 0;
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+/* Rows of a side panel. */
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.rows > li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 16px;
+  border-block-end: 1px solid var(--border);
+}
+.rows > li:last-child {
+  border: 0;
+}
+/* Segmented choice of two to four options. */
+.seg {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+}
+.seg button {
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--text-muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.seg button.on,
+.seg button[aria-pressed='true'],
+.seg button[aria-checked='true'] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+}
+/* On/off switch: <button class="sw" role="switch" [attr.aria-checked]="on"><i></i></button> */
+.sw {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: var(--border-strong);
+  cursor: pointer;
+  transition: background var(--dur) var(--ease);
+}
+.sw i {
+  position: absolute;
+  inset-inline-start: 2px;
+  top: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
+  transition: inset-inline-start var(--dur) var(--ease);
+}
+.sw[aria-checked='true'] {
+  background: var(--brand-500);
+}
+.sw[aria-checked='true'] i {
+  inset-inline-start: 16px;
+}
+.sw:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 /* POS register controls: 48 px touch targets (docs/18 §5). Used by the lazy POS bundle. */

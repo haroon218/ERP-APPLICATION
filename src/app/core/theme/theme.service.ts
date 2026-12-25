@@ -30,14 +30,16 @@ export class ThemeService {
   applyBrand(hex: string | null): void {
     const root = this.doc.documentElement.style;
     if (!hex || !/^#[0-9a-fA-F]{6}$/.test(hex)) {
-      root.removeProperty('--brand-500');
-      root.removeProperty('--brand-600');
-      root.removeProperty('--brand-50');
+      for (const name of ['--brand-500', '--brand-600', '--brand-50', '--rail', '--rail-on', '--rail-mark']) root.removeProperty(name);
       return;
     }
     root.setProperty('--brand-500', hex);
     root.setProperty('--brand-600', `color-mix(in srgb, ${hex} 85%, black)`);
     root.setProperty('--brand-50', `color-mix(in srgb, ${hex} 10%, var(--surface))`);
+    // The rail is a very dark shade of the same colour, so white text stays readable on it.
+    root.setProperty('--rail', `color-mix(in oklab, ${hex} 22%, #0b1120)`);
+    root.setProperty('--rail-on', `color-mix(in oklab, ${hex} 42%, #0b1120)`);
+    root.setProperty('--rail-mark', `color-mix(in oklab, ${hex} 55%, white)`);
   }
 }
 

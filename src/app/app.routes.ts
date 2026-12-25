@@ -51,6 +51,11 @@ export const routes: Routes = [
         loadComponent: () => import('./features/dashboard/dashboard.page').then((m) => m.DashboardPage),
       },
       {
+        path: 'menu/:section',
+        title: 'Overview',
+        loadComponent: () => import('./core/layout/module.page').then((m) => m.ModulePage),
+      },
+      {
         path: 'items',
         canActivate: [permissionGuard('inventory.item.view')],
         loadChildren: () => import('./features/items/items.routes').then((m) => m.ITEM_ROUTES),

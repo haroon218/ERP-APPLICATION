@@ -30,6 +30,16 @@ export const PLATFORM_ROUTES: Routes = [
         loadComponent: () => import('./account-form.page').then((m) => m.PlatformAccountFormPage),
       },
       {
+        path: 'plans',
+        title: 'Plans',
+        loadComponent: () => import('./plans.page').then((m) => m.PlatformPlansPage),
+      },
+      {
+        path: 'operators',
+        title: 'Operators',
+        loadComponent: () => import('./operators.page').then((m) => m.PlatformOperatorsPage),
+      },
+      {
         path: 'accounts/:id',
         title: 'Company account',
         loadComponent: () => import('./account.page').then((m) => m.PlatformAccountPage),

@@ -42,10 +42,6 @@ export interface SelectOption<V = string> {
     :host {
       display: block;
     }
-    :host ::ng-deep .erp-select {
-      width: 100%;
-      min-height: 36px;
-    }
   `,
 })
 export class SelectComponent<V = string> {
@@ -75,7 +71,9 @@ export class SelectComponent<V = string> {
       [dismissableMask]="true"
       [closeOnEscape]="true"
       [draggable]="false"
-      [style]="{ width: width(), maxWidth: '95vw' }"
+      [position]="side() ? sidePosition() : 'center'"
+      [styleClass]="side() ? 'erp-side' : ''"
+      [style]="{ width: width(), maxWidth: side() ? '100vw' : '95vw' }"
     >
       <ng-content />
       <ng-template #footer>
@@ -88,4 +86,9 @@ export class DialogComponent {
   readonly title = input('');
   readonly visible = model(false);
   readonly width = input('520px');
+  /** Opens as a full-height panel at the end edge of the screen: record details, short edits. */
+  readonly side = input(false);
+  protected sidePosition(): 'left' | 'right' {
+    return document.documentElement.dir === 'rtl' ? 'left' : 'right';
+  }
 }

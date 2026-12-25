@@ -49,7 +49,16 @@
     "newItem": "Item",
     "newCustomer": "Customer",
     "newVendor": "Vendor",
-    "modules": "Modules"
+    "modules": "Modules",
+    "moduleScreens": "{{ count }} screens",
+    "otherTrades": "Screens other trades use. They work here too if you need them.",
+    "allScreens": "All screens",
+    "theme": "Theme",
+    "light": "Light",
+    "dark": "Dark",
+    "language": "Language",
+    "quickActions": "Create",
+    "switchCompany": "Switch company"
   },
   "palette": {
     "title": "Command palette",
@@ -261,5 +270,41 @@
         }
       }
     }
+  },
+  "auth": {
+    "product": "Business Suite",
+    "boardTitle": "One entry. Every book is up to date.",
+    "boardText": "A sale moves the stock, the customer account, the cash and the ledger at the same moment. Nobody types it twice.",
+    "from": {
+      "sale": "Sale",
+      "purchase": "Purchase",
+      "production": "Production",
+      "expense": "Expense",
+      "payRun": "Pay run"
+    },
+    "to": {
+      "stock": "Stock",
+      "customers": "Customers",
+      "ledger": "Ledger",
+      "cash": "Cash and bank",
+      "reports": "Reports"
+    },
+    "title": "Sign in",
+    "sub": "Use the account from your administrator.",
+    "tenant": "Company account",
+    "tenantHint": "The short name your business signed up with.",
+    "email": "Email",
+    "password": "Password",
+    "show": "Show",
+    "hide": "Hide",
+    "caps": "Caps Lock is on.",
+    "submit": "Sign in",
+    "platform": "Platform admin sign-in",
+    "forgot": "Forgot your password? Your administrator can set a new one in Settings, Users.",
+    "wrong": "Email or password is not correct",
+    "wrongDetail": "Check them and try again.",
+    "needTenant": "Enter your company account name.",
+    "needEmail": "Enter a valid email address.",
+    "needPassword": "Enter your password."
   }
 }

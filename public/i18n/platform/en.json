@@ -1,7 +1,7 @@
 {
   "title": "Platform admin",
   "cancel": "Cancel",
-  "modulesAlwaysOn": "Quick flows (Quick Purchase, Quick Sale, Quick Assembly, Receive Payment) are always on.",
+  "modulesAlwaysOn": "Quick Purchase, Quick Sale and Receive Payment are always on.",
   "signIn": {
     "title": "Platform admin sign-in",
     "sub": "For the people who run this service. Company staff sign in on the normal sign-in page.",
@@ -83,7 +83,9 @@
     "doneHint": "On the sign-in page they enter {{ slug }} as the company account, then their email and the password you set.",
     "open": "Open the account",
     "another": "Create another",
-    "toList": "All accounts"
+    "toList": "All accounts",
+    "accountHelp": "The business and the short name its people type when they sign in.",
+    "ownerHelp": "The first person. They can invite everyone else."
   },
   "account": {
     "title": "Company account",
@@ -106,7 +108,12 @@
     "onlyQuick": "Only the quick flows.",
     "manage": "Manage account",
     "manageHint": "Opens the account as super admin: companies, branches, warehouses, users, and what each role may see.",
-    "rolesAdded": "New job roles: {{roles}}. Give them to your staff in Settings → Users."
+    "rolesAdded": "New job roles: {{roles}}. Give them to your staff in Settings → Users.",
+    "subtitle": "Signs in as {{ slug }}. Opened on {{ date }}.",
+    "modulesOn": "{{ on }} of {{ all }} modules on",
+    "offTitle": "Switch off {{ module }}?",
+    "offText": "Its screens disappear for everyone in {{ name }}. The data stays and comes back when you switch it on again.",
+    "offYes": "Switch off"
   },
   "modules": {
     "quick_flows": "Quick flows",
@@ -152,5 +159,48 @@
     "reactivate": "Reactivate account",
     "suspended": "The account is suspended.",
     "reactivated": "The account is active again."
+  },
+  "nav": {
+    "accounts": "Company accounts",
+    "newAccount": "New account",
+    "plans": "Plans",
+    "operators": "Operators"
+  },
+  "notInPlan": "Not part of the plan",
+  "moduleHint": {
+    "pos": "Counter sales, shifts, receipts and registers",
+    "restaurant": "Tables, kitchen display and delivery",
+    "wms": "Receiving, bins, picking and handhelds",
+    "assembly": "Simple recipes, unpack and repack",
+    "manufacturing": "Work orders, planning and costing",
+    "credit": "Customer accounts, installments and loans",
+    "hr": "Employees, attendance, leave and rosters",
+    "payroll": "Salaries, pay runs and staff loans",
+    "purchase_advanced": "Requisitions, price requests and orders",
+    "sales_advanced": "Quotations, orders and delivery notes",
+    "projects": "Project costs, stages and billing",
+    "fixed_assets": "Assets and depreciation",
+    "multi_currency": "Prices and payments in other currencies"
+  },
+  "plans": {
+    "title": "Plans",
+    "subtitle": "What an account may use. Choose the plan on the account.",
+    "noLimit": "No limit",
+    "allModules": "Every module",
+    "empty": "No plans yet",
+    "modules": "Modules"
+  },
+  "operators": {
+    "title": "Operators",
+    "subtitle": "People who run this service. They see every company account.",
+    "add": "Add an operator",
+    "addHelp": "At the first sign-in they connect an authenticator app. After that every sign-in asks for a code.",
+    "name": "Full name",
+    "email": "Email",
+    "password": "First password",
+    "save": "Add operator",
+    "saved": "{{ name }} can sign in now",
+    "savedHint": "Give them the address of this console, their email and the password you set.",
+    "another": "Add another"
   }
 }

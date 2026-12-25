@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { Router } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { switchMap } from 'rxjs';
 import { AuthStore } from '../../core/auth/auth.store';
@@ -10,6 +10,8 @@ import {
   BadgeComponent,
   ButtonComponent,
   CardComponent,
+  DialogComponent,
+  IconComponent,
   ErrorStateComponent,
   FormFieldComponent,
   InputComponent,
@@ -21,6 +23,8 @@ import {
 import { ModulePickerComponent } from './module-picker';
 import {
   CompanyForm,
+  PICKABLE_MODULES,
+  STATUS_TONE,
   IndustryTemplate,
   LIMIT_KINDS,
   Plan,
@@ -36,18 +40,19 @@ import {
 } from './platform.api';
 
 /**
- * One company account: its owners, its companies with the modules each may use, "Add company"
- * and "Edit modules". Route parameter `id` is the account (tenant) id.
+ * One company account: what it uses of its plan, its companies with a switch for every module,
+ * its plan, owners and status. Route parameter `id` is the account (tenant) id.
  */
 @Component({
   selector: 'erp-platform-account-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     TranslocoPipe,
-    RouterLink,
     BadgeComponent,
     ButtonComponent,
     CardComponent,
+    DialogComponent,
+    IconComponent,
     ErrorStateComponent,
     FormFieldComponent,
     InputComponent,
@@ -58,12 +63,14 @@ import {
     ModulePickerComponent,
   ],
   template: `
-    <erp-page-header [title]="tenant()?.name ?? ('platform.account.title' | transloco)" [subtitle]="subtitle()">
-      <a erp-button routerLink="/platform">{{ 'platform.account.back' | transloco }}</a>
-      @if (tenant() && !adding()) {
-        <button erp-button type="button" (click)="startAdd()">{{ 'platform.account.addCompany' | transloco }}</button>
+    <erp-page-header [title]="tenant()?.name ?? ('platform.account.title' | transloco)" back="/platform" [backLabel]="'platform.account.back' | transloco" [subtitle]="subtitle()">
+      @if (tenant(); as tn) {
+        <erp-badge header-badge [tone]="statusTone[tn.status]">{{ 'platform.status.' + tn.status | transloco }}</erp-badge>
+      }
+      @if (tenant()) {
+        <button erp-button type="button" (click)="startAdd()"><erp-icon name="plus" [size]="16" />{{ 'platform.account.addCompany' | transloco }}</button>
         <button erp-button variant="primary" type="button" [loading]="managing()" [title]="'platform.account.manageHint' | transloco" (click)="manage()">
-          {{ 'platform.account.manage' | transloco }}
+          {{ 'platform.account.manage' | transloco }}<erp-icon class="flip" name="right" [size]="16" />
         </button>
       }
     </erp-page-header>
@@ -74,187 +81,171 @@ import {
     } @else if (!tenant()) {
       <erp-card><erp-skeleton [lines]="5" height="28px" /></erp-card>
     } @else {
-      <div class="doc-stack">
-        <erp-card [title]="'platform.account.owners' | transloco">
-          @for (e of tenant()!.owner_emails; track e) {
-            <p class="owner">{{ e }}</p>
-          } @empty {
-            <p class="muted">{{ 'platform.account.noOwners' | transloco }}</p>
-          }
-          <p class="muted hint">{{ 'platform.account.signInHint' | transloco: { slug: tenant()!.slug } }}</p>
-        </erp-card>
-
-        <erp-card [title]="'platform.plan.card' | transloco">
-          <dl class="facts">
-            <div>
-              <dt>{{ 'platform.plan.label' | transloco }}</dt>
-              <dd>{{ tenant()!.plan?.name ?? ('platform.plan.none' | transloco) }}</dd>
-            </div>
-            @for (k of limitKinds; track k) {
-              <div>
-                <dt>{{ 'platform.plan.' + k | transloco }}</dt>
-                <dd [class.full]="atLimit(k)">{{ tenant()!.usage[k] ?? 0 }} / {{ tenant()!.plan?.limits?.[k] ?? '∞' }}</dd>
-              </div>
-            }
-            <div>
-              <dt>{{ 'platform.plan.status' | transloco }}</dt>
-              <dd>{{ 'platform.status.' + tenant()!.status | transloco }}@if (tenant()!.status_reason; as why) { · {{ why }} }</dd>
-            </div>
-          </dl>
-          <erp-problem-note [problem]="planError()" />
-          <div class="plan-row">
-            <erp-form-field [label]="'platform.plan.change' | transloco">
-              <erp-select [options]="planOptions()" [value]="planDraft()" (valueChange)="planDraft.set($event ?? '')" [ariaLabel]="'platform.plan.change' | transloco" />
-            </erp-form-field>
-            <button erp-button type="button" [loading]="planSaving()" [disabled]="planDraft() === (tenant()!.plan?.code ?? '')" (click)="savePlan()">{{ 'platform.plan.save' | transloco }}</button>
+      <section class="kpis">
+        @for (k of limitKinds; track k) {
+          <div [class.bad]="atLimit(k)">
+            <b>{{ (tenant()!.usage[k] ?? 0) + ' / ' + (tenant()!.plan?.limits?.[k] ?? '∞') }}</b>
+            <span>{{ 'platform.plan.' + k | transloco }}</span>
           </div>
-          <div class="plan-row">
+        }
+      </section>
+      @if (tenant()!.status === 'suspended') {
+        <div class="note note-warning stop" role="status">
+          <strong>{{ 'platform.plan.suspended' | transloco }}</strong>
+          <span>{{ tenant()!.status_reason }}</span>
+        </div>
+      }
+      <div class="cols">
+        <div class="doc-stack">
+          <erp-problem-note [problem]="modulesError()" />
+          @for (c of companies(); track c.id) {
+            <erp-card [title]="c.code + ' · ' + c.name" [subtitle]="about(c)" [flush]="true">
+              <span card-actions class="count">{{ 'platform.account.modulesOn' | transloco: { on: pickableOf(c).length, all: moduleCount } }}</span>
+              <erp-module-picker
+                [value]="shownModules(c)"
+                [allowed]="allowed()"
+                [disabled]="modulesSaving() !== null"
+                [legend]="'platform.account.modulesOf' | transloco: { name: c.name }"
+                (flipped)="flip(c, $event.key, $event.on)"
+              />
+            </erp-card>
+          } @empty {
+            <erp-card><p class="muted">{{ 'platform.account.noCompanies' | transloco }}</p></erp-card>
+          }
+        </div>
+
+        <div class="doc-stack">
+          <erp-card [title]="'platform.plan.label' | transloco">
+            <erp-problem-note [problem]="planError()" />
+            <p class="plan">{{ tenant()!.plan?.name ?? ('platform.plan.none' | transloco) }}</p>
+            @if (tenant()!.plan?.description; as d) {
+              <p class="muted">{{ d }}</p>
+            }
+            <div class="stack">
+              <erp-form-field [label]="'platform.plan.change' | transloco">
+                <erp-select [options]="planOptions()" [value]="planDraft()" (valueChange)="planDraft.set($event ?? '')" [ariaLabel]="'platform.plan.change' | transloco" />
+              </erp-form-field>
+              <button erp-button type="button" [loading]="planSaving()" [disabled]="planDraft() === (tenant()!.plan?.code ?? '')" (click)="savePlan()">{{ 'platform.plan.save' | transloco }}</button>
+            </div>
+          </erp-card>
+
+          <erp-card [title]="'platform.account.owners' | transloco" [flush]="true">
+            <ul class="rows">
+              @for (e of tenant()!.owner_emails; track e) {
+                <li><erp-icon name="user" [size]="16" /><span class="mail">{{ e }}</span></li>
+              } @empty {
+                <li class="muted">{{ 'platform.account.noOwners' | transloco }}</li>
+              }
+              <li class="muted">{{ 'platform.account.signInHint' | transloco: { slug: tenant()!.slug } }}</li>
+            </ul>
+          </erp-card>
+
+          <erp-card [title]="'platform.plan.status' | transloco">
             @if (tenant()!.status === 'suspended') {
               <button erp-button variant="primary" type="button" [loading]="statusSaving()" (click)="setStatus('active')">{{ 'platform.plan.reactivate' | transloco }}</button>
             } @else {
-              <erp-form-field [label]="'platform.plan.reason' | transloco" [hint]="'platform.plan.reasonHint' | transloco">
-                <erp-input [value]="reason()" (valueChange)="reason.set($event)" [ariaLabel]="'platform.plan.reason' | transloco" />
-              </erp-form-field>
-              <button erp-button variant="danger" type="button" [loading]="statusSaving()" [disabled]="!reason().trim()" (click)="setStatus('suspended')">{{ 'platform.plan.suspend' | transloco }}</button>
-            }
-          </div>
-        </erp-card>
-
-        @if (adding()) {
-          <erp-card [title]="'platform.account.addTitle' | transloco: { slug: tenant()!.slug }">
-            <form class="add" (submit)="$event.preventDefault(); addCompany()" novalidate>
-              <erp-problem-note [problem]="addError()" />
-              <div class="doc-head">
-                <erp-form-field [label]="'platform.account.code' | transloco" [required]="true" [hint]="'platform.account.codeHint' | transloco" [error]="addErrors()['code']">
-                  <erp-input [value]="form().code" (valueChange)="setField('code', $event)" [invalid]="!!addErrors()['code']" [ariaLabel]="'platform.account.code' | transloco" />
+              <div class="stack">
+                <erp-form-field [label]="'platform.plan.reason' | transloco" [hint]="'platform.plan.reasonHint' | transloco">
+                  <erp-input [value]="reason()" (valueChange)="reason.set($event)" [ariaLabel]="'platform.plan.reason' | transloco" />
                 </erp-form-field>
-                <erp-form-field [label]="'platform.form.companyName' | transloco" [required]="true" [error]="addErrors()['name']">
-                  <erp-input [value]="form().name" (valueChange)="setField('name', $event)" [invalid]="!!addErrors()['name']" [ariaLabel]="'platform.form.companyName' | transloco" />
-                </erp-form-field>
-                <erp-form-field [label]="'platform.form.currency' | transloco" [required]="true" [hint]="'platform.form.currencyHint' | transloco" [error]="addErrors()['base_currency']">
-                  <erp-input [value]="form().base_currency" (valueChange)="setField('base_currency', $event)" [invalid]="!!addErrors()['base_currency']" [ariaLabel]="'platform.form.currency' | transloco" />
-                </erp-form-field>
-                <erp-form-field [label]="'platform.form.timezone' | transloco" [required]="true" [error]="addErrors()['timezone']">
-                  <erp-select [options]="zones()" [value]="form().timezone" (valueChange)="setField('timezone', $event ?? '')" [ariaLabel]="'platform.form.timezone' | transloco" />
-                </erp-form-field>
-                <erp-form-field [label]="'platform.form.template' | transloco" [hint]="'platform.form.templateHint' | transloco" [error]="addErrors()['industry_template']">
-                  <erp-select [options]="templateOptions()" [value]="form().industry_template" (valueChange)="pickTemplate($event ?? '')" [ariaLabel]="'platform.form.template' | transloco" />
-                </erp-form-field>
-              </div>
-              <p class="muted lead">{{ 'platform.form.modulesHint' | transloco }}</p>
-              @if (addErrors()['modules']; as e) {
-                <p class="field-error" role="alert">{{ e }}</p>
-              }
-              <erp-module-picker [value]="form().modules" (valueChange)="setField('modules', $event)" [legend]="'platform.form.cardModules' | transloco" />
-              <div class="actions">
-                <button erp-button variant="primary" type="submit" [loading]="addSaving()">{{ 'platform.account.addSave' | transloco }}</button>
-                <button erp-button type="button" (click)="adding.set(false)">{{ 'platform.cancel' | transloco }}</button>
-              </div>
-            </form>
-          </erp-card>
-        }
-
-        <h2>{{ 'platform.account.companies' | transloco }}</h2>
-        @for (c of companies(); track c.id) {
-          <erp-card [title]="c.code + ' · ' + c.name">
-            <dl class="facts">
-              <div>
-                <dt>{{ 'platform.form.currency' | transloco }}</dt>
-                <dd>{{ c.base_currency }}</dd>
-              </div>
-              <div>
-                <dt>{{ 'platform.form.timezone' | transloco }}</dt>
-                <dd>{{ c.timezone }}</dd>
-              </div>
-              <div>
-                <dt>{{ 'platform.form.template' | transloco }}</dt>
-                <dd>{{ c.industry_template || '—' }}</dd>
-              </div>
-            </dl>
-            @if (editing() === c.id) {
-              <erp-problem-note [problem]="modulesError()" />
-              <erp-module-picker [value]="draft()" (valueChange)="draft.set($event)" [legend]="'platform.account.modulesOf' | transloco: { name: c.name }" />
-              <div class="actions">
-                <button erp-button variant="primary" type="button" [loading]="modulesSaving()" (click)="saveModules(c)">{{ 'platform.account.saveModules' | transloco }}</button>
-                <button erp-button type="button" (click)="editing.set(null)">{{ 'platform.cancel' | transloco }}</button>
-              </div>
-            } @else {
-              <div class="mods" [attr.aria-label]="'platform.account.modulesOf' | transloco: { name: c.name }">
-                @for (k of pickableOf(c); track k) {
-                  <erp-badge tone="brand">{{ 'platform.modules.' + k | transloco }}</erp-badge>
-                } @empty {
-                  <span class="muted">{{ 'platform.account.onlyQuick' | transloco }}</span>
-                }
-              </div>
-              <div class="actions">
-                <button erp-button size="sm" type="button" (click)="editModules(c)">{{ 'platform.account.editModules' | transloco }}</button>
+                <button erp-button variant="danger" type="button" [loading]="statusSaving()" [disabled]="!reason().trim()" (click)="setStatus('suspended')">{{ 'platform.plan.suspend' | transloco }}</button>
               </div>
             }
           </erp-card>
-        } @empty {
-          <p class="muted">{{ 'platform.account.noCompanies' | transloco }}</p>
-        }
+        </div>
       </div>
     }
+
+    <erp-dialog [visible]="!!offer()" (visibleChange)="$event || cancelOff()" [title]="offer() ? ('platform.account.offTitle' | transloco: { module: moduleName(offer()!.key) }) : ''" width="460px">
+      <p class="ask">{{ 'platform.account.offText' | transloco: { name: offer()?.company?.name ?? '' } }}</p>
+      <ng-container dialog-footer>
+        <button erp-button type="button" (click)="cancelOff()">{{ 'platform.cancel' | transloco }}</button>
+        <button erp-button variant="danger" type="button" (click)="confirmOff()">{{ 'platform.account.offYes' | transloco }}</button>
+      </ng-container>
+    </erp-dialog>
+
+    <erp-dialog [visible]="adding()" (visibleChange)="adding.set($event)" [side]="true" width="min(680px, 100vw)" [title]="tenant() ? ('platform.account.addTitle' | transloco: { slug: tenant()!.slug }) : ''">
+      @if (adding()) {
+        <form id="add-company" class="add" (submit)="$event.preventDefault(); addCompany()" novalidate>
+          <erp-problem-note [problem]="addError()" />
+          <div class="doc-head">
+            <erp-form-field [label]="'platform.form.companyName' | transloco" [required]="true" [error]="addErrors()['name']">
+              <erp-input [value]="form().name" (valueChange)="setField('name', $event)" [invalid]="!!addErrors()['name']" [ariaLabel]="'platform.form.companyName' | transloco" />
+            </erp-form-field>
+            <erp-form-field [label]="'platform.account.code' | transloco" [required]="true" [hint]="'platform.account.codeHint' | transloco" [error]="addErrors()['code']">
+              <erp-input [value]="form().code" (valueChange)="setField('code', $event)" [invalid]="!!addErrors()['code']" [ariaLabel]="'platform.account.code' | transloco" />
+            </erp-form-field>
+            <erp-form-field [label]="'platform.form.currency' | transloco" [required]="true" [hint]="'platform.form.currencyHint' | transloco" [error]="addErrors()['base_currency']">
+              <erp-input [value]="form().base_currency" (valueChange)="setField('base_currency', $event)" [invalid]="!!addErrors()['base_currency']" [ariaLabel]="'platform.form.currency' | transloco" />
+            </erp-form-field>
+            <erp-form-field [label]="'platform.form.timezone' | transloco" [required]="true" [error]="addErrors()['timezone']">
+              <erp-select [options]="zones()" [value]="form().timezone" (valueChange)="setField('timezone', $event ?? '')" [ariaLabel]="'platform.form.timezone' | transloco" />
+            </erp-form-field>
+          </div>
+          <erp-form-field [label]="'platform.form.template' | transloco" [hint]="'platform.form.templateHint' | transloco" [error]="addErrors()['industry_template']">
+            <erp-select [options]="templateOptions()" [value]="form().industry_template" (valueChange)="pickTemplate($event ?? '')" [ariaLabel]="'platform.form.template' | transloco" />
+          </erp-form-field>
+          <p class="muted lead">{{ 'platform.form.modulesHint' | transloco }}</p>
+          @if (addErrors()['modules']; as e) {
+            <p class="field-error" role="alert">{{ e }}</p>
+          }
+          <erp-module-picker [value]="form().modules" [allowed]="allowed()" (valueChange)="setField('modules', $event)" [legend]="'platform.form.cardModules' | transloco" />
+        </form>
+      }
+      <ng-container dialog-footer>
+        <button erp-button type="button" (click)="adding.set(false)">{{ 'platform.cancel' | transloco }}</button>
+        <button erp-button variant="primary" type="submit" form="add-company" [loading]="addSaving()">{{ 'platform.account.addSave' | transloco }}</button>
+      </ng-container>
+    </erp-dialog>
   `,
   styles: `
-    h2 {
-      margin: var(--sp-2) 0 0;
-      font-size: 16px;
+    .cols {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 340px;
+      gap: var(--sp-4);
+      align-items: start;
+    }
+    .stop {
+      margin-bottom: var(--sp-4);
+    }
+    .count {
+      color: var(--text-muted);
+    }
+    .plan {
+      margin: 0;
+      font-size: 17px;
       font-weight: 600;
     }
-    .owner {
-      margin: 0 0 var(--sp-1);
-      font-weight: 600;
+    .plan + .muted {
+      margin: 2px 0 0;
     }
-    .hint {
-      margin: var(--sp-2) 0 0;
-    }
-    .add {
+    .stack {
       display: grid;
       gap: var(--sp-3);
     }
-    .lead {
-      margin: var(--sp-2) 0 0;
+    .plan ~ .stack {
+      margin-top: var(--sp-4);
+    }
+    .mail {
+      font-weight: 550;
+      overflow-wrap: anywhere;
+    }
+    .add {
+      display: grid;
+      gap: var(--sp-4);
+    }
+    .lead,
+    .ask {
+      margin: 0;
     }
     .field-error {
       margin: 0;
       color: var(--danger);
-      font-size: 13px;
     }
-    .facts {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
-      gap: var(--sp-3) var(--sp-4);
-      margin: 0 0 var(--sp-3);
-    }
-    dt {
-      color: var(--text-muted);
-      font-size: 12px;
-    }
-    dd {
-      margin: 2px 0 0;
-      font-weight: 600;
-    }
-    .mods {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--sp-2);
-    }
-    .plan-row {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: flex-end;
-      gap: var(--sp-3);
-      margin-top: var(--sp-3);
-    }
-    .full {
-      color: var(--danger);
-    }
-    .actions {
-      display: flex;
-      gap: var(--sp-2);
-      margin-top: var(--sp-3);
+    @media (max-width: 1100px) {
+      .cols {
+        grid-template-columns: minmax(0, 1fr);
+      }
     }
   `,
 })
@@ -282,9 +273,12 @@ export class PlatformAccountPage {
   protected readonly addError = signal<ProblemDetails | null>(null);
   protected readonly addSaving = signal(false);
 
-  protected readonly editing = signal<string | null>(null);
-  protected readonly draft = signal<string[]>([]);
-  protected readonly modulesSaving = signal(false);
+  protected readonly moduleCount = PICKABLE_MODULES.length;
+  protected readonly statusTone = STATUS_TONE;
+  /** The company whose modules are being saved, with the wanted list shown meanwhile. */
+  protected readonly modulesSaving = signal<{ id: string; modules: string[] } | null>(null);
+  /** A module about to be switched off, waiting for the answer. */
+  protected readonly offer = signal<{ company: PlatformCompany; key: string } | null>(null);
   protected readonly modulesError = signal<ProblemDetails | null>(null);
 
   // ---- plan and status (S2, ADR-0045) ----
@@ -343,7 +337,7 @@ export class PlatformAccountPage {
 
   protected readonly subtitle = computed(() => {
     const tn = this.tenant();
-    return tn ? `${tn.slug} · ${this.t()(`platform.status.${tn.status}`)}` : '';
+    return tn ? this.t()('platform.account.subtitle', { slug: tn.slug, date: tn.created_at.slice(0, 10) }) : '';
   });
   protected readonly zones = computed(() => timeZones(this.form().timezone).map((z) => ({ value: z, label: z })));
   protected readonly templateOptions = computed(() => [
@@ -447,29 +441,62 @@ export class PlatformAccountPage {
     });
   }
 
-  // ---- modules ----
+  // ---- modules: each switch saves at once ----
 
-  protected editModules(c: PlatformCompany): void {
-    this.draft.set(pickable(c.modules));
-    this.modulesError.set(null);
-    this.editing.set(c.id);
+  /** The plan's modules, or null when every module may be switched on. */
+  protected readonly allowed = computed(() => {
+    const list = this.tenant()?.plan?.modules;
+    return list?.length ? list : null;
+  });
+
+  protected about(c: PlatformCompany): string {
+    return [c.base_currency, c.timezone, c.industry_template].filter(Boolean).join(' · ');
   }
 
-  protected saveModules(c: PlatformCompany): void {
+  protected moduleName(key: string): string {
+    return this.t()(`platform.modules.${key}`);
+  }
+
+  /** What the switches show: the wanted list while a save runs or a question is open, else the server's. */
+  protected shownModules(c: PlatformCompany): string[] {
+    const saving = this.modulesSaving();
+    if (saving?.id === c.id) return saving.modules;
+    const offer = this.offer();
+    const on = pickable(c.modules);
+    return offer?.company.id === c.id ? on.filter((k) => k !== offer.key) : on;
+  }
+
+  protected flip(c: PlatformCompany, key: string, on: boolean): void {
+    if (on) this.saveModules(c, [...c.modules, key]);
+    else this.offer.set({ company: c, key });
+  }
+
+  protected cancelOff(): void {
+    this.offer.set(null);
+  }
+
+  protected confirmOff(): void {
+    const o = this.offer();
+    this.offer.set(null);
+    if (o) this.saveModules(o.company, o.company.modules.filter((k) => k !== o.key));
+  }
+
+  private saveModules(c: PlatformCompany, modules: string[]): void {
     if (this.modulesSaving()) return;
-    this.modulesSaving.set(true);
+    this.modulesSaving.set({ id: c.id, modules: pickable(modules) });
     this.modulesError.set(null);
-    this.api.setModules(this.id(), c.id, this.draft(), c.version).subscribe({
+    this.api.setModules(this.id(), c.id, modules, c.version).subscribe({
       next: (saved) => {
-        this.modulesSaving.set(false);
-        this.editing.set(null);
+        this.modulesSaving.set(null);
         this.companies.update((list) => list.map((x) => (x.id === saved.id ? saved : x)));
         this.toast.success(this.t()('platform.account.modulesSaved', { name: saved.name }));
         if (saved.added_roles?.length) this.toast.success(this.t()('platform.account.rolesAdded', { roles: saved.added_roles.join(', ') }));
       },
       error: (e: unknown) => {
         this.modulesError.set(toProblem(e));
-        this.modulesSaving.set(false);
+        this.modulesSaving.set(null);
+        // Someone else changed the company meanwhile: show what it has now.
+        this.api.companies(this.id()).subscribe({ next: (list) => this.companies.set(list), error: () => undefined });
       },
     });
   }

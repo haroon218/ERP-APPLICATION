@@ -1,4 +1,5 @@
 export * from './basics';
+export * from './icon';
 export * from './inputs';
 export * from './autocomplete';
 export * from './line-grid';

@@ -5,6 +5,7 @@ import { PlatformSessionStore } from '../../core/auth/platform-session.store';
 import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { translator } from '../../core/i18n/translator';
 import { ButtonComponent, FormFieldComponent, InputComponent } from '../../shared/ui';
+import { AuthFrameComponent } from '../auth/auth-frame';
 import { Enrollment, PlatformApi, cleanCode, groupSecret } from './platform.api';
 
 type Step = 'password' | 'enrol' | 'code';
@@ -17,11 +18,10 @@ type Step = 'password' | 'enrol' | 'code';
 @Component({
   selector: 'erp-platform-sign-in-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoPipe, RouterLink, ButtonComponent, FormFieldComponent, InputComponent],
+  imports: [TranslocoPipe, RouterLink, AuthFrameComponent, ButtonComponent, FormFieldComponent, InputComponent],
   template: `
-    <main>
+    <erp-auth-frame>
       <form (submit)="submit($event)" novalidate>
-        <p class="kicker">{{ 'platform.title' | transloco }}</p>
         @switch (step()) {
           @case ('password') {
             <h1>{{ 'platform.signIn.title' | transloco }}</h1>
@@ -40,7 +40,7 @@ type Step = 'password' | 'enrol' | 'code';
           <div class="note note-info" role="status">{{ 'platform.signIn.ended' | transloco }}</div>
         }
         @if (problem(); as p) {
-          <div class="alert" role="alert">
+          <div class="note note-danger" role="alert">
             <strong>{{ p.title }}</strong>
             @if (p.detail) {
               <span>{{ p.detail }}</span>
@@ -63,7 +63,7 @@ type Step = 'password' | 'enrol' | 'code';
             />
           </erp-form-field>
           <button erp-button variant="primary" size="lg" type="submit" [loading]="busy()">{{ 'platform.signIn.continue' | transloco }}</button>
-          <a class="switch" routerLink="/login">{{ 'platform.signIn.toCompany' | transloco }}</a>
+          <a class="platform" routerLink="/login">{{ 'platform.signIn.toCompany' | transloco }}</a>
         } @else {
           @if (enrollment(); as e) {
             <ol class="steps">
@@ -76,7 +76,7 @@ type Step = 'password' | 'enrol' | 'code';
                   <span class="label">{{ 'platform.signIn.accountLabel' | transloco }}</span>
                   <span>{{ e.account }} · {{ e.issuer }}</span>
                 </div>
-                <a class="switch" [href]="e.otpauth_uri">{{ 'platform.signIn.openLink' | transloco }}</a>
+                <a [href]="e.otpauth_uri">{{ 'platform.signIn.openLink' | transloco }}</a>
               </li>
               <li>{{ 'platform.signIn.enrolStep3' | transloco }}</li>
             </ol>
@@ -99,91 +99,9 @@ type Step = 'password' | 'enrol' | 'code';
           <button erp-button variant="ghost" type="button" (click)="restart()">{{ 'platform.signIn.restart' | transloco }}</button>
         }
       </form>
-    </main>
+    </erp-auth-frame>
   `,
-  styles: `
-    main {
-      min-height: 100vh;
-      display: grid;
-      place-items: center;
-      padding: var(--sp-4);
-    }
-    form {
-      width: min(460px, 100%);
-      display: grid;
-      gap: var(--sp-4);
-      padding: var(--sp-8);
-      background: var(--surface);
-      border: 1px solid var(--border);
-      border-radius: var(--r-lg);
-      box-shadow: var(--shadow-2);
-    }
-    .kicker {
-      margin: 0;
-      font-size: 12px;
-      font-weight: 600;
-      letter-spacing: 0.04em;
-      text-transform: uppercase;
-      color: var(--text-muted);
-    }
-    h1 {
-      margin: calc(var(--sp-3) * -1) 0 0;
-      font-size: 24px;
-      line-height: 32px;
-      font-weight: 600;
-    }
-    .sub {
-      margin: calc(var(--sp-3) * -1) 0 0;
-      color: var(--text-muted);
-    }
-    .alert {
-      display: grid;
-      gap: 2px;
-      padding: var(--sp-3);
-      background: var(--danger-bg);
-      color: var(--danger);
-      border-radius: var(--r-md);
-    }
-    .switch {
-      justify-self: center;
-      font-size: 13px;
-      color: var(--text-muted);
-    }
-    .steps {
-      margin: 0;
-      padding-inline-start: var(--sp-5);
-      display: grid;
-      gap: var(--sp-3);
-    }
-    .secret {
-      display: grid;
-      grid-template-columns: auto 1fr;
-      gap: var(--sp-1) var(--sp-3);
-      margin-block: var(--sp-2);
-      padding: var(--sp-3);
-      background: var(--surface-2);
-      border-radius: var(--r-md);
-      align-items: baseline;
-    }
-    .secret .label {
-      color: var(--text-muted);
-      font-size: 12px;
-    }
-    .secret code {
-      font-size: 18px;
-      font-weight: 600;
-      letter-spacing: 0.06em;
-      word-break: break-word;
-    }
-    .codes {
-      display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 2px var(--sp-4);
-      margin: var(--sp-2) 0 0;
-      padding: 0;
-      list-style: none;
-    }
-  `,
+  styleUrl: '../auth/auth.css',
 })
 export class PlatformSignInPage {
   private readonly api = inject(PlatformApi);

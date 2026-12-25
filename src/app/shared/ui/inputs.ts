@@ -35,23 +35,24 @@ let nextId = 0;
     }
     label {
       display: grid;
-      gap: var(--sp-1);
+      gap: 5px;
     }
     .label {
       font-size: 13px;
-      font-weight: 500;
-      color: var(--text-muted);
+      line-height: 18px;
+      font-weight: 550;
+      color: var(--text);
     }
     .req {
       color: var(--danger);
     }
     p {
       margin: var(--sp-1) 0 0;
-      font-size: 12px;
-      line-height: 16px;
+      font-size: 12.5px;
+      line-height: 17px;
     }
     .hint {
-      color: var(--text-muted);
+      color: var(--text-disabled);
     }
     .error {
       color: var(--danger);

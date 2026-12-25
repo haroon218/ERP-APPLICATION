@@ -6,7 +6,9 @@ import { translator } from '../../core/i18n/translator';
 import {
   ButtonComponent,
   CardComponent,
+  FormActionsComponent,
   FormFieldComponent,
+  FormSectionComponent,
   InputComponent,
   PageHeaderComponent,
   ProblemNoteComponent,
@@ -40,7 +42,9 @@ import {
     RouterLink,
     ButtonComponent,
     CardComponent,
+    FormActionsComponent,
     FormFieldComponent,
+    FormSectionComponent,
     InputComponent,
     PageHeaderComponent,
     ProblemNoteComponent,
@@ -62,68 +66,33 @@ import {
         </div>
       </erp-card>
     } @else {
-      <erp-page-header [title]="'platform.form.title' | transloco" [subtitle]="'platform.form.subtitle' | transloco">
-        <a erp-button routerLink="/platform">{{ 'platform.cancel' | transloco }}</a>
-        <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">{{ 'platform.form.create' | transloco }}</button>
-      </erp-page-header>
-      <form class="doc-stack" (submit)="$event.preventDefault(); save()" novalidate>
+      <erp-page-header [title]="'platform.form.title' | transloco" [subtitle]="'platform.form.subtitle' | transloco" back="/platform" [backLabel]="'platform.account.back' | transloco" />
+      <form (submit)="$event.preventDefault(); save()" novalidate>
         <erp-problem-note [problem]="saveError()" />
-
-        <erp-card [title]="'platform.form.cardAccount' | transloco">
-          <div class="doc-head">
-            <erp-form-field [label]="'platform.form.slug' | transloco" [required]="true" [hint]="'platform.form.slugHint' | transloco" [error]="errors()['slug']">
-              <erp-input [value]="v().slug" (valueChange)="set('slug', $event)" [invalid]="!!errors()['slug']" [ariaLabel]="'platform.form.slug' | transloco" />
-            </erp-form-field>
+        <erp-card [flush]="true">
+          <erp-form-section [title]="'platform.form.cardAccount' | transloco" [help]="'platform.form.accountHelp' | transloco">
             <erp-form-field [label]="'platform.form.companyName' | transloco" [required]="true" [error]="errors()['company_name']">
               <erp-input [value]="v().company_name" (valueChange)="set('company_name', $event)" [invalid]="!!errors()['company_name']" [ariaLabel]="'platform.form.companyName' | transloco" />
             </erp-form-field>
-          </div>
-        </erp-card>
-
-        <erp-card [title]="'platform.form.cardMoney' | transloco">
-          <div class="doc-head">
+            <erp-form-field [label]="'platform.form.slug' | transloco" [required]="true" [hint]="'platform.form.slugHint' | transloco" [error]="errors()['slug']">
+              <erp-input [value]="v().slug" (valueChange)="set('slug', $event)" [invalid]="!!errors()['slug']" [ariaLabel]="'platform.form.slug' | transloco" />
+            </erp-form-field>
             <erp-form-field [label]="'platform.form.currency' | transloco" [required]="true" [hint]="'platform.form.currencyHint' | transloco" [error]="errors()['base_currency']">
               <erp-input [value]="v().base_currency" (valueChange)="set('base_currency', $event)" [invalid]="!!errors()['base_currency']" [ariaLabel]="'platform.form.currency' | transloco" />
             </erp-form-field>
             <erp-form-field [label]="'platform.form.timezone' | transloco" [required]="true" [error]="errors()['timezone']">
               <erp-select [options]="zones()" [value]="v().timezone" (valueChange)="set('timezone', $event ?? '')" [ariaLabel]="'platform.form.timezone' | transloco" />
             </erp-form-field>
-          </div>
-        </erp-card>
+          </erp-form-section>
 
-        <erp-card [title]="'platform.form.cardModules' | transloco">
-          <div class="doc-head">
-            <erp-form-field [label]="'platform.form.template' | transloco" [hint]="'platform.form.templateHint' | transloco" [error]="errors()['industry_template']">
-              <erp-select [options]="templateOptions()" [value]="v().industry_template" (valueChange)="pickTemplate($event ?? '')" [ariaLabel]="'platform.form.template' | transloco" />
-            </erp-form-field>
-            <erp-form-field [label]="'platform.plan.label' | transloco" [hint]="'platform.plan.formHint' | transloco" [error]="errors()['plan']">
-              <erp-select [options]="planOptions()" [value]="v().plan" (valueChange)="pickPlan($event ?? '')" [ariaLabel]="'platform.plan.label' | transloco" />
-            </erp-form-field>
-          </div>
-          @if (template(); as tpl) {
-            <p class="muted tpl">{{ tpl.description }}</p>
-          }
-          <p class="muted lead">{{ 'platform.form.modulesHint' | transloco }}</p>
-          @if (errors()['modules']; as e) {
-            <p class="field-error" role="alert">{{ e }}</p>
-          }
-          <erp-module-picker [value]="v().modules" (valueChange)="set('modules', $event)" [legend]="'platform.form.cardModules' | transloco" />
-        </erp-card>
-
-        <erp-card [title]="'platform.form.cardOwner' | transloco">
-          <div class="doc-head">
+          <erp-form-section [title]="'platform.form.cardOwner' | transloco" [help]="'platform.form.ownerHelp' | transloco">
             <erp-form-field [label]="'platform.form.ownerName' | transloco" [required]="true" [error]="errors()['owner_name']">
               <erp-input [value]="v().owner_name" (valueChange)="set('owner_name', $event)" [invalid]="!!errors()['owner_name']" [ariaLabel]="'platform.form.ownerName' | transloco" />
             </erp-form-field>
             <erp-form-field [label]="'platform.form.ownerEmail' | transloco" [required]="true" [error]="errors()['owner_email']">
               <erp-input type="email" [value]="v().owner_email" (valueChange)="set('owner_email', $event)" [invalid]="!!errors()['owner_email']" [ariaLabel]="'platform.form.ownerEmail' | transloco" />
             </erp-form-field>
-            <erp-form-field
-              [label]="'platform.form.ownerPassword' | transloco"
-              [required]="true"
-              [hint]="'platform.form.ownerPasswordHint' | transloco: { n: minPassword }"
-              [error]="errors()['owner_password']"
-            >
+            <erp-form-field [label]="'platform.form.ownerPassword' | transloco" [required]="true" [hint]="'platform.form.ownerPasswordHint' | transloco: { n: minPassword }" [error]="errors()['owner_password']">
               <erp-input
                 type="password"
                 autocomplete="new-password"
@@ -133,20 +102,43 @@ import {
                 [ariaLabel]="'platform.form.ownerPassword' | transloco"
               />
             </erp-form-field>
-          </div>
+          </erp-form-section>
+
+          <erp-form-section [title]="'platform.form.cardModules' | transloco" [help]="'platform.form.modulesHint' | transloco" [wide]="true">
+            <div class="pair">
+              <erp-form-field [label]="'platform.form.template' | transloco" [hint]="template()?.description ?? ('platform.form.templateHint' | transloco)" [error]="errors()['industry_template']">
+                <erp-select [options]="templateOptions()" [value]="v().industry_template" (valueChange)="pickTemplate($event ?? '')" [ariaLabel]="'platform.form.template' | transloco" />
+              </erp-form-field>
+              <erp-form-field [label]="'platform.plan.label' | transloco" [hint]="'platform.plan.formHint' | transloco" [error]="errors()['plan']">
+                <erp-select [options]="planOptions()" [value]="v().plan" (valueChange)="pickPlan($event ?? '')" [ariaLabel]="'platform.plan.label' | transloco" />
+              </erp-form-field>
+            </div>
+            @if (errors()['modules']; as e) {
+              <p class="field-error" role="alert">{{ e }}</p>
+            }
+            <erp-module-picker class="box" [value]="v().modules" [allowed]="planAllows()" (valueChange)="set('modules', $event)" [legend]="'platform.form.cardModules' | transloco" />
+          </erp-form-section>
         </erp-card>
+        <erp-form-actions>
+          <a erp-button routerLink="/platform">{{ 'platform.cancel' | transloco }}</a>
+          <button erp-button variant="primary" type="submit" [loading]="saving()">{{ 'platform.form.create' | transloco }}</button>
+        </erp-form-actions>
       </form>
     }
   `,
   styles: `
-    form {
-      max-width: 880px;
+    .pair {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+      gap: var(--sp-4);
+      max-width: 760px;
     }
-    .tpl {
-      margin-block: var(--sp-2) 0;
-    }
-    .lead {
-      margin-block: var(--sp-4) var(--sp-3);
+    .box {
+      display: block;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      border-block-width: 0;
+      border-radius: var(--r-lg);
     }
     .field-error {
       margin: 0 0 var(--sp-2);
@@ -194,6 +186,11 @@ export class PlatformAccountFormPage {
     { value: '', label: this.t()('platform.plan.none') },
     ...this.plans().map((x) => ({ value: x.code, label: x.name })),
   ]);
+
+  protected readonly planAllows = computed(() => {
+    const list = this.plans().find((x) => x.code === this.v().plan)?.modules;
+    return list?.length ? list : null;
+  });
 
   constructor() {
     this.api.plans().subscribe({ next: (list) => this.plans.set(list), error: () => this.plans.set([]) });

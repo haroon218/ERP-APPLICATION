@@ -381,7 +381,7 @@ describe('platform console', () => {
     ctrl.verify();
   });
 
-  it('Account: owners, companies with modules, edit modules with the version, add a company', async () => {
+  it('Account: owners, companies with modules, switch modules with the version, add a company', async () => {
     signInOperator();
     const f = await render(PlatformAccountPage, { id: 't1' });
     one('GET', '/api/v1/platform/plans').flush(page([STARTER]));
@@ -393,19 +393,32 @@ describe('platform console', () => {
     expect(text(f)).toContain('MAIN · Acme Traders');
     expect(text(f)).toContain('Point of Sale');
     expect(text(f)).toContain('Customer credit (khata)');
-    expect(text(f)).not.toContain('Payroll');
 
-    call(f, 'editModules', MAIN);
+    const box = (k: string): HTMLInputElement => f.nativeElement.querySelector(`input[data-module="${k}"]`);
+    const url = '/api/v1/platform/tenants/t1/companies/c1/modules';
+    expect([box('pos').checked, box('credit').checked, box('payroll').checked]).toEqual([true, true, false]);
+    // On saves at once, with the version.
+    box('payroll').click();
+    let put = one('PUT', url);
+    expect(put.request.body).toEqual({ modules: ['pos', 'credit', 'payroll'], version: 4 });
+    put.flush({ ...MAIN, modules: ['quick_flows', 'pos', 'credit', 'payroll'], version: 5 });
     await f.whenStable();
-    (f.nativeElement.querySelector('input[data-module="payroll"]') as HTMLInputElement).click();
-    (f.nativeElement.querySelector('input[data-module="pos"]') as HTMLInputElement).click();
-    call(f, 'saveModules', MAIN);
-    const put = one('PUT', '/api/v1/platform/tenants/t1/companies/c1/modules');
-    expect(put.request.body).toEqual({ modules: ['credit', 'payroll'], version: 4 });
-    put.flush({ ...MAIN, modules: ['quick_flows', 'credit', 'payroll'], version: 5 });
+    expect(box('payroll').checked).toBeTrue();
+    // Off asks first; "Cancel" puts the switch back.
+    box('pos').click();
     await f.whenStable();
-    expect(text(f)).toContain('Payroll');
-    expect(text(f)).not.toContain('Point of Sale');
+    expect(ctrl.match((r) => r.method === 'PUT').length).toBe(0);
+    call(f, 'cancelOff');
+    await f.whenStable();
+    expect(box('pos').checked).toBeTrue();
+    box('pos').click();
+    await f.whenStable();
+    call(f, 'confirmOff');
+    put = one('PUT', url);
+    expect(put.request.body).toEqual({ modules: ['credit', 'payroll'], version: 5 });
+    put.flush({ ...MAIN, modules: ['quick_flows', 'credit', 'payroll'], version: 6 });
+    await f.whenStable();
+    expect(box('pos').checked).toBeFalse();
 
     call(f, 'startAdd');
     one('GET', '/api/v1/platform/industry-templates').flush(page(TEMPLATES));

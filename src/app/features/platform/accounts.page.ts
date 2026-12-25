@@ -2,32 +2,24 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signa
 import { Router, RouterLink } from '@angular/router';
 import { TranslocoPipe } from '@jsverse/transloco';
 import { translator } from '../../core/i18n/translator';
-import { ButtonComponent, CardComponent, InputComponent, PageHeaderComponent, Tone } from '../../shared/ui';
+import { ButtonComponent, CardComponent, InputComponent, IconComponent, PageHeaderComponent } from '../../shared/ui';
 import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
 import { listState } from '../../shared/util/load';
-import { PlatformApi, TenantSummary } from './platform.api';
-
-const STATUS_TONE: Record<TenantSummary['status'], Tone> = {
-  trial: 'info',
-  active: 'success',
-  suspended: 'warning',
-  cancelled: 'neutral',
-  purged: 'neutral',
-};
+import { PlatformApi, STATUS_TONE, TenantSummary } from './platform.api';
 
 /** Operator console home: every company account, newest first, with search and "New company account". */
 @Component({
   selector: 'erp-platform-accounts-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoPipe, RouterLink, ButtonComponent, CardComponent, InputComponent, PageHeaderComponent, DataGridComponent],
+  imports: [TranslocoPipe, RouterLink, ButtonComponent, CardComponent, InputComponent, IconComponent, PageHeaderComponent, DataGridComponent],
   template: `
     <erp-page-header [title]="'platform.accounts.title' | transloco" [subtitle]="'platform.accounts.subtitle' | transloco">
-      <a erp-button variant="primary" routerLink="/platform/accounts/new">{{ 'platform.accounts.new' | transloco }}</a>
+      <a erp-button variant="primary" routerLink="/platform/accounts/new"><erp-icon name="plus" [size]="16" />{{ 'platform.accounts.new' | transloco }}</a>
     </erp-page-header>
-    <div class="search">
-      <erp-input type="search" [value]="query()" (valueChange)="search($event)" [placeholder]="'platform.accounts.search' | transloco" [ariaLabel]="'platform.accounts.search' | transloco" />
-    </div>
     <erp-card [flush]="true">
+      <div class="toolbar">
+        <erp-input class="search" type="search" [value]="query()" (valueChange)="search($event)" [placeholder]="'platform.accounts.search' | transloco" [ariaLabel]="'platform.accounts.search' | transloco" />
+      </div>
       <erp-data-grid
         [columns]="columns()"
         [rows]="list.rows()"
@@ -42,12 +34,6 @@ const STATUS_TONE: Record<TenantSummary['status'], Tone> = {
       />
     </erp-card>
   `,
-  styles: `
-    .search {
-      max-width: 360px;
-      margin-block-end: var(--sp-4);
-    }
-  `,
 })
 export class PlatformAccountsPage {
   private readonly api = inject(PlatformApi);
@@ -61,8 +47,8 @@ export class PlatformAccountsPage {
   protected readonly columns = computed<GridColumn<TenantSummary>[]>(() => {
     const t = this.t();
     return [
-      { field: 'slug', header: t('platform.accounts.col.slug'), width: '220px' },
       { field: 'name', header: t('platform.accounts.col.name') },
+      { field: 'slug', header: t('platform.accounts.col.slug'), width: '240px' },
       {
         field: 'status',
         header: t('platform.accounts.col.status'),
