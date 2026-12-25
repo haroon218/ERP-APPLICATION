@@ -56,7 +56,8 @@
       "batch": "Batch",
       "batchAuto": "First to expire",
       "serials": "Serial / IMEI",
-      "serialsHint": "One per unit, comma between"
+      "serialsHint": "One per unit, comma between",
+      "discount": "Discount"
     },
     "err": {
       "warehouse": "Choose where the stock comes from.",
@@ -65,7 +66,8 @@
       "qty": "Enter a quantity or an amount.",
       "method": "Choose how each payment was made.",
       "creditCustomer": "Choose a customer to sell on credit.",
-      "serials": "Give one serial / IMEI for each unit sold."
+      "serials": "Give one serial / IMEI for each unit sold.",
+      "discount": "The discount is more than the line."
     },
     "warning": {
       "credit_limit_exceeded": "The customer is now over the credit limit.",
@@ -76,6 +78,11 @@
     "noRoute": "No route",
     "applySchemes": "Give trade schemes",
     "schemeFree": "{{item}}: {{scheme}} gives {{qty}} free",
-    "schemeOff": "{{item}}: {{scheme}} {{amount}} off"
+    "schemeOff": "{{item}}: {{scheme}} {{amount}} off",
+    "print": "Print",
+    "open": "Open",
+    "close": "Close",
+    "note": "Note or job no.",
+    "discount": "Discount"
   }
 }

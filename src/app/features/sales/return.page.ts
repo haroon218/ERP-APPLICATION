@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
+import { AuthStore } from '../../core/auth/auth.store';
 import { ContextStore } from '../../core/context/context.store';
 import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { newIdempotencyKey } from '../../core/http/interceptors';
@@ -16,6 +17,7 @@ import {
   FormFieldComponent,
   InputComponent,
   PageHeaderComponent,
+  ProblemNoteComponent,
   SelectComponent,
   SkeletonComponent,
 } from '../../shared/ui';
@@ -96,23 +98,24 @@ export function returnSavedText(r: ReturnResult, customer: string): string {
     FormFieldComponent,
     InputComponent,
     PageHeaderComponent,
+    ProblemNoteComponent,
     SelectComponent,
     SkeletonComponent,
   ],
   template: `
-    <erp-page-header title="Return goods" subtitle="Goods a customer brings back against their sale">
-      <a erp-button routerLink="/sales/returns">All returns</a>
-      @if (inv.data()) {
-        <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">Save return <kbd>Ctrl S</kbd></button>
+    <erp-page-header title="Return goods" [subtitle]="invoice() ? 'Say what came back and what happens to the money' : 'Find the sale the goods came from'" back="/sales/returns" backLabel="Sales returns">
+      @if (canLoose) {
+        <a erp-button routerLink="/sales/returns/without-sale">Sale not known</a>
       }
     </erp-page-header>
 
     @if (!invoice()) {
-      <erp-card title="Which sale?" [flush]="true">
-        <div class="bar">
-          <erp-autocomplete [search]="lookups.searchCustomers" [display]="partyLabel" [detail]="partyDetail" [(selected)]="customer" placeholder="Any customer" ariaLabel="Customer" />
-          <erp-input type="date" [(value)]="from" ariaLabel="From date" />
-          <erp-input type="date" [(value)]="to" ariaLabel="To date" />
+      <erp-card [flush]="true">
+        <div class="toolbar">
+          <erp-autocomplete class="search" [search]="lookups.searchCustomers" [display]="partyLabel" [detail]="partyDetail" [(selected)]="customer" placeholder="Any customer" ariaLabel="Customer" />
+          <erp-input class="filter" [(value)]="number" placeholder="Invoice number" ariaLabel="Invoice number" />
+          <erp-input class="filter" type="date" [(value)]="from" ariaLabel="From date" />
+          <erp-input class="filter" type="date" [(value)]="to" ariaLabel="To date" />
         </div>
         <erp-data-grid
           [columns]="saleColumns"
@@ -120,6 +123,7 @@ export function returnSavedText(r: ReturnResult, customer: string): string {
           [loading]="list.loading()"
           [error]="list.error()"
           [hasMore]="list.hasMore()"
+          scrollHeight="calc(100vh - 300px)"
           emptyTitle="No sales found"
           emptyMessage="Choose the customer, or widen the dates, to find the sale the goods came from."
           (loadMore)="list.more()"
@@ -133,121 +137,84 @@ export function returnSavedText(r: ReturnResult, customer: string): string {
       <erp-card><erp-skeleton [lines]="5" height="24px" /></erp-card>
     } @else {
       @let v = inv.data()!;
-      <div class="doc-stack">
-        <erp-card [title]="'Sale ' + v.doc_no + ' · ' + customerName() + ' · ' + date(v.doc_date)" [flush]="true">
-          <table class="erp-table">
-            <thead>
-              <tr>
-                <th>Item</th>
-                <th class="num">Sold</th>
-                <th class="num">Already back</th>
-                <th class="num w">Coming back</th>
-                <th class="num">Price</th>
-                <th class="num">Value</th>
-              </tr>
-            </thead>
-            <tbody>
-              @for (l of v.lines ?? []; track l.id) {
-                <tr>
-                  <td>
-                    {{ l.item_name }}
-                    @if (l.lot_no) {
-                      <span class="muted"> · batch {{ l.lot_no }}</span>
-                    }
-                  </td>
-                  <td class="num">{{ l.qty | qty }} {{ l.base_uom_code }}</td>
-                  <td class="num">{{ l.returned_qty | qty }}</td>
-                  <td class="num">
-                    <erp-decimal-input [value]="qtys()[l.id] || ''" (valueChange)="setQty(l.id, $event)" [precision]="6" [compact]="true" [disabled]="isZero(left(l))" [ariaLabel]="'Coming back ' + l.item_name" />
-                  </td>
-                  <td class="num">{{ l.unit_price | money: 4 }}</td>
-                  <td class="num">{{ value(l) | money }}</td>
-                </tr>
-              }
-            </tbody>
-          </table>
-          <div class="opts">
-            <button erp-button size="sm" type="button" (click)="all()">Everything came back</button>
-            <erp-form-field label="Date">
-              <erp-input type="date" [(value)]="retDate" ariaLabel="Return date" />
-            </erp-form-field>
-            <erp-form-field label="Goods go">
-              <erp-select [options]="states" [(value)]="toState" ariaLabel="Goods go" />
-            </erp-form-field>
-            <erp-form-field label="Money" [hint]="refundHint()">
-              <erp-select [options]="refunds()" [(value)]="refund" ariaLabel="Money" />
-            </erp-form-field>
-            <erp-form-field label="Reason">
-              <erp-input [(value)]="reason" placeholder="e.g. wrong size" ariaLabel="Reason" />
-            </erp-form-field>
-          </div>
-          <div class="foot">
-            <a erp-button variant="ghost" routerLink="/sales/returns/new">Choose another sale</a>
-            <span>Coming back <strong>{{ total() | money }}</strong>&nbsp;<span class="muted">before tax</span></span>
-          </div>
-          @if (saveError(); as p) {
-            <div class="pad">
-              <div class="note note-danger" role="alert">
-                <strong>{{ p.title }}</strong>
-                @if (p.detail) {
-                  <span>{{ p.detail }}</span>
-                }
-              </div>
+      <div class="doc-split">
+        <div class="doc-stack">
+          <erp-problem-note [problem]="saveError()" />
+          <erp-card [title]="'Sale ' + v.doc_no" [subtitle]="customerName() + ', ' + date(v.doc_date)" [flush]="true">
+            <div card-actions class="acts">
+              <a erp-button size="sm" variant="ghost" routerLink="/sales/returns/new">Another sale</a>
+              <button erp-button size="sm" type="button" (click)="all()">Everything came back</button>
             </div>
-          } @else if (problem()) {
-            <p class="line-error" role="alert">{{ problem() }}</p>
-          }
+            <div class="scroll">
+              <table class="erp-table" aria-label="Items of the sale">
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th class="num">Sold</th>
+                    <th class="num">Already back</th>
+                    <th class="num w">Coming back</th>
+                    <th class="num">Value</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (l of v.lines ?? []; track l.id) {
+                    <tr>
+                      <td>
+                        <strong>{{ l.item_name }}</strong>
+                        @if (l.lot_no) {<span class="muted"> · batch {{ l.lot_no }}</span>}
+                      </td>
+                      <td class="num">{{ l.qty | qty }} {{ l.base_uom_code }}</td>
+                      <td class="num">{{ l.returned_qty | qty }}</td>
+                      <td class="num">
+                        <erp-decimal-input [value]="qtys()[l.id] || ''" (valueChange)="setQty(l.id, $event)" [precision]="6" [compact]="true" [disabled]="isZero(left(l))" [ariaLabel]="'Coming back ' + l.item_name" />
+                      </td>
+                      <td class="num">{{ value(l) | money }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            @if (problem()) {<p class="line-error" role="alert">{{ problem() }}</p>}
+          </erp-card>
+        </div>
+        <erp-card title="Money and goods">
+          <div class="doc-stack">
+            <erp-form-field label="Money" [hint]="refundHint()"><erp-select [options]="refunds()" [(value)]="refund" ariaLabel="Money" /></erp-form-field>
+            <erp-form-field label="Goods go"><erp-select [options]="states" [(value)]="toState" ariaLabel="Goods go" /></erp-form-field>
+            <erp-form-field label="Date"><erp-input type="date" [(value)]="retDate" ariaLabel="Return date" /></erp-form-field>
+            <erp-form-field label="Reason"><erp-input [(value)]="reason" placeholder="For example wrong size" ariaLabel="Reason" /></erp-form-field>
+            <dl class="totals">
+              <dt class="grand">Coming back</dt>
+              <dd class="grand">{{ total() | money }}</dd>
+            </dl>
+            <p class="muted small">Before tax. Tax charged on the sale is given back with it.</p>
+            <button erp-button variant="primary" size="lg" type="button" [loading]="saving()" (click)="save()">Save return <kbd>Ctrl S</kbd></button>
+          </div>
         </erp-card>
       </div>
     }
   `,
   styles: `
-    .bar {
-      display: grid;
-      grid-template-columns: minmax(0, 300px) 160px 160px;
-      gap: var(--sp-3);
-      padding: var(--sp-3);
-    }
     .w {
       width: 140px;
     }
-    .opts {
-      display: grid;
-      grid-template-columns: auto 160px 200px 260px minmax(0, 1fr);
-      gap: var(--sp-3);
-      align-items: start;
-      padding: var(--sp-3);
-      border-top: 1px solid var(--border);
-    }
-    .opts > button {
-      margin-top: 26px;
-    }
-    .foot {
+    .acts {
       display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: var(--sp-3);
-      padding: var(--sp-3);
-      border-top: 1px solid var(--border);
-      font-size: 13px;
+      flex-wrap: wrap;
+      gap: var(--sp-2);
     }
-    .pad {
-      padding: 0 var(--sp-3) var(--sp-3);
+    .scroll {
+      overflow-x: auto;
+    }
+    .small {
+      margin: 0;
+      font-size: 12.5px;
     }
     .line-error {
       margin: 0;
-      padding: 0 var(--sp-3) var(--sp-3);
+      padding: var(--sp-3) var(--sp-4);
       color: var(--danger);
       font-size: 13px;
-    }
-    @media (max-width: 1000px) {
-      .opts,
-      .bar {
-        grid-template-columns: minmax(0, 1fr);
-      }
-      .opts > button {
-        margin-top: 0;
-      }
     }
   `,
 })
@@ -257,6 +224,7 @@ export class ReturnPage {
   private readonly toast = inject(ToastService);
   private readonly ctx = inject(ContextStore);
   protected readonly lookups = inject(LookupApi);
+  protected readonly canLoose = inject(AuthStore).can('sales.return.without_invoice');
   protected readonly partyLabel = partyLabel;
   protected readonly partyDetail = partyDetail;
 
@@ -267,7 +235,11 @@ export class ReturnPage {
   protected readonly from = signal(addDays(today(), -90));
   protected readonly to = signal(today());
   protected readonly list = listState<InvoiceRow>(() => this.api.invoices({ customer_id: this.customer()?.id, from: this.from(), to: this.to() }));
-  protected readonly sales = computed(() => this.list.rows().filter((r) => r.status === 'posted'));
+  protected readonly number = signal('');
+  protected readonly sales = computed(() => {
+    const q = this.number().trim().toLowerCase();
+    return this.list.rows().filter((r) => r.status === 'posted' && (!q || r.doc_no.toLowerCase().includes(q)));
+  });
   protected readonly saleColumns: GridColumn<InvoiceRow>[] = [
     { field: 'doc_no', header: 'Invoice', width: '130px' },
     { field: 'doc_date', header: 'Date', type: 'date', width: '110px' },

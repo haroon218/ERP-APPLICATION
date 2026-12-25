@@ -3,8 +3,10 @@ import { RouterLink } from '@angular/router';
 import { AuthStore } from '../../core/auth/auth.store';
 import { ProblemDetails, toProblem } from '../../core/errors/problem';
 import { ToastService } from '../../core/notify/toast.service';
-import { MoneyPipe, QtyPipe } from '../../shared/pipes/format.pipes';
+import { PrintService } from '../../shared/data/print.service';
+import { DayPipe, MoneyPipe, QtyPipe } from '../../shared/pipes/format.pipes';
 import {
+  BadgeComponent,
   ButtonComponent,
   CardComponent,
   DialogComponent,
@@ -18,6 +20,7 @@ import {
 } from '../../shared/ui';
 import { dateOnly } from '../../shared/util/dates';
 import { dec, formatMoney, sum, toFixed } from '../../shared/util/decimal';
+import { hasId } from '../../shared/util/ids';
 import { loadState, today } from '../../shared/util/load';
 import { InstallmentsCard } from './installments.card';
 import { SALE_KINDS, invoicePayState } from './invoice-list.page';
@@ -35,8 +38,10 @@ export function returnable(l: Pick<InvoiceLine, 'qty' | 'returned_qty'>): string
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [
     RouterLink,
+    DayPipe,
     MoneyPipe,
     QtyPipe,
+    BadgeComponent,
     ButtonComponent,
     CardComponent,
     DialogComponent,
@@ -51,87 +56,99 @@ export function returnable(l: Pick<InvoiceLine, 'qty' | 'returned_qty'>): string
   ],
   template: `
     @if (inv.error(); as err) {
-      <erp-page-header title="Sales invoice" />
+      <erp-page-header title="Sales invoice" back="/sales/invoices" backLabel="Sales invoices" />
       <erp-error-state [problem]="err" (retry)="load()" />
     } @else if (!inv.data()) {
-      <erp-page-header title="Sales invoice" />
+      <erp-page-header title="Sales invoice" back="/sales/invoices" backLabel="Sales invoices" />
       <erp-card><erp-skeleton [lines]="6" height="24px" /></erp-card>
     } @else {
       @let v = inv.data()!;
-      <erp-page-header [title]="'Invoice ' + v.doc_no" [subtitle]="v.customer_name || 'Walk-in customer'">
-        <a erp-button routerLink="/sales/invoices">All invoices</a>
-        @if (hasCustomer() && canSeeKhata) {
-          <a erp-button [routerLink]="['/credit/customers', v.customer_id]">Khata</a>
+      <erp-page-header [title]="'Invoice ' + v.doc_no" [subtitle]="(v.customer_name || 'Walk-in customer') + ', ' + (v.doc_date | day)" back="/sales/invoices" backLabel="Sales invoices">
+        <erp-badge header-badge [tone]="state().tone">{{ state().label }}</erp-badge>
+        @if (v.status === 'posted') {
+          @if (canCancel) {
+            <button erp-button variant="ghost" type="button" (click)="cancelOpen.set(true)">Cancel invoice</button>
+          }
+          @if (canReturn && anyLeft()) {
+            <a erp-button routerLink="/sales/returns/new" [queryParams]="{ invoice: v.id }">Return goods</a>
+          }
         }
-        @if (v.status === 'posted' && canCancel) {
-          <button erp-button variant="danger" type="button" (click)="cancelOpen.set(true)">Cancel invoice</button>
+        @if (canPrint) {
+          <button erp-button type="button" [variant]="collect() ? 'secondary' : 'primary'" [loading]="print.busy()" (click)="print.print('sales.invoice', v.id)">Print</button>
         }
-        @if (v.status === 'posted' && canReturn && anyLeft()) {
-          <a erp-button variant="primary" routerLink="/sales/returns/new" [queryParams]="{ invoice: v.id }">Return goods</a>
+        @if (collect()) {
+          <a erp-button variant="primary" routerLink="/credit/receive" [queryParams]="{ party_id: v.customer_id }">Receive payment</a>
         }
       </erp-page-header>
 
-      <div class="doc-stack">
-        <erp-problem-note [problem]="cancelError()" />
-        @if (v.status === 'cancelled') {
-          <div class="note note-danger">This invoice was cancelled. Its stock, money and journal were reversed.</div>
+      <erp-problem-note [problem]="cancelError()" />
+      @if (v.status === 'cancelled') {
+        <div class="note note-danger gap">This invoice was cancelled. Its stock, money and journal were reversed.</div>
+      }
+      <div class="kpis">
+        <div><b>{{ v.total | money }}</b><span>Total</span></div>
+        <div><b>{{ v.paid_amount | money }}</b><span>Paid at sale</span></div>
+        <div [class.warn]="!isZero(v.open_amount)"><b>{{ v.open_amount ?? '0' | money }}</b><span>Still owed</span></div>
+        @if (!isZero(returned())) {
+          <div><b>{{ returned() | money }}</b><span>Goods returned</span></div>
         }
-        <erp-card>
+        @if (seeProfit) {
+          <div [class.good]="!isZero(profitNow())"><b>{{ profitNow() | money }}</b><span>Profit after returns</span></div>
+        }
+      </div>
+
+      <div class="two">
+        <div class="doc-stack">
+          <erp-card title="Items" [flush]="true">
+            <div class="scroll">
+              <table class="erp-table" aria-label="Items">
+                <thead>
+                  <tr>
+                    <th>#</th><th>Item</th><th class="num">Qty</th><th class="num">Price</th>
+                    @if (!isZero(v.discount_total)) {<th class="num">Discount</th>}
+                    <th class="num">Amount</th>
+                    @if (!isZero(returned())) {<th class="num">Returned</th>}
+                    @if (seeProfit) {<th class="num">Cost</th><th class="num">Profit</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (l of v.lines ?? []; track l.id) {
+                    <tr>
+                      <td>{{ l.line_no }}</td>
+                      <td>
+                        <strong>{{ l.item_name }}</strong>
+                        @if (l.lot_no) {<span class="muted"> · batch {{ l.lot_no }}</span>}
+                        @if (l.is_free) {<erp-badge tone="success">Free</erp-badge>}
+                      </td>
+                      <td class="num">{{ l.entered_qty | qty }} {{ l.uom_code }}</td>
+                      <td class="num">{{ price(l.unit_price) }}</td>
+                      @if (!isZero(v.discount_total)) {<td class="num">{{ l.discount | money }}</td>}
+                      <td class="num">{{ l.line_total | money }}</td>
+                      @if (!isZero(returned())) {<td class="num">{{ l.returned_qty | qty }}</td>}
+                      @if (seeProfit) {<td class="num">{{ l.cost_total | money }}</td><td class="num">{{ l.profit | money }}</td>}
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <dl class="totals sums">
+              <dt>Subtotal</dt><dd>{{ v.subtotal | money }}</dd>
+              @if (!isZero(v.discount_total)) {<dt>Discount</dt><dd>−{{ v.discount_total | money }}</dd>}
+              @if (!isZero(v.tax_total)) {<dt>Tax</dt><dd>{{ v.tax_total | money }}</dd>}
+              @if (!isZero(v.rounding)) {<dt>Rounding</dt><dd>{{ v.rounding | money }}</dd>}
+              <dt class="grand">Total</dt><dd class="grand">{{ v.total | money }}</dd>
+            </dl>
+          </erp-card>
+          @if (v.status === 'posted' && hasCustomer() && canPlan) {
+            <erp-installments-card [invoiceId]="v.id" [open]="v.open_amount ?? '0'" (changed)="load()" />
+          }
+        </div>
+        <erp-card title="Details">
+          @if (hasCustomer() && canSeeAccount) {
+            <a card-actions [routerLink]="['/credit/customers', v.customer_id]">Customer account</a>
+          }
           <erp-facts [facts]="facts()" />
         </erp-card>
-        <erp-card title="Items" [flush]="true">
-          <table class="erp-table">
-            <thead>
-              <tr>
-                <th>#</th><th>Item</th><th class="num">Qty</th><th class="num">Price</th><th class="num">Discount</th><th class="num">Amount</th><th class="num">Returned</th>
-                @if (seeProfit) {
-                  <th class="num">Cost</th><th class="num">Profit</th>
-                }
-              </tr>
-            </thead>
-            <tbody>
-              @for (l of v.lines ?? []; track l.id) {
-                <tr>
-                  <td>{{ l.line_no }}</td>
-                  <td>
-                    {{ l.item_name }}
-                    @if (l.lot_no) {
-                      <span class="muted"> · batch {{ l.lot_no }}</span>
-                    }
-                    @if (l.is_free) {
-                      <span class="muted"> · free</span>
-                    }
-                  </td>
-                  <td class="num">{{ l.entered_qty | qty }} {{ l.uom_code }}</td>
-                  <td class="num">{{ l.unit_price | money: 4 }}</td>
-                  <td class="num">{{ l.discount | money }}</td>
-                  <td class="num">{{ l.line_total | money }}</td>
-                  <td class="num">{{ l.returned_qty | qty }}</td>
-                  @if (seeProfit) {
-                    <td class="num">{{ l.cost_total | money }}</td>
-                    <td class="num">{{ l.profit | money }}</td>
-                  }
-                </tr>
-              }
-            </tbody>
-            <tfoot>
-              <tr><th colspan="5">Subtotal</th><th class="num">{{ v.subtotal | money }}</th><th [attr.colspan]="seeProfit ? 3 : 1"></th></tr>
-              @if (!isZero(v.discount_total)) {
-                <tr><th colspan="5">Discount</th><th class="num">{{ v.discount_total | money }}</th><th [attr.colspan]="seeProfit ? 3 : 1"></th></tr>
-              }
-              @if (!isZero(v.tax_total)) {
-                <tr><th colspan="5">Tax</th><th class="num">{{ v.tax_total | money }}</th><th [attr.colspan]="seeProfit ? 3 : 1"></th></tr>
-              }
-              @if (!isZero(v.rounding)) {
-                <tr><th colspan="5">Rounding</th><th class="num">{{ v.rounding | money }}</th><th [attr.colspan]="seeProfit ? 3 : 1"></th></tr>
-              }
-              <tr><th colspan="5">Total</th><th class="num">{{ v.total | money }}</th><th [attr.colspan]="seeProfit ? 3 : 1"></th></tr>
-            </tfoot>
-          </table>
-        </erp-card>
-        @if (v.status === 'posted' && hasCustomer() && canPlan) {
-          <erp-installments-card [invoiceId]="v.id" [open]="v.open_amount ?? '0'" />
-        }
       </div>
     }
 
@@ -149,6 +166,30 @@ export function returnable(l: Pick<InvoiceLine, 'qty' | 'returned_qty'>): string
       </div>
     </erp-dialog>
   `,
+  styles: `
+    .gap {
+      margin-bottom: var(--sp-4);
+    }
+    .two {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 300px;
+      gap: var(--sp-4);
+      align-items: start;
+    }
+    .scroll {
+      overflow-x: auto;
+    }
+    .sums {
+      max-width: 320px;
+      margin-inline-start: auto;
+      padding: var(--sp-4);
+    }
+    @media (max-width: 1200px) {
+      .two {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+  `,
 })
 export class InvoiceDetailPage {
   private readonly api = inject(SalesApi);
@@ -159,7 +200,10 @@ export class InvoiceDetailPage {
 
   protected readonly canCancel = this.auth.can('sales.invoice.cancel');
   protected readonly canReturn = this.auth.can('sales.return.post');
-  protected readonly canSeeKhata = this.auth.can('reports.credit.view') || this.auth.can('acct.receipt.view');
+  protected readonly print = inject(PrintService);
+  protected readonly canPrint = ['sales.invoice.print', 'sales.quick_sale.print'].some((p) => this.auth.can(p));
+  protected readonly canReceive = this.auth.can('acct.receipt.post');
+  protected readonly canSeeAccount = this.auth.can('reports.credit.view') || this.auth.can('acct.receipt.view');
   protected readonly seeProfit = this.auth.can('sales.profit.view');
   protected readonly canPlan = this.auth.can('sales.installment_plan.view');
   protected readonly inv = loadState<Invoice>();
@@ -171,31 +215,33 @@ export class InvoiceDetailPage {
 
   protected readonly hasCustomer = computed(() => {
     const id = this.inv.data()?.customer_id;
-    return !!id && !/^0{8}-/.test(id);
+    return hasId(id);
   });
   protected readonly anyLeft = computed(() => (this.inv.data()?.lines ?? []).some((l) => dec(returnable(l)).gt(0)));
+  protected readonly state = computed(() => invoicePayState(this.inv.data()!));
+  /** Money can be received: something is owed by a known customer. */
+  protected readonly collect = computed(() => {
+    const v = this.inv.data();
+    return !!v && v.status === 'posted' && this.hasCustomer() && dec(v.open_amount).gt(0) && this.canReceive;
+  });
+  protected readonly returned = computed(() => toFixed(sum((this.inv.data()?.lines ?? []).map((l) => l.returned_amount)), 2));
+  /** What the sale earns now: goods that came back take their profit with them. */
+  protected readonly profitNow = computed(() => {
+    const v = this.inv.data();
+    const back = sum((v?.lines ?? []).map((l) => dec(l.returned_amount).minus(dec(l.returned_cost)).toString()));
+    return toFixed(dec(v?.profit).minus(back), 2);
+  });
   protected readonly facts = computed<[string, string][]>(() => {
     const v = this.inv.data();
     if (!v) return [];
     const facts: [string, string][] = [
-      ['Payment', invoicePayState(v).label],
+      ['Customer', v.customer_name || 'Walk-in customer'],
       ['Date', dateOnly(v.doc_date)],
       ['Sold by', SALE_KINDS[v.kind] ?? v.kind],
       ['Warehouse', v.warehouse_name ?? ''],
-      ['Total', formatMoney(v.total)],
-      ['Paid at sale', formatMoney(v.paid_amount)],
-      ['Still owed', formatMoney(v.open_amount ?? '0')],
     ];
-    if (v.notes) facts.push(['Note or job no.', v.notes]);
-    const lines = v.lines ?? [];
-    const returned = sum(lines.map((l) => l.returned_amount));
-    if (returned.gt(0)) facts.push(['Returned', formatMoney(toFixed(returned, 2))]);
     if (v.due_date) facts.push(['Due', dateOnly(v.due_date)]);
-    if (this.seeProfit) {
-      // What the sale earns now: goods that came back take their profit with them.
-      const back = sum(lines.map((l) => dec(l.returned_amount).minus(dec(l.returned_cost)).toString()));
-      facts.push(['Cost', formatMoney(toFixed(dec(v.cost_total).minus(sum(lines.map((l) => l.returned_cost))), 2))], ['Profit', formatMoney(toFixed(dec(v.profit).minus(back), 2))]);
-    }
+    if (v.notes) facts.push(['Note or job no.', v.notes]);
     return facts;
   });
 
@@ -208,6 +254,11 @@ export class InvoiceDetailPage {
 
   protected isZero(v: string | null | undefined): boolean {
     return dec(v).eq(0);
+  }
+
+  /** Prices keep up to 4 decimals, but only the ones they have. */
+  protected price(v: string): string {
+    return formatMoney(v, dec(v).round(2).eq(dec(v)) ? 2 : 4);
   }
 
   protected load(): void {

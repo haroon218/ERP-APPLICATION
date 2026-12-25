@@ -148,7 +148,7 @@ export function openTotals(items: Pick<PartyOpenItem, 'open_amount' | 'due_date'
                           <td class="nw">{{ o.doc_date | day }}</td>
                           <td class="nw">
                             {{ o.due_date | day }}
-                            @if (!isCredit(o) && late(o) > 0) {<erp-badge tone="danger">{{ late(o) }} days late</erp-badge>}
+                            @if (!isCredit(o) && late(o) > 0) {<erp-badge tone="danger">{{ late(o) }} {{ late(o) === 1 ? 'day' : 'days' }} late</erp-badge>}
                           </td>
                           <td class="num">{{ o.amount | money }}</td>
                           <td class="num strong">{{ o.open_amount | money }}</td>

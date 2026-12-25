@@ -15,7 +15,9 @@ import {
   DecimalInputComponent,
   DialogComponent,
   ErrorStateComponent,
+  EmptyStateComponent,
   FormFieldComponent,
+  IconComponent,
   InputComponent,
   PageHeaderComponent,
   SelectComponent,
@@ -72,92 +74,114 @@ export function moved<T>(list: T[], i: number, d: number): T[] {
     ErrorStateComponent,
     FormFieldComponent,
     InputComponent,
+    IconComponent,
+    EmptyStateComponent,
     PageHeaderComponent,
     SelectComponent,
     TabsComponent,
   ],
   template: `
-    <erp-page-header title="Routes and Targets" subtitle="Van routes, the customers on each, and what each salesperson should sell">
+    <erp-page-header title="Routes and targets" subtitle="Van routes, the customers on each, and what each salesperson should sell">
       @if (tab() === 'routes') {<a erp-button [routerLink]="['/reports']" [queryParams]="{ report: 'sales.van_stock' }">Van settlement</a>}
       @if (tab() === 'targets') {<a erp-button [routerLink]="['/reports']" [queryParams]="{ report: 'sales.salesman_performance' }">Salesman performance</a>}
-      @if (tab() === 'routes' && canCreate) {<button erp-button variant="primary" type="button" data-new-route (click)="startRoute(null)">New route</button>}
-      @if (tab() === 'targets' && canSetTarget) {<button erp-button variant="primary" type="button" data-new-target (click)="startTarget(null)">Set a target</button>}
+      @if (tab() === 'routes' && canCreate) {<button erp-button variant="primary" type="button" data-new-route (click)="startRoute(null)"><erp-icon name="plus" [size]="16" />New route</button>}
+      @if (tab() === 'targets' && canSetTarget) {<button erp-button variant="primary" type="button" data-new-target (click)="startTarget(null)"><erp-icon name="plus" [size]="16" />Set a target</button>}
     </erp-page-header>
-    <erp-tabs [tabs]="tabs" [active]="tab()" (activeChange)="tab.set($any($event))" />
+    <erp-tabs class="tabs" [tabs]="tabs()" [active]="tab()" (activeChange)="tab.set($any($event))" />
 
     @if (error(); as err) {
       <erp-error-state [problem]="err" (retry)="load()" />
     } @else if (tab() === 'routes') {
-      <erp-card [flush]="true">
+      <div class="kpis">
+        <div><b>{{ active().length }}</b><span>Active routes</span></div>
+        <div><b>{{ todays() }}</b><span>Visited today</span></div>
+        <div><b>{{ shops() }}</b><span>Customers on routes</span></div>
+      </div>
+      <erp-card [flush]="true"><div class="scroll">
         <table class="erp-table" aria-label="Routes">
           <thead><tr><th>Code</th><th>Route</th><th>Salesperson</th><th>Van</th><th>Visit days</th><th class="num">Customers</th><th>Status</th><th></th></tr></thead>
           <tbody>
             @for (r of routes(); track r.id) {
               <tr>
                 <td>{{ r.code }}</td>
-                <td>{{ r.name }}</td>
-                <td>{{ r.salesperson_name || '—' }}</td>
-                <td>{{ r.warehouse_name || '—' }}</td>
+                <td><strong>{{ r.name }}</strong></td>
+                <td>@if (r.salesperson_name) {{{ r.salesperson_name }}} @else {<span class="muted">Nobody yet</span>}</td>
+                <td>@if (r.warehouse_name) {{{ r.warehouse_name }}} @else {<span class="muted">No van</span>}</td>
                 <td>{{ days(r.days) }}</td>
                 <td class="num">{{ r.customers }}</td>
                 <td><erp-badge [tone]="r.is_active ? 'success' : 'neutral'">{{ r.is_active ? 'Active' : 'Stopped' }}</erp-badge></td>
-                <td class="acts">
+                <td><div class="acts">
+                  @if (canSell && r.is_active) {<a erp-button size="sm" variant="ghost" routerLink="/sales/quick" [queryParams]="{ route_id: r.id }">Sell</a>}
                   <button erp-button size="sm" type="button" (click)="openCustomers(r)">Customers</button>
                   @if (canEdit) {<button erp-button size="sm" type="button" (click)="startRoute(r)">Edit</button>}
-                </td>
+                </div></td>
               </tr>
             } @empty {
-              <tr><td colspan="8" class="muted">No routes yet. A route groups the shops a salesperson visits, and the van they sell from.</td></tr>
+              <tr><td colspan="8">
+                <erp-empty-state title="No routes yet" message="A route groups the shops a salesperson visits, and the van they sell from.">
+                  @if (canCreate) {<button erp-button variant="primary" type="button" (click)="startRoute(null)">New route</button>}
+                </erp-empty-state>
+              </td></tr>
             }
           </tbody>
         </table>
-      </erp-card>
+      </div></erp-card>
     } @else {
       <erp-card [flush]="true">
-        <div class="bar">
-          <erp-input type="month" [(value)]="month" ariaLabel="Month" />
-          <span class="muted">Achieved = invoices after discounts, before tax, less returns.</span>
+        <div class="toolbar">
+          <erp-input class="filter" type="month" [(value)]="month" ariaLabel="Month" />
+          <span class="muted">Sold is invoices after discounts, before tax, less returns.</span>
         </div>
-        <table class="erp-table" aria-label="Targets">
-          <thead><tr><th>Salesperson</th><th class="num">Target</th><th class="num">Achieved</th><th class="num">%</th><th></th></tr></thead>
+        <div class="scroll"><table class="erp-table" aria-label="Targets">
+          <thead><tr><th>Salesperson</th><th class="num">Target</th><th class="num">Sold</th><th>Reached</th><th></th></tr></thead>
           <tbody>
             @for (t of targets(); track t.salesperson_id) {
               <tr>
-                <td>{{ t.salesperson_name }}</td>
+                <td><strong>{{ t.salesperson_name }}</strong></td>
                 <td class="num">{{ t.target | money }}</td>
                 <td class="num">{{ t.achieved | money }}</td>
-                <td class="num"><erp-badge [tone]="reached(t) ? 'success' : 'warning'">{{ t.percent }}%</erp-badge></td>
-                <td>@if (canSetTarget) {<button erp-button size="sm" type="button" (click)="startTarget(t)">Change</button>}</td>
+                <td>
+                  <div class="reach">
+                    <progress max="100" [value]="bar(t)" [class.done]="reached(t)" [attr.aria-label]="t.salesperson_name + ' reached'"></progress>
+                    <span>{{ t.percent }}%</span>
+                  </div>
+                </td>
+                <td class="num">@if (canSetTarget) {<button erp-button size="sm" type="button" (click)="startTarget(t)">Change</button>}</td>
               </tr>
             } @empty {
-              <tr><td colspan="5" class="muted">No targets for this month.</td></tr>
+              <tr><td colspan="5">
+                <erp-empty-state title="No targets for this month" message="Set what each salesperson should sell and see here how far they are.">
+                  @if (canSetTarget) {<button erp-button variant="primary" type="button" (click)="startTarget(null)">Set a target</button>}
+                </erp-empty-state>
+              </td></tr>
             }
           </tbody>
-        </table>
+        </table></div>
       </erp-card>
     }
 
-    <erp-dialog [title]="editing() ? 'Change route' : 'New route'" [(visible)]="routeOpen">
+    <erp-dialog [title]="editing() ? 'Change route' : 'New route'" [side]="true" width="460px" [(visible)]="routeOpen">
       <div class="doc-head">
         <erp-form-field label="Code" [required]="true"><erp-input [(value)]="fCode" ariaLabel="Route code" /></erp-form-field>
         <erp-form-field label="Name" [required]="true"><erp-input [(value)]="fName" ariaLabel="Route name" /></erp-form-field>
         <erp-form-field label="Salesperson"><erp-select [options]="staffOptions()" [(value)]="fPerson" ariaLabel="Salesperson" /></erp-form-field>
         <erp-form-field label="Van" hint="The warehouse the van's stock is kept in."><erp-select [options]="vanOptions()" [(value)]="fVan" ariaLabel="Van" /></erp-form-field>
       </div>
+      <p class="lbl">Visit days</p>
       <div class="days" role="group" aria-label="Visit days">
         @for (d of weekDays; track d; let i = $index) {
-          <label><input type="checkbox" [checked]="dayOn(i)" (change)="toggleDay(i)" /> {{ d }}</label>
+          <button type="button" [attr.aria-pressed]="dayOn(i)" (click)="toggleDay(i)">{{ d }}</button>
         }
-        <label class="active"><input type="checkbox" [checked]="fActive()" (change)="fActive.set($any($event.target).checked)" /> Active</label>
       </div>
+      <label class="active"><input type="checkbox" [checked]="fActive()" (change)="fActive.set($any($event.target).checked)" /> Active: the route can be chosen on a sale</label>
       @if (fError()) {<p class="err" role="alert">{{ fError() }}</p>}
-      <div dialog-footer>
+      <div dialog-footer class="foot">
         <button erp-button type="button" (click)="routeOpen.set(false)">Go back</button>
         <button erp-button variant="primary" type="button" data-save-route [loading]="busy()" (click)="saveRoute()">Save route</button>
       </div>
     </erp-dialog>
 
-    <erp-dialog [title]="'Customers on ' + (custRoute()?.name ?? '')" [(visible)]="custOpen">
+    <erp-dialog [title]="'Customers on ' + (custRoute()?.name ?? '')" [side]="true" width="460px" [(visible)]="custOpen">
       <p class="muted">In visit order. A customer added here leaves any other route.</p>
       <ol class="cust">
         @for (c of custList(); track c.party_id; let i = $index) {
@@ -179,34 +203,42 @@ export function moved<T>(list: T[], i: number, d: number): T[] {
         </erp-form-field>
       }
       @if (cError()) {<p class="err" role="alert">{{ cError() }}</p>}
-      <div dialog-footer>
+      <div dialog-footer class="foot">
         <button erp-button type="button" (click)="custOpen.set(false)">Close</button>
         @if (canEdit) {<button erp-button variant="primary" type="button" data-save-customers [loading]="busy()" (click)="saveCustomers()">Save customers</button>}
       </div>
     </erp-dialog>
 
-    <erp-dialog title="Monthly target" [(visible)]="targetOpen">
+    <erp-dialog title="Monthly target" [side]="true" width="420px" [(visible)]="targetOpen">
       <div class="doc-head">
         <erp-form-field label="Salesperson" [required]="true"><erp-select [options]="staffOptions()" [(value)]="tPerson" ariaLabel="Target salesperson" /></erp-form-field>
         <erp-form-field label="Month" [required]="true"><erp-input type="month" [(value)]="tMonth" ariaLabel="Target month" /></erp-form-field>
         <erp-form-field label="Amount" hint="Zero removes the target."><erp-decimal-input [(value)]="tAmount" [precision]="2" ariaLabel="Target amount" /></erp-form-field>
       </div>
       @if (tError()) {<p class="err" role="alert">{{ tError() }}</p>}
-      <div dialog-footer>
+      <div dialog-footer class="foot">
         <button erp-button type="button" (click)="targetOpen.set(false)">Go back</button>
         <button erp-button variant="primary" type="button" data-save-target [loading]="busy()" (click)="saveTarget()">Save target</button>
       </div>
     </erp-dialog>
   `,
   styles: `
-    .bar { display: flex; gap: var(--sp-3); align-items: center; padding: var(--sp-3); flex-wrap: wrap; font-size: 13px; }
+    .tabs { display: block; margin-bottom: var(--sp-4); }
+    .foot { display: flex; justify-content: flex-end; gap: var(--sp-2); }
+    .scroll { overflow-x: auto; }
+    .reach { display: flex; align-items: center; gap: var(--sp-2); }
+    progress { width: 120px; height: 8px; accent-color: var(--warning); }
+    progress.done { accent-color: var(--success); }
+    .lbl { margin: var(--sp-4) 0 5px; font-weight: 550; }
+    .active { display: block; margin-top: var(--sp-4); font-size: 13px; }
     .acts { display: flex; gap: var(--sp-2); justify-content: flex-end; }
-    .days { display: flex; flex-wrap: wrap; gap: var(--sp-3); margin-top: var(--sp-3); font-size: 13px; }
-    .days .active { margin-inline-start: auto; }
+    .days { display: flex; flex-wrap: wrap; gap: 6px; }
+    .days button { min-width: 48px; height: 36px; border: 1px solid var(--border-strong); border-radius: var(--r-md); background: var(--surface); color: inherit; font: inherit; cursor: pointer; }
+    .days button[aria-pressed='true'] { border-color: var(--brand-500); background: var(--brand-50); color: var(--brand-600); font-weight: 600; }
     .cust { margin: var(--sp-2) 0; padding-inline-start: var(--sp-5); }
     .cust li { display: flex; align-items: center; gap: var(--sp-2); padding: 2px 0; }
     .cust li span { flex: 1; }
-    .x { border: 0; background: none; font-size: 16px; color: var(--text-muted); cursor: pointer; width: 26px; height: 26px; }
+    .x { border: 0; background: none; font-size: 16px; color: var(--text-muted); cursor: pointer; width: 36px; height: 36px; }
     .err { color: var(--danger); }
   `,
 })
@@ -225,14 +257,19 @@ export class SalesRoutesPage {
   protected readonly canCreate = this.auth.can('sales.route.create');
   protected readonly canEdit = this.auth.can('sales.route.edit');
   protected readonly canSetTarget = this.auth.can('sales.target.edit');
-  protected readonly tabs = [
-    { id: 'routes', label: 'Routes' },
-    { id: 'targets', label: 'Targets' },
-  ];
+  protected readonly canSell = this.auth.can('sales.quick_sale.post');
+  protected readonly tabs = computed(() => [{ id: 'routes', label: 'Routes' }, ...(this.auth.can('sales.target.view') ? [{ id: 'targets', label: 'Targets' }] : [])]);
   protected readonly tab = signal<'routes' | 'targets'>('routes');
   protected readonly month = signal(today().slice(0, 7));
 
   protected readonly routes = signal<SalesRoute[]>([]);
+  protected readonly active = computed(() => this.routes().filter((r) => r.is_active));
+  /** Routes with a visit on today's weekday (Monday = bit 1). */
+  protected readonly todays = computed(() => {
+    const day = (new Date(today() + 'T00:00:00Z').getUTCDay() + 6) % 7;
+    return this.active().filter((r) => r.days & (1 << day)).length;
+  });
+  protected readonly shops = computed(() => this.active().reduce((n, r) => n + r.customers, 0));
   protected readonly targets = signal<SalesTarget[]>([]);
   protected readonly error = signal<ProblemDetails | null>(null);
   private readonly staff = signal<{ value: string; label: string }[]>([]);
@@ -285,6 +322,10 @@ export class SalesRoutesPage {
 
   protected reached(t: SalesTarget): boolean {
     return dec(t.percent).gte(100);
+  }
+
+  protected bar(t: SalesTarget): number {
+    return Math.min(100, Number(t.percent) || 0);
   }
 
   protected startRoute(r: SalesRoute | null): void {

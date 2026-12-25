@@ -55,7 +55,10 @@
     "noLoanDueText": "The loan is repaid in full.",
     "loanSaved": "Loan repayment {{ no }} saved",
     "loanNowOwes": "{{ name }} still owes {{ amount }} of the loan.",
-    "chooseInstallments": "Choose installments myself"
+    "chooseInstallments": "Choose installments myself",
+    "print": "Print receipt",
+    "openAccount": "Open account",
+    "close": "Close"
   },
   "allocation": {
     "not_open": "An allocation points at a bill that is no longer open.",

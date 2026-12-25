@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, signal, untracked, viewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { TranslocoPipe, provideTranslocoScope } from '@jsverse/transloco';
 import { AuthStore } from '../../core/auth/auth.store';
@@ -21,6 +21,7 @@ import {
   partyLabel,
   warehouseOptionsFor,
 } from '../../shared/data/lookup.api';
+import { PrintService } from '../../shared/data/print.service';
 import { MoneyPipe } from '../../shared/pipes/format.pipes';
 import {
   AutocompleteComponent,
@@ -38,7 +39,7 @@ import {
   SelectComponent,
   SkeletonComponent,
 } from '../../shared/ui';
-import { dec, formatMoney, toMoneyString } from '../../shared/util/decimal';
+import { dec, formatMoney, sum, toFixed, toMoneyString } from '../../shared/util/decimal';
 import {
   ItemLine,
   blankItemLine,
@@ -58,6 +59,8 @@ import { addDays } from '../../shared/util/dates';
 import { today } from '../../shared/util/load';
 import { LineInput, computeSaleTotals, creditCheck } from '../../shared/util/totals';
 import { opt } from '../../shared/util/body';
+import { lineDiscount } from './line-discount';
+import { SavedBarComponent } from './saved-bar';
 import { CREDIT_BLOCK_CODES, Outstanding, SaleRequest, SalesApi, SalesRoute, SchemeLine, SchemeQuote } from './sales.api';
 
 interface PaymentRow {
@@ -71,7 +74,7 @@ let paySeq = 0;
 /** Lines of the grid as inputs of the totals calculation. Unfinished lines are skipped. */
 export function saleLineInputs(lines: ItemLine[], discounts: Record<number, string> = {}): LineInput[] {
   return lines
-    .map((l, i) => ({ l, d: discounts[i] }))
+    .map((l, i) => ({ l, d: discounts[i] ?? lineDiscount(l) }))
     .filter(({ l }) => l.item && l.price !== '' && (l.by_amount ? l.amount !== '' : l.qty !== ''))
     .map(({ l, d }) =>
       l.by_amount
@@ -120,6 +123,7 @@ export interface QuickSaleForm {
   routeId?: string;
   /** Give the customer's trade schemes (X2). */
   applySchemes?: boolean;
+  notes?: string;
 }
 
 /** The POST /sales/quick-sales body (SaleInput), empty optionals left out. */
@@ -149,6 +153,7 @@ export function quickSaleBody(f: QuickSaleForm): SaleRequest {
           uom_id: u.id,
           uom: u.code,
           unit_price: toMoneyString(l.price),
+          ...(lineDiscount(l) ? { discount: toMoneyString(lineDiscount(l)) } : {}),
           // A batch chosen on the line; empty = the server takes the first to expire.
           ...(typeof l['lot_id'] === 'string' && l['lot_id'] ? { lot_id: l['lot_id'] as string } : {}),
           ...(serialLine(l) ? { serials: serialList(l['serials']) } : {}),
@@ -156,6 +161,7 @@ export function quickSaleBody(f: QuickSaleForm): SaleRequest {
       }),
     payments,
     override_credit: f.override || undefined,
+    notes: opt(f.notes ?? ''),
     route_id: opt(f.routeId ?? ''),
     apply_schemes: (f.applySchemes && !!f.customerId) || undefined,
   };
@@ -181,14 +187,25 @@ export function quickSaleBody(f: QuickSaleForm): SaleRequest {
     InputComponent,
     LineGridComponent,
     PageHeaderComponent,
+    SavedBarComponent,
     SelectComponent,
     SkeletonComponent,
   ],
   template: `
     <erp-page-header [title]="'sales.quick.title' | transloco" [subtitle]="'sales.quick.subtitle' | transloco">
       <button erp-button type="button" (click)="reset()">{{ 'sales.quick.new' | transloco }} <kbd>Alt N</kbd></button>
-      <button erp-button variant="primary" type="button" [loading]="saving()" (click)="save()">{{ 'sales.quick.save' | transloco }} <kbd>Ctrl S</kbd></button>
     </erp-page-header>
+
+    @if (saved(); as s) {
+      <erp-saved-bar [title]="s.title" [detail]="s.detail" [closeLabel]="'sales.quick.close' | transloco" (closed)="saved.set(null)">
+        @if (canPrint) {
+          <button erp-button size="sm" type="button" [loading]="print.busy()" (click)="print.print('sales.invoice', s.id)">{{ 'sales.quick.print' | transloco }}</button>
+        }
+        @if (canOpen) {
+          <a erp-button size="sm" [routerLink]="['/sales/invoices', s.id]">{{ 'sales.quick.open' | transloco }}</a>
+        }
+      </erp-saved-bar>
+    }
 
     @if (mastersError(); as err) {
       <erp-error-state [problem]="err" (retry)="loadMasters()" />
@@ -227,6 +244,9 @@ export function quickSaleBody(f: QuickSaleForm): SaleRequest {
               </erp-form-field>
               <erp-form-field [label]="'sales.quick.sellFrom' | transloco" [required]="true" [error]="errors()['warehouse_id']">
                 <erp-select [options]="warehouseOptions()" [(value)]="warehouseId" [ariaLabel]="'sales.quick.warehouse' | transloco" />
+              </erp-form-field>
+              <erp-form-field [label]="'sales.quick.note' | transloco">
+                <erp-input [(value)]="notes" [ariaLabel]="'sales.quick.note' | transloco" />
               </erp-form-field>
               @if (routes().length) {
                 <erp-form-field [label]="'sales.quick.route' | transloco" [hint]="'sales.quick.routeHint' | transloco">
@@ -282,7 +302,11 @@ export function quickSaleBody(f: QuickSaleForm): SaleRequest {
           <div class="doc-stack">
             <dl class="totals">
               <dt>{{ 'sales.quick.items' | transloco }}</dt>
-              <dd>{{ totals().subtotal | money }}</dd>
+              <dd>{{ beforeDiscount() | money }}</dd>
+              @if (hasFree(discount())) {
+                <dt>{{ 'sales.quick.discount' | transloco }}</dt>
+                <dd>−{{ discount() | money }}</dd>
+              }
               @if (hasRounding()) {
                 <dt>{{ 'sales.quick.rounding' | transloco }}</dt>
                 <dd>{{ totals().rounding | money }}</dd>
@@ -336,7 +360,7 @@ export function quickSaleBody(f: QuickSaleForm): SaleRequest {
                 }
               }
             }
-            <button erp-button variant="primary" size="lg" type="button" [loading]="saving()" (click)="save()">{{ 'sales.quick.saveSale' | transloco }}</button>
+            <button erp-button variant="primary" size="lg" type="button" [loading]="saving()" (click)="save()">{{ 'sales.quick.saveSale' | transloco }} <kbd>Ctrl S</kbd></button>
           </div>
         </erp-card>
       </div>
@@ -412,15 +436,26 @@ export class QuickSalePage {
   private readonly api = inject(SalesApi);
   protected readonly lookups = inject(LookupApi);
   private readonly ctx = inject(ContextStore);
+  private readonly auth = inject(AuthStore);
   private readonly toast = inject(ToastService);
   private readonly t = translator('sales');
+
+  protected readonly print = inject(PrintService);
+
+  /** `?customer_id=`: the customer the sale starts with (from their account). */
+  readonly customer_id = input<string>('');
+  /** `?route_id=`: the van route the sale starts on. */
+  readonly route_id = input<string>('');
 
   protected readonly partyLabel = partyLabel;
   protected readonly partyDetail = partyDetail;
   protected readonly newRow = blankItemLine;
   protected readonly currency = this.ctx.currency;
-  protected readonly canOverride = inject(AuthStore).can('sales.credit.override_limit');
-  private readonly canRoutes = inject(AuthStore).can('sales.route.view');
+  protected readonly canOverride = this.auth.can('sales.credit.override_limit');
+  protected readonly canPrint = ['sales.invoice.print', 'sales.quick_sale.print'].some((p) => this.auth.can(p));
+  protected readonly canOpen = this.auth.can('sales.invoice.view');
+  protected readonly canDiscount = this.auth.can('sales.discount.apply');
+  private readonly canRoutes = this.auth.can('sales.route.view');
 
   private readonly warehouses = signal<Warehouse[]>([]);
   protected readonly methods = computed(() => {
@@ -438,6 +473,9 @@ export class QuickSalePage {
   protected readonly rows = signal<ItemLine[]>([blankItemLine()]);
   protected readonly payments = signal<PaymentRow[]>([{ _id: ++paySeq, method: 'cash', amount: '' }]);
   protected readonly dueDate = signal('');
+  protected readonly notes = signal('');
+  /** The sale just saved, until the next one is saved or it is closed. */
+  protected readonly saved = signal<{ id: string; title: string; detail: string } | null>(null);
   /** Routes and van sales, trade schemes (X2, ADR-0049). */
   protected readonly routes = signal<SalesRoute[]>([]);
   protected readonly routeId = signal<string | null>(null);
@@ -476,6 +514,10 @@ export class QuickSalePage {
       this.payments().map((p) => p.amount),
     ),
   );
+  protected readonly discount = computed(() =>
+    toFixed(sum(this.rows().map((l, i) => (l.item && !l.by_amount ? (this.schemes()[i]?.discount ?? lineDiscount(l)) : ''))), 2),
+  );
+  protected readonly beforeDiscount = computed(() => toFixed(dec(this.totals().subtotal).plus(dec(this.discount())), 2));
   protected readonly onCredit = computed(() => dec(this.totals().onCredit).gt(0));
   protected readonly hasChange = computed(() => dec(this.totals().change).gt(0));
   protected readonly hasRounding = computed(() => !dec(this.totals().rounding).eq(0));
@@ -510,16 +552,19 @@ export class QuickSalePage {
     const t = this.t();
     return [
       { key: 'item', header: t('sales.quick.col.item'), type: 'lookup', search: this.lookups.searchItems, display: itemLabel, detail: itemDetail, placeholder: t('sales.quick.col.itemPlaceholder'), error: (_, i) => this.errors()[`lines[${i}].item_id`] },
-      { key: 'uom_id', header: t('sales.quick.col.unit'), type: 'select', width: '110px', options: (r) => uomOptions(r.item) },
-      { key: 'qty', header: t('sales.quick.col.qty'), type: 'decimal', width: '120px', precision: linePrecision, error: (_, i) => this.errors()[`lines[${i}].entered_qty`] },
+      { key: 'uom_id', header: t('sales.quick.col.unit'), type: 'select', width: '84px', options: (r) => uomOptions(r.item) },
+      { key: 'qty', header: t('sales.quick.col.qty'), type: 'decimal', width: '84px', precision: linePrecision, error: (_, i) => this.errors()[`lines[${i}].entered_qty`] },
       ...(this.hasLots()
         ? [{ key: 'lot_id', header: t('sales.quick.col.batch'), type: 'select' as const, width: '180px', enabled: (r: ItemLine) => r.item?.tracking === 'lot', options: (r: ItemLine) => this.lotOptions(r) }]
         : []),
       ...(this.rows().some(serialLine)
         ? [{ key: 'serials', header: t('sales.quick.col.serials'), type: 'text' as const, width: '240px', placeholder: t('sales.quick.col.serialsHint'), enabled: serialLine, error: (_: ItemLine, i: number) => this.errors()[`lines[${i}].serials`] }]
         : []),
-      { key: 'price', header: t('sales.quick.col.price'), type: 'decimal', width: '130px', precision: 2, error: (_, i) => this.errors()[`lines[${i}].unit_price`] },
-      { key: 'amount', header: t('sales.quick.col.amount'), type: 'decimal', width: '140px', precision: 2, error: (_, i) => this.errors()[`lines[${i}].amount`] },
+      { key: 'price', header: t('sales.quick.col.price'), type: 'decimal', width: '100px', precision: 2, error: (_, i) => this.errors()[`lines[${i}].unit_price`] },
+      { key: 'amount', header: t('sales.quick.col.amount'), type: 'decimal', width: '110px', precision: 2, error: (_, i) => this.errors()[`lines[${i}].amount`] },
+      ...(this.canDiscount
+        ? [{ key: 'discount', header: t('sales.quick.col.discount'), type: 'decimal' as const, width: '90px', precision: 2, enabled: (r: ItemLine) => !!r.item && !r.by_amount, error: (_: ItemLine, i: number) => this.errors()[`lines[${i}].discount`] }]
+        : []),
     ];
   });
 
@@ -581,13 +626,20 @@ export class QuickSalePage {
       const r = untracked(() => this.routes()).find((x) => x.id === id);
       if (r?.warehouse_id) untracked(() => this.warehouseId.set(r.warehouse_id));
     });
+    effect(() => {
+      const id = this.customer_id();
+      if (id) untracked(() => this.lookups.party(id).subscribe({ next: (p) => this.customer.set(p), error: () => undefined }));
+    });
     this.loadMasters();
   }
 
   protected loadMasters(): void {
     this.mastersError.set(null);
     if (this.canRoutes) {
-      this.api.routes().subscribe({ next: (r) => this.routes.set(r), error: () => undefined });
+      this.api.routes().subscribe({ next: (r) => {
+          this.routes.set(r);
+          if (this.route_id()) this.routeId.set(this.route_id());
+        }, error: () => undefined });
     }
     this.lookups.warehouses().subscribe({
       next: (w) => {
@@ -650,6 +702,7 @@ export class QuickSalePage {
       if (!l.item) return;
       if (l.price === '' || dec(l.price).lte(0)) errors[`lines[${i}].unit_price`] = t('sales.quick.err.price');
       if (l.qty === '' || dec(l.qty).lte(0)) errors[`lines[${i}].entered_qty`] = t('sales.quick.err.qty');
+      if (dec(lineDiscount(l)).gt(dec(l.amount))) errors[`lines[${i}].discount`] = t('sales.quick.err.discount');
       if (!serialsMatch(l)) errors[`lines[${i}].serials`] = t('sales.quick.err.serials');
     });
     if (this.payments().some((p) => dec(p.amount).gt(0) && !p.method)) errors['payments'] = t('sales.quick.err.method');
@@ -678,19 +731,20 @@ export class QuickSalePage {
       override: confirmCredit,
       routeId: this.routeId() ?? '',
       applySchemes: this.applySchemes(),
+      notes: this.notes(),
     });
     this.confirmOpen.set(false);
     this.saving.set(true);
     this.api.quickSale(body, this.idempotencyKey).subscribe({
       next: (res) => {
         const tr = this.t();
+        const change = this.hasChange() ? tr('sales.quick.giveChange', { amount: formatMoney(t.change) }) : '';
         const detail = dec(res.credit_amount).gt(0)
           ? tr('sales.quick.savedSplit', { paid: formatMoney(res.paid_amount), credit: formatMoney(res.credit_amount) })
           : tr('sales.quick.savedPaid');
-        this.toast.success(tr('sales.quick.saved', { no: res.doc_no }), detail);
-        if (this.hasChange()) this.toast.info(tr('sales.quick.giveChange', { amount: formatMoney(t.change) }));
         for (const w of res.warnings ?? []) this.toast.warning(CREDIT_WARNINGS.includes(w) ? tr(`sales.quick.warning.${w}`) : w);
         this.reset();
+        this.saved.set({ id: res.id, title: `${tr('sales.quick.saved', { no: res.doc_no })}, ${formatMoney(res.total)}`, detail: [detail, change].filter(Boolean).join(' ') });
       },
       error: (e: unknown) => {
         const p = toProblem(e);
@@ -713,6 +767,8 @@ export class QuickSalePage {
     this.rows.set([blankItemLine()]);
     this.payments.set([{ _id: ++paySeq, method: 'cash', amount: '' }]);
     this.dueDate.set('');
+    this.notes.set('');
+    this.saved.set(null);
     this.errors.set({});
     this.saveError.set(null);
     this.saving.set(false);
