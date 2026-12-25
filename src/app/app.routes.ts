@@ -319,6 +319,12 @@ export const routes: Routes = [
         loadComponent: () => import('./features/accounts/expense-detail.page').then((m) => m.ExpenseDetailPage),
       },
       {
+        path: 'sales/returns/without-sale',
+        title: 'Return without the sale',
+        canActivate: [permissionGuard('sales.return.without_invoice')],
+        loadComponent: () => import('./features/sales/loose-return.page').then((m) => m.LooseReturnPage),
+      },
+      {
         path: 'sales/returns/new',
         title: 'Return goods',
         canActivate: [permissionGuard('sales.return.post')],
@@ -329,6 +335,12 @@ export const routes: Routes = [
         title: 'On Approval',
         canActivate: [permissionGuard('sales.approval_note.view', 'sales.approval_note.post')],
         loadComponent: () => import('./features/sales/approval.page').then((m) => m.ApprovalPage),
+      },
+      {
+        path: 'sales/approval/new',
+        title: 'Give on approval',
+        canActivate: [permissionGuard('sales.approval_note.post')],
+        loadComponent: () => import('./features/sales/approval-form.page').then((m) => m.ApprovalFormPage),
       },
       {
         path: 'credit/lend',
