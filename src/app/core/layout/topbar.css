@@ -247,6 +247,16 @@
   color: var(--text);
   font-weight: 600;
 }
+.all-read {
+  justify-self: end;
+  padding: 6px 10px;
+  border: 0;
+  background: none;
+  color: var(--brand-500);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
 .none {
   margin: 0;
   padding: 18px 10px;
