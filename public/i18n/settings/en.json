@@ -429,5 +429,43 @@
       "value": "Give what one point is worth.",
       "minRedeem": "The fewest points cannot be negative."
     }
+  },
+  "review": {
+    "title": "Offline receipts to review",
+    "subtitle": "Receipts rung up while a till was offline that broke a rule when they arrived",
+    "open": "To review",
+    "resolved": "Reviewed",
+    "empty": "Nothing to review",
+    "emptyHint": "Receipts from offline tills that break a rule show up here.",
+    "when": "Arrived",
+    "receipt": "Receipt",
+    "problem": "What happened",
+    "status": "Status",
+    "held": "Waiting, not posted",
+    "posted": "Posted",
+    "note": "Note",
+    "noteNeeded": "A note is required to throw a receipt away.",
+    "accept": "Accept as posted",
+    "post": "Post it now",
+    "dismiss": "Do not post",
+    "saved": "Review saved",
+    "noPermission": "Only a user who may approve overrides can close this.",
+    "failed": "Receipts that could not be posted",
+    "failedHint": "Fix the cause, then press Retry on the till that sent them.",
+    "error": "Reason",
+    "detail": "Details",
+    "result": "Result",
+    "accepted": "Accepted",
+    "dismissed": "Not posted",
+    "total": "Amount",
+    "code": {
+      "PRICE_CHANGED": "Price differs from the price list",
+      "ITEM_BLOCKED": "Item is no longer active",
+      "NEGATIVE_STOCK": "Not enough stock",
+      "CREDIT_LIMIT": "Customer over the credit limit",
+      "DISCOUNT_LIMIT": "Discount over the limit",
+      "PERIOD_CLOSED": "Period closed, posted on the next open date",
+      "SHIFT_CLOSED": "Shift was already closed"
+    }
   }
 }

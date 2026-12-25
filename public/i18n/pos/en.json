@@ -174,7 +174,16 @@
     "priceOf": "Refund price of {{ item }}",
     "remove": "Remove {{ item }}",
     "noReceiptHint": "Scan each item the customer brings back. It comes back at today's price unless you change it.",
-    "doneVoucher": "Return {{ no }} posted. Store credit voucher {{ code }} for {{ amount }}: take it as payment for the exchange (Alt+O in Pay)."
+    "doneVoucher": "Return {{ no }} posted. Store credit voucher {{ code }} for {{ amount }}: take it as payment for the exchange (Alt+O in Pay).",
+    "swap": "Exchange for the {{ count }} item(s) in the cart ({{ amount }})",
+    "payBy": "Customer pays by",
+    "giveBack": "Give back as",
+    "newItems": "New items",
+    "toPay": "Customer pays",
+    "toGive": "Give back",
+    "submitSwap": "Post exchange",
+    "doneSwap": "Exchange posted. Return {{ no }}, credit {{ credit }}, given back {{ refunded }}.",
+    "doneSwapVoucher": "Exchange posted. Return {{ no }}, credit {{ credit }}. Store credit voucher {{ code }} for {{ refunded }}."
   },
   "cash": {
     "title": "Cash in / out / drop",

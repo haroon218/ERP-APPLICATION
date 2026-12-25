@@ -554,6 +554,25 @@ export interface ReturnRequest {
   items?: { item_id: string; qty: string; unit_price?: string }[];
 }
 
+export interface ExchangeRequest {
+  shift_id: string;
+  return: ReturnRequest;
+  sale: SaleInput;
+  /** How credit beyond the new goods is paid out. */
+  refund_method?: 'cash' | 'store_credit';
+}
+
+export interface ExchangeResult {
+  id: string;
+  return: ReturnResult;
+  sale: SaleResult | null;
+  credit: string;
+  applied: string;
+  refunded: string;
+  net_due: string;
+  voucher?: { code: string; balance: string } | null;
+}
+
 export interface ReturnResult {
   id: string;
   doc_no: string;
@@ -737,6 +756,11 @@ export class PosApi {
 
   returnGoods(body: ReturnRequest, key: string): Observable<ReturnResult> {
     return this.api.post<ReturnResult>('/pos/returns', body, { ...silent, idempotencyKey: key });
+  }
+
+  /** Goods back and new goods in one go: the credit pays the new sale, the rest is paid or paid out. */
+  exchange(body: ExchangeRequest, key: string): Observable<ExchangeResult> {
+    return this.api.post<ExchangeResult>('/pos/exchanges', body, { ...silent, idempotencyKey: key });
   }
 
   hold(body: HoldRequest, key: string): Observable<HeldCart> {

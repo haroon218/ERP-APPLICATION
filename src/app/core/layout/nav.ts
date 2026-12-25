@@ -191,6 +191,7 @@ export const NAV: NavGroup[] = [
       { label: 'Users', route: '/settings/users', sub: 'Users and access', permission: 'core.user.view', keywords: 'staff login sign in password role access two-factor pin' },
       { label: 'Roles & Permissions', route: '/settings/roles', sub: 'Users and access', permission: 'core.role.view', keywords: 'access menu sidebar what each role sees' },
       { label: 'POS Registers', route: '/settings/pos-registers', sub: 'Registers', permission: 'pos.register.manage', keywords: 'till terminal counter cashier receipt printer' },
+      { label: 'Offline Receipts', route: '/settings/offline-receipts', sub: 'Registers', permission: ['pos.override.grant', 'pos.shift.view'], keywords: 'sync conflict review offline till held failed receipt' },
       { label: 'Fiscal Devices', route: '/settings/fiscal', sub: 'Registers', permission: 'pos.fiscal.manage', keywords: 'fbr zatca tax authority fiscal invoice number qr pos id integration receipt report' },
       { label: 'Print Layouts', route: '/settings/print-layouts', sub: 'Customise', permission: 'core.template.edit', keywords: 'print template invoice receipt layout design logo' },
       { label: 'Extra Fields', route: '/settings/extra-fields', sub: 'Customise', permission: 'core.custom_field.edit', keywords: 'custom fields own fields attributes' },

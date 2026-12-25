@@ -192,7 +192,8 @@
       "planningMrp": "منصوبہ بندی (MRP)",
       "subcontracting": "باہر سے کام",
       "workCenters": "ورک سینٹر",
-      "routings": "پیداواری مراحل"
+      "routings": "پیداواری مراحل",
+      "offlineReceipts": "آف لائن رسیدیں"
     },
     "sub": {
       "everyday": "روزمرہ",

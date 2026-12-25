@@ -589,6 +589,9 @@
           [lookup]="returnLookup"
           (find)="findReceipt($event)"
           (send)="sendReturn($event)"
+          [cartItems]="lines().length"
+          [cartTotal]="totals().total"
+          (exchange)="exchange($event)"
         />
       } @else {
         <p class="note note-info">{{ 'pos.return.offline' | transloco }}</p>

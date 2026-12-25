@@ -192,7 +192,8 @@
       "planningMrp": "Planning (MRP)",
       "subcontracting": "Subcontracting",
       "workCenters": "Work Centers",
-      "routings": "Routings"
+      "routings": "Routings",
+      "offlineReceipts": "Offline Receipts"
     },
     "sub": {
       "everyday": "Everyday",

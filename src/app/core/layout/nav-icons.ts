@@ -120,6 +120,7 @@ const SCREEN_ICON: Record<string, IconName> = {
   '/settings/users': 'users',
   '/settings/roles': 'shield',
   '/settings/pos-registers': 'till',
+  '/settings/offline-receipts': 'clock',
   '/settings/fiscal': 'print',
   '/settings/print-layouts': 'file',
   '/settings/extra-fields': 'form',

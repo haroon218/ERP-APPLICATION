@@ -14,6 +14,7 @@ const roles = () => import('./role-list.page').then((m) => m.RoleListPage);
 const role = () => import('./role-form.page').then((m) => m.RoleFormPage);
 const registers = () => import('./register-list.page').then((m) => m.RegisterListPage);
 const register = () => import('./register-form.page').then((m) => m.RegisterFormPage);
+const offlineReview = () => import('./offline-review.page').then((m) => m.OfflineReviewPage);
 const tables = () => import('./tables.page').then((m) => m.TablesPage);
 const menuChoices = () => import('./menu-choices.page').then((m) => m.MenuChoicesPage);
 const deals = () => import('./deals.page').then((m) => m.DealsPage);
@@ -60,6 +61,7 @@ export const SETTINGS_ROUTES: Routes = [
       { path: 'pos-registers', title: 'POS registers', canActivate: [permissionGuard('pos.register.manage')], loadComponent: registers },
       { path: 'pos-registers/new', title: 'New POS register', canActivate: [permissionGuard('pos.register.manage')], loadComponent: register },
       { path: 'pos-registers/:id', title: 'POS register', canActivate: [permissionGuard('pos.register.manage')], loadComponent: register },
+      { path: 'offline-receipts', title: 'Offline Receipts', canActivate: [permissionGuard('pos.override.grant', 'pos.shift.view')], loadComponent: offlineReview },
       { path: 'tables', title: 'Tables', canActivate: [permissionGuard('pos.table.manage')], loadComponent: tables },
       { path: 'menu-choices', title: 'Menu Choices', canActivate: [permissionGuard('pos.menu.manage')], loadComponent: menuChoices },
       { path: 'deals', title: 'Deals', canActivate: [permissionGuard('pos.menu.manage')], loadComponent: deals },
