@@ -130,6 +130,7 @@ import {
   ShiftReport,
   Terminal,
 } from './pos.api';
+import { PosFoodpandaComponent, foodpandaCount, groupFoodpanda } from './pos-foodpanda';
 import { PosOrderBoardComponent, PosReasonComponent, groupOrders } from './pos-orders';
 
 type Modal =
@@ -204,6 +205,7 @@ export const SERVICE_CHARGE_CODE = 'SERVICE-CHARGE';
     PosDeliveryBoardComponent,
     PosMenuGridComponent,
     PosOrderBoardComponent,
+    PosFoodpandaComponent,
     PosReasonComponent,
     IconComponent,
   ],
@@ -297,9 +299,12 @@ export class PosPage {
   protected readonly board = signal<OrderBoard>({ tickets: [], sold_out: [], void_reasons: [], reject_reasons: [] });
   protected readonly canKitchen = computed(() => this.auth.can('pos.kitchen.send'));
   protected readonly canSoldOut = computed(() => this.auth.can('pos.kitchen.sold_out') && this.tables().length > 0);
+  protected readonly foodpanda = computed(() => this.board().foodpanda ?? []);
+  /** Its own kitchen's tickets; a Foodpanda order is shown as one whole. */
+  protected readonly kitchenTickets = computed(() => this.board().tickets.filter((t) => (t.order_type as string) !== 'foodpanda'));
   protected readonly orderCount = computed(() => {
-    const g = groupOrders(this.board().tickets);
-    return g.waiting.length + g.refused.length + g.ready.length;
+    const g = groupOrders(this.kitchenTickets());
+    return g.waiting.length + g.refused.length + g.ready.length + foodpandaCount(this.foodpanda());
   });
   /** The table whose order is being moved, in the tables dialog. */
   protected readonly movingTable = signal<PosTable | null>(null);
@@ -1142,12 +1147,15 @@ export class PosPage {
 
   /** Reads the board; offline or without a kitchen it keeps what it had. */
   protected async loadBoard(): Promise<void> {
-    if (!this.reg.shift() || !this.tables().length || !this.canKitchen() || !this.sync.online()) return;
+    if (!this.reg.shift() || !this.usesOrderTypes() || !this.canKitchen() || !this.sync.online()) return;
+    const known = new Set(this.foodpanda().map((o) => o.id));
     try {
       this.board.set(await firstValueFrom(this.api.orderBoard()));
     } catch {
       return;
     }
+    if (!this.modal() && groupFoodpanda(this.foodpanda()).waiting.some((o) => !known.has(o.id)))
+      this.message.set({ tone: 'warning', key: 'pos.foodpanda.arrived' });
     if (!this.modal() && !this.busy() && this.board().tickets.some((t) => t.lines.some((l) => l.reject_unread)))
       await this.dropRefused();
   }

@@ -44,6 +44,7 @@ const SCREEN_ICON: Record<string, IconName> = {
   '/settings/deals': 'star',
   '/settings/kitchens': 'flow',
   '/settings/order-flow': 'check',
+  '/settings/foodpanda': 'truck',
   '/inventory/price-lists': 'tag',
   '/settings/customer-groups': 'users',
   '/inventory/markdowns': 'percent',

@@ -408,6 +408,8 @@ export interface OrderBoard {
   sold_out: string[];
   void_reasons: string[];
   reject_reasons: string[];
+  /** Waiting, being made, or cancelled and not read yet. */
+  foodpanda?: FoodpandaOrder[];
 }
 
 export interface DecideBody {
@@ -420,7 +422,7 @@ export interface DecideBody {
 
 /** How orders of one type are handled (Settings → Order Flow). */
 export interface OrderRule {
-  order_type: OrderType;
+  order_type: OrderType | 'foodpanda';
   accept: 'auto' | 'manual';
   prep_minutes: number;
   alert_minutes: number;
@@ -434,6 +436,88 @@ export interface OrderSettings {
   reject_reasons: string[];
   void_reasons: string[];
   roles: { id: string; name: string; can_accept: boolean; can_reject: boolean }[];
+}
+
+// ---------- Foodpanda ----------
+
+/** pos.FoodpandaSettings; the password and the secret never come back. */
+export interface FoodpandaSettings {
+  is_active: boolean;
+  api_url: string;
+  username: string;
+  has_password: boolean;
+  has_secret: boolean;
+  courier_pays: boolean;
+  base_path: string;
+  owes: string;
+  outlets: FoodpandaOutlet[];
+  version: number;
+}
+
+export interface FoodpandaOutlet {
+  id: string;
+  name: string;
+  remote_id: string;
+  chain_code: string;
+  vendor_code: string;
+  global_entity_id: string;
+  terminal_id: string;
+  terminal_name: string;
+  is_active: boolean;
+}
+
+/** Whether an outlet is open on Foodpanda, in Foodpanda's words. */
+export interface FoodpandaStore {
+  availabilityState: string;
+  changeable: boolean;
+}
+
+export interface FoodpandaLine {
+  name: string;
+  detail: string;
+  qty: string;
+  amount: string;
+  remote_key: string;
+  item_id: string | null;
+  sold_out: boolean;
+}
+
+export interface FoodpandaOrder {
+  id: string;
+  outlet_name: string;
+  code: string;
+  short_code: string;
+  kind: 'own_delivery' | 'vendor_delivery' | 'pickup';
+  status: 'waiting' | 'accepted' | 'picked_up' | 'rejected' | 'cancelled';
+  test: boolean;
+  received_at: string;
+  expires_at: string | null;
+  wanted_at: string | null;
+  customer: string;
+  phone: string;
+  address: string;
+  comment: string;
+  total: string;
+  collect: string;
+  lines: FoodpandaLine[];
+  can_accept: boolean;
+  can_reject: boolean;
+  reject_reasons: string[];
+  ready_at: string | null;
+  courier_at: string | null;
+  doc_no: string;
+  note: string;
+  told: '' | 'pending' | 'sent' | 'failed';
+  told_error: string;
+  unseen: boolean;
+}
+
+export interface FoodpandaDecideBody {
+  action: 'accept' | 'reject';
+  prep_minutes?: number;
+  reason?: string;
+  lines?: number[];
+  sold_out?: boolean;
 }
 
 export interface SendTicketBody {
@@ -1055,6 +1139,58 @@ export class PosApi {
 
   saveOrderSettings(body: Omit<OrderSettings, 'roles'>): Observable<OrderSettings> {
     return this.api.put<OrderSettings>('/pos/order-settings', body, silent);
+  }
+
+  // ---------- Foodpanda ----------
+
+  foodpandaSettings(): Observable<FoodpandaSettings> {
+    return this.api.get<FoodpandaSettings>('/pos/foodpanda/settings', undefined, silent);
+  }
+
+  saveFoodpandaSettings(body: object): Observable<FoodpandaSettings> {
+    return this.api.put<FoodpandaSettings>('/pos/foodpanda/settings', body, silent);
+  }
+
+  saveFoodpandaOutlet(id: string, body: object): Observable<FoodpandaSettings> {
+    return id
+      ? this.api.put<FoodpandaSettings>(`/pos/foodpanda/outlets/${id}`, body, silent)
+      : this.api.post<FoodpandaSettings>('/pos/foodpanda/outlets', body, silent);
+  }
+
+  checkFoodpanda(): Observable<unknown> {
+    return this.api.post('/pos/foodpanda/check', {}, silent);
+  }
+
+  foodpandaStore(outletId: string): Observable<FoodpandaStore[]> {
+    return this.api
+      .get<{ items: FoodpandaStore[] }>(`/pos/foodpanda/outlets/${outletId}/store`, undefined, silent)
+      .pipe(map((p) => p.items ?? []));
+  }
+
+  setFoodpandaStore(outletId: string, body: { state: string; minutes: number; reason: string }): Observable<FoodpandaStore[]> {
+    return this.api
+      .put<{ items: FoodpandaStore[] }>(`/pos/foodpanda/outlets/${outletId}/store`, body, silent)
+      .pipe(map((p) => p.items ?? []));
+  }
+
+  foodpandaPayout(body: { received: string; commission: string; reference: string }): Observable<FoodpandaSettings> {
+    return this.api.post<FoodpandaSettings>('/pos/foodpanda/payouts', body, silent);
+  }
+
+  foodpandaOrders(): Observable<FoodpandaOrder[]> {
+    return this.api.list<FoodpandaOrder>('/pos/foodpanda/orders', undefined, silent).pipe(map((p) => p.data));
+  }
+
+  decideFoodpanda(id: string, body: FoodpandaDecideBody): Observable<FoodpandaOrder> {
+    return this.api.post<FoodpandaOrder>(`/pos/foodpanda/orders/${id}/decide`, body, silent);
+  }
+
+  matchFoodpanda(remote_key: string, item_id: string): Observable<unknown> {
+    return this.api.post('/pos/foodpanda/match', { remote_key, item_id }, silent);
+  }
+
+  foodpandaAction(id: string, action: 'handed-over' | 'seen' | 'send-again'): Observable<FoodpandaOrder> {
+    return this.api.post<FoodpandaOrder>(`/pos/foodpanda/orders/${id}/${action}`, {}, silent);
   }
 
   voidKitchenLine(

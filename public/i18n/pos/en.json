@@ -342,7 +342,8 @@
     "label": "Order type",
     "dine_in": "Dine-in",
     "takeaway": "Takeaway",
-    "delivery": "Delivery"
+    "delivery": "Delivery",
+    "foodpanda": "Foodpanda"
   },
   "menuGrid": {
     "button": "Menu",
@@ -533,5 +534,53 @@
     "marked": "{{ item }} is sold out until tomorrow morning.",
     "back": "{{ item }} is on sale again.",
     "part": "{{ item }} stays sold out: a dish or ingredient in it is sold out."
+  },
+  "foodpanda": {
+    "arrived": "A new Foodpanda order is waiting. Open Orders to accept it.",
+    "cancelled": "Cancelled by Foodpanda",
+    "read": "Understood, stop making it",
+    "answerIn": "{{ n }} min to answer",
+    "expired": "Time is up",
+    "test": "Test order: it is cooked but not sold.",
+    "soldOut": "Sold out",
+    "which": "Which item is {{ name }}?",
+    "findItem": "Type an item name",
+    "wanted": "wanted at {{ time }}",
+    "why": "Why can it not be made?",
+    "markSoldOut": "Also mark sold out for today, here and on Foodpanda",
+    "prep": "Cooking time",
+    "prepUsual": "Time Foodpanda set",
+    "ready": "Ready",
+    "courierHere": "The rider is here",
+    "notTold": "Foodpanda did not take the answer: {{ why }}",
+    "sendAgain": "Send again",
+    "handedOver": "Handed over",
+    "kind": {
+      "own_delivery": "Foodpanda rider collects",
+      "vendor_delivery": "We deliver",
+      "pickup": "Customer collects"
+    },
+    "pays": {
+      "none": "paid online",
+      "rider": "take {{ amount }} from the rider",
+      "customer": "take {{ amount }} from the customer"
+    },
+    "reason": {
+      "ITEM_UNAVAILABLE": "Dish not available",
+      "TOO_BUSY": "Too busy",
+      "CLOSED": "Closed",
+      "NO_PICKER": "No staff to prepare it",
+      "NO_COURIER": "No rider",
+      "BAD_WEATHER": "Bad weather",
+      "OUTSIDE_DELIVERY_AREA": "Outside our delivery area",
+      "ADDRESS_INCOMPLETE_MISSTATED": "Address incomplete or wrong",
+      "CARD_READER_NOT_AVAILABLE": "No card machine",
+      "MENU_ACCOUNT_SETTINGS": "Menu or price is wrong",
+      "FRAUD_PRANK": "Fake order",
+      "BLACKLISTED": "Blocked customer",
+      "TECHNICAL_PROBLEM": "Technical problem",
+      "WILL_NOT_WORK_WITH_PLATFORM": "We no longer work with Foodpanda",
+      "TEST_ORDER": "Test order"
+    }
   }
 }

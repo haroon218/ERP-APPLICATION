@@ -218,7 +218,8 @@
       "assetRegister": "Asset Register",
       "depreciation": "Depreciation",
       "assetCategories": "Asset Categories",
-      "orderFlow": "Order Flow"
+      "orderFlow": "Order Flow",
+      "foodpanda": "Foodpanda"
     },
     "sub": {
       "everyday": "Everyday",

@@ -342,7 +342,8 @@
     "label": "آرڈر کی قسم",
     "dine_in": "ڈائن اِن",
     "takeaway": "ٹیک اوے",
-    "delivery": "ڈیلیوری"
+    "delivery": "ڈیلیوری",
+    "foodpanda": "فوڈ پانڈا"
   },
   "menuGrid": {
     "button": "مینو",
@@ -533,5 +534,53 @@
     "marked": "{{ item }} کل صبح تک ختم ہے۔",
     "back": "{{ item }} دوبارہ فروخت پر ہے۔",
     "part": "{{ item }} ابھی ختم ہی ہے: اس کی کوئی ڈش یا جزو ختم ہے۔"
+  },
+  "foodpanda": {
+    "arrived": "فوڈ پانڈا کا نیا آرڈر انتظار میں ہے۔ قبول کرنے کے لیے آرڈرز کھولیں۔",
+    "cancelled": "فوڈ پانڈا نے منسوخ کر دیا",
+    "read": "سمجھ گئے، بنانا بند کریں",
+    "answerIn": "جواب کے لیے {{ n }} منٹ",
+    "expired": "وقت ختم ہو گیا",
+    "test": "آزمائشی آرڈر: پکتا ہے مگر فروخت نہیں ہوتا۔",
+    "soldOut": "ختم ہو چکا",
+    "which": "{{ name }} کون سا آئٹم ہے؟",
+    "findItem": "آئٹم کا نام لکھیں",
+    "wanted": "{{ time }} پر چاہیے",
+    "why": "یہ کیوں نہیں بن سکتا؟",
+    "markSoldOut": "آج کے لیے یہاں اور فوڈ پانڈا پر بھی ختم دکھائیں",
+    "prep": "پکانے کا وقت",
+    "prepUsual": "فوڈ پانڈا کا دیا ہوا وقت",
+    "ready": "تیار",
+    "courierHere": "رائیڈر پہنچ گیا ہے",
+    "notTold": "فوڈ پانڈا نے جواب نہیں لیا: {{ why }}",
+    "sendAgain": "دوبارہ بھیجیں",
+    "handedOver": "حوالے کر دیا",
+    "kind": {
+      "own_delivery": "فوڈ پانڈا کا رائیڈر لے گا",
+      "vendor_delivery": "ہم پہنچائیں گے",
+      "pickup": "گاہک خود لے گا"
+    },
+    "pays": {
+      "none": "آن لائن ادا شدہ",
+      "rider": "رائیڈر سے {{ amount }} لیں",
+      "customer": "گاہک سے {{ amount }} لیں"
+    },
+    "reason": {
+      "ITEM_UNAVAILABLE": "ڈش دستیاب نہیں",
+      "TOO_BUSY": "بہت مصروف",
+      "CLOSED": "بند ہے",
+      "NO_PICKER": "تیار کرنے والا عملہ نہیں",
+      "NO_COURIER": "رائیڈر نہیں",
+      "BAD_WEATHER": "خراب موسم",
+      "OUTSIDE_DELIVERY_AREA": "ڈیلیوری کے علاقے سے باہر",
+      "ADDRESS_INCOMPLETE_MISSTATED": "پتہ نامکمل یا غلط",
+      "CARD_READER_NOT_AVAILABLE": "کارڈ مشین نہیں",
+      "MENU_ACCOUNT_SETTINGS": "مینو یا قیمت غلط ہے",
+      "FRAUD_PRANK": "جعلی آرڈر",
+      "BLACKLISTED": "بلاک شدہ گاہک",
+      "TECHNICAL_PROBLEM": "تکنیکی مسئلہ",
+      "WILL_NOT_WORK_WITH_PLATFORM": "ہم اب فوڈ پانڈا کے ساتھ کام نہیں کرتے",
+      "TEST_ORDER": "آزمائشی آرڈر"
+    }
   }
 }

@@ -36,6 +36,7 @@ const auditLog = () => import('./audit-log.page').then((m) => m.AuditLogPage);
 const jobRuns = () => import('./job-runs.page').then((m) => m.JobRunsPage);
 const securityPolicy = () => import('./security-policy.page').then((m) => m.SecurityPolicyPage);
 const orderFlow = () => import('./order-flow.page').then((m) => m.OrderFlowPage);
+const foodpanda = () => import('./foodpanda.page').then((m) => m.FoodpandaPage);
 const kitchens = () => import('./kitchens.page').then((m) => m.KitchensPage);
 
 /** Company, branch and warehouse setup, users and POS registers. Text comes from the `settings` scope. */
@@ -86,6 +87,7 @@ export const SETTINGS_ROUTES: Routes = [
       { path: 'fiscal', title: 'Fiscal Devices', canActivate: [permissionGuard('pos.fiscal.manage')], loadComponent: fiscal },
       { path: 'coupons', title: 'Coupons', canActivate: [permissionGuard('pos.coupon.manage')], loadComponent: coupons },
       { path: 'order-flow', title: 'Order Flow', canActivate: [permissionGuard('pos.kitchen.setup')], loadComponent: orderFlow },
+      { path: 'foodpanda', title: 'Foodpanda', canActivate: [permissionGuard('pos.foodpanda.manage')], loadComponent: foodpanda },
       { path: 'kitchens', title: 'Kitchens', canActivate: [permissionGuard('pos.kitchen.setup')], loadComponent: kitchens },
       { path: 'delivery', title: 'Delivery', canActivate: [permissionGuard('pos.delivery.setup')], loadComponent: delivery },
     ],

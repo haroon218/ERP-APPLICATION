@@ -78,7 +78,11 @@ export function reasonLines(text: string): string[] {
                   <erp-decimal-input [precision]="0" [value]="'' + r.alert_minutes" (valueChange)="set(r, { alert_minutes: +$event || 0 })" [ariaLabel]="'settings.orderFlow.alert' | transloco" />
                 </erp-form-field>
               }
+              @if (r.order_type !== 'foodpanda') {
               <label class="check"><input type="checkbox" [checked]="r.free_change" (change)="set(r, { free_change: $any($event.target).checked })" /> {{ 'settings.orderFlow.free' | transloco }}</label>
+              } @else {
+                <p class="muted">{{ 'settings.orderFlow.foodpandaHint' | transloco }}</p>
+              }
             </div>
           </erp-card>
         }

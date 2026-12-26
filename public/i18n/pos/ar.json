@@ -342,7 +342,8 @@
     "label": "نوع الطلب",
     "dine_in": "محلي",
     "takeaway": "سفري",
-    "delivery": "توصيل"
+    "delivery": "توصيل",
+    "foodpanda": "فودباندا"
   },
   "menuGrid": {
     "button": "القائمة",
@@ -533,5 +534,53 @@
     "marked": "{{ item }} نافد حتى صباح الغد.",
     "back": "{{ item }} متاح من جديد.",
     "part": "{{ item }} ما زال نافدًا: أحد مكوناته نافد."
+  },
+  "foodpanda": {
+    "arrived": "طلب فودباندا جديد في الانتظار. افتح الطلبات لقبوله.",
+    "cancelled": "ألغته فودباندا",
+    "read": "مفهوم، أوقفوا التحضير",
+    "answerIn": "{{ n }} دقيقة للرد",
+    "expired": "انتهى الوقت",
+    "test": "طلب تجريبي: يُحضَّر ولا يُباع.",
+    "soldOut": "نفد",
+    "which": "أي صنف هو {{ name }}؟",
+    "findItem": "اكتب اسم الصنف",
+    "wanted": "مطلوب عند {{ time }}",
+    "why": "لماذا لا يمكن تحضيره؟",
+    "markSoldOut": "علّمه نافداً اليوم هنا وعلى فودباندا أيضاً",
+    "prep": "وقت التحضير",
+    "prepUsual": "الوقت الذي حددته فودباندا",
+    "ready": "جاهز",
+    "courierHere": "وصل المندوب",
+    "notTold": "لم تستلم فودباندا الرد: {{ why }}",
+    "sendAgain": "إعادة الإرسال",
+    "handedOver": "تم التسليم",
+    "kind": {
+      "own_delivery": "مندوب فودباندا يستلم",
+      "vendor_delivery": "نحن نوصّل",
+      "pickup": "العميل يستلم"
+    },
+    "pays": {
+      "none": "مدفوع عبر الإنترنت",
+      "rider": "خذ {{ amount }} من المندوب",
+      "customer": "خذ {{ amount }} من العميل"
+    },
+    "reason": {
+      "ITEM_UNAVAILABLE": "الطبق غير متوفر",
+      "TOO_BUSY": "مزدحم جداً",
+      "CLOSED": "مغلق",
+      "NO_PICKER": "لا يوجد موظف للتحضير",
+      "NO_COURIER": "لا يوجد مندوب",
+      "BAD_WEATHER": "طقس سيئ",
+      "OUTSIDE_DELIVERY_AREA": "خارج منطقة التوصيل",
+      "ADDRESS_INCOMPLETE_MISSTATED": "العنوان ناقص أو خاطئ",
+      "CARD_READER_NOT_AVAILABLE": "لا يوجد جهاز بطاقات",
+      "MENU_ACCOUNT_SETTINGS": "القائمة أو السعر خاطئ",
+      "FRAUD_PRANK": "طلب وهمي",
+      "BLACKLISTED": "عميل محظور",
+      "TECHNICAL_PROBLEM": "مشكلة تقنية",
+      "WILL_NOT_WORK_WITH_PLATFORM": "لم نعد نعمل مع فودباندا",
+      "TEST_ORDER": "طلب تجريبي"
+    }
   }
 }

@@ -7,9 +7,10 @@ import { ProblemDetails, toProblem } from '../core/errors/problem';
 import { IconComponent } from '../shared/ui/icon';
 import { ProblemNoteComponent } from '../shared/ui/problem-note';
 import { dec, formatQty } from '../shared/util/decimal';
+import { PosFoodpandaComponent, groupFoodpanda } from './pos-foodpanda';
 import { PosModalComponent } from './pos-modal';
 import { PosReasonComponent, minutesTo } from './pos-orders';
-import { KitchenStation, KitchenStatus, KitchenTicketLine, KitchenTicketRow, PosApi } from './pos.api';
+import { FoodpandaOrder, KitchenStation, KitchenStatus, KitchenTicketLine, KitchenTicketRow, PosApi } from './pos.api';
 
 const NEXT: Partial<Record<KitchenStatus, 'preparing' | 'ready' | 'served'>> = { new: 'preparing', preparing: 'ready', ready: 'served' };
 const RANK: Record<KitchenStatus, number> = { new: 0, preparing: 1, ready: 2, served: 3, voided: 4 };
@@ -36,7 +37,7 @@ export function ageTone(createdAt: string, now: number): { min: number; tone: ''
 @Component({
   selector: 'erp-kds-page',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TranslocoPipe, ProblemNoteComponent, IconComponent, PosModalComponent, PosReasonComponent],
+  imports: [TranslocoPipe, ProblemNoteComponent, IconComponent, PosModalComponent, PosReasonComponent, PosFoodpandaComponent],
   template: `
     <div class="kds">
       <header class="bar">
@@ -55,6 +56,9 @@ export function ageTone(createdAt: string, now: number): { min: number; tone: ''
         <span class="open"><b>{{ openCount() }}</b> {{ 'pos.kds.open' | transloco }}</span>
       </header>
       <erp-problem-note [problem]="problem()" />
+      @if (foodpanda().length) {
+        <pos-foodpanda class="cards" [orders]="foodpanda()" [waitingOnly]="true" (changed)="load()" />
+      }
       <main class="cards">
         @for (t of tickets(); track t.id) {
           @let age = ageOf(t);
@@ -176,6 +180,8 @@ export class KdsPage {
   protected readonly station = signal('');
   protected readonly showServed = signal(false);
   protected readonly tickets = signal<KitchenTicketRow[]>([]);
+  /** Foodpanda orders to answer, and cancelled ones nobody has read. */
+  protected readonly foodpanda = signal<FoodpandaOrder[]>([]);
   protected readonly busy = signal(false);
   protected readonly problem = signal<ProblemDetails | null>(null);
   protected readonly now = signal(Date.now());
@@ -253,6 +259,8 @@ export class KdsPage {
     try {
       this.tickets.set(await firstValueFrom(this.api.kitchenTickets(this.station(), this.showServed())));
       this.problem.set(null);
+      const g = groupFoodpanda((await firstValueFrom(this.api.orderBoard())).foodpanda ?? []);
+      this.foodpanda.set([...g.cancelled, ...g.waiting]);
     } catch (e: unknown) {
       this.problem.set(toProblem(e));
     }

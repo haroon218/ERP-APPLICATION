@@ -55,6 +55,7 @@ export const NAV: NavGroup[] = [
     items: [
       { label: 'Kitchen Display', route: '/kds', sub: 'Service', permission: ['pos.kitchen.view', 'pos.kitchen.prepare'], keywords: 'kitchen display kds chef cook ticket kot bar grill' },
       { label: 'Order Flow', route: '/settings/order-flow', sub: 'Service', permission: 'pos.kitchen.setup', keywords: 'restaurant accept reject order automatic manual role reason preparation time' },
+      { label: 'Foodpanda', route: '/settings/foodpanda', sub: 'Service', permission: 'pos.foodpanda.manage', keywords: 'restaurant foodpanda online order delivery platform outlet commission payout remote id' },
       { label: 'Tables', route: '/settings/tables', sub: 'Service', permission: 'pos.table.manage', keywords: 'restaurant dining table kitchen service charge waiter' },
       { label: 'Delivery', route: '/settings/delivery', sub: 'Service', permission: 'pos.delivery.setup', keywords: 'restaurant delivery area zone charge rider cash on delivery' },
       { label: 'Menu Choices', route: '/settings/menu-choices', sub: 'Menu', permission: 'pos.menu.manage', keywords: 'restaurant modifier variation size topping add-on extra choice option menu' },

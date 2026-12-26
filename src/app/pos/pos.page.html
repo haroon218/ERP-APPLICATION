@@ -114,7 +114,7 @@
         }
         <nav class="acts" [attr.aria-label]="'pos.actions' | transloco">
           <button type="button" (click)="newSale()"><erp-icon name="plus" /> {{ 'pos.newSale' | transloco }} <kbd>F1</kbd></button>
-          @if (tables().length && canKitchen()) {
+          @if (usesOrderTypes() && canKitchen()) {
             <button type="button" [class.alert]="orderCount()" (click)="openOrders()"><erp-icon name="pot" /> {{ 'pos.orders.button' | transloco }} @if (orderCount(); as n) { <b class="count">{{ n }}</b> }</button>
           }
           @if (canDelivery()) {
@@ -517,7 +517,8 @@
   }
   @case ('orders') {
     <pos-modal [heading]="'pos.orders.title' | transloco" width="720px" (closed)="closeModal()">
-      <pos-order-board [tickets]="board().tickets" [rejectReasons]="board().reject_reasons" [canSoldOut]="canSoldOut()" (changed)="loadBoard()" />
+      <pos-foodpanda [orders]="foodpanda()" (changed)="loadBoard()" />
+      <pos-order-board [tickets]="kitchenTickets()" [rejectReasons]="board().reject_reasons" [canSoldOut]="canSoldOut()" (changed)="loadBoard()" />
     </pos-modal>
   }
   @case ('delivery') {
