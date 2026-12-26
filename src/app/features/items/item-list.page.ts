@@ -8,9 +8,10 @@ import { ShortcutService } from '../../core/shortcuts/shortcut.service';
 import { LookupApi } from '../../shared/data/lookup.api';
 import { ButtonComponent, CardComponent, IconComponent, InputComponent, PageHeaderComponent, SelectComponent } from '../../shared/ui';
 import { DataGridComponent, GridColumn } from '../../shared/ui/data-grid';
+import { HIDDEN, moneyOrDash } from '../../shared/util/decimal';
 import { listState } from '../../shared/util/load';
 import { statusLabel } from '../../shared/util/status';
-import { ITEM_KIND, ItemRow, ItemsApi } from './items.api';
+import { kindName, ItemRow, ItemsApi } from './items.api';
 
 @Component({
   selector: 'erp-item-list-page',
@@ -63,7 +64,7 @@ export class ItemListPage {
   protected readonly category = signal<string | null>(null);
   protected readonly kind = signal<string | null>(null);
   protected readonly state = signal<string | null>('');
-  protected readonly kinds = ['stockable', 'kit', 'combo', 'service'].map((k) => ({ value: k, label: ITEM_KIND[k] }));
+  protected readonly kinds = ['stockable', 'kit', 'combo', 'service'].map((k) => ({ value: k, label: kindName({ item_type: k }, this.ctx.industry() === 'restaurant') }));
   protected readonly states = [
     { value: '', label: 'All in use' },
     { value: 'active', label: 'Active' },
@@ -87,10 +88,10 @@ export class ItemListPage {
       { field: 'name', header: 'Name' },
       { field: 'code', header: 'Code', width: '150px' },
       { field: 'category_id', header: 'Category', width: '170px', format: (r) => names.get(r.category_id ?? '') ?? '' },
-      { field: 'item_type', header: 'Kind', width: '120px', format: (r) => ITEM_KIND[r.item_type] ?? statusLabel(r.item_type) },
+      { field: 'item_type', header: 'Kind', width: '120px', format: (r) => kindName(r, this.ctx.industry() === 'restaurant') || statusLabel(r.item_type) },
       { field: 'base_uom', header: 'Unit', width: '80px' },
-      { field: 'last_cost', header: 'Cost', type: 'money', width: '120px' },
-      { field: 'sale_price', header: 'Sale price', type: 'money', width: '120px' },
+      { field: 'last_cost', header: 'Cost', type: 'money', width: '120px', format: (r) => (r.item_type === 'combo' ? HIDDEN : moneyOrDash(r.last_cost)) },
+      { field: 'sale_price', header: 'Sale price', type: 'money', width: '120px', format: (r) => (r.is_sold === false ? HIDDEN : moneyOrDash(r.sale_price)) },
       {
         field: 'status',
         header: 'Status',

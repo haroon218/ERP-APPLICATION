@@ -5,7 +5,7 @@ import { breakBulkDifference, estimateUnitCost, scaleBomQty } from './assembly/a
 import { defaultPurpose, openItemLabel, previewRows } from './credit/receive-payment.page';
 import { addMonths, defaultFirstDue, loanBody, loanSchedule } from './credit/loans.api';
 import { validateItem } from './items/item-form.page';
-import { ItemDetail, ItemUomRow, createRequest, patchRequest, simpleItemSchema, toFormSchema, valuesOf } from './items/items.api';
+import { ItemDetail, ItemUomRow, kindName, unusedFields, createRequest, patchRequest, simpleItemSchema, toFormSchema, valuesOf } from './items/items.api';
 import { unitBody, unitChoices, unitProblem, unitText } from './items/units-card';
 import { dualProblem, dualText } from './items/dual-unit-card';
 import { toItemRef } from '../shared/data/lookup.api';
@@ -252,6 +252,20 @@ describe('item form', () => {
 
   it('does not require create-only fields when editing', () => {
     expect(Object.keys(validateItem(schema, {}, true))).toEqual(['name', 'sale_price']);
+  });
+
+  it('an ingredient has no sale price and a dish has no cost price', () => {
+    expect(unusedFields('material')).toContain('sale_price');
+    expect(unusedFields('combo')).toContain('cost_price');
+    expect(unusedFields('stockable')).toEqual([]);
+    expect(unusedFields('stockable', false)).toContain('sale_price');
+    // Prices typed before the kind was changed are not sent.
+    expect(createRequest({ name: 'Flour', unit: 'kg', item_type: 'material', sale_price: '9', cost_price: '120' })).toEqual({ name: 'Flour', unit: 'kg', sale_price: '0', cost_price: '120', is_sold: false });
+    expect(createRequest({ name: 'Burger', unit: 'pcs', item_type: 'combo', sale_price: '650', cost_price: '99' })).toEqual({ name: 'Burger', unit: 'pcs', sale_price: '650', item_type: 'combo' });
+    expect(kindName({ item_type: 'stockable', is_sold: false }, true)).toBe('Ingredient');
+    expect(kindName({ item_type: 'combo' }, true)).toBe('Dish');
+    expect(patchRequest(1, { name: 'Flour', sale_price: '0', is_sold: false }, { status: 'active', is_sold: true }).is_sold).toBeFalse();
+    expect('is_sold' in patchRequest(1, { name: 'Flour', sale_price: '0', is_sold: true }, { status: 'active' })).toBeFalse();
   });
 
   it('builds the create body without empty values', () => {

@@ -923,7 +923,7 @@ export class PosPage {
   // ---------- item search and customer ----------
 
   protected readonly searchItems = (q: string): Observable<ItemRef[]> =>
-    this.sync.online() ? this.lookups.searchItems(q) : of([]);
+    this.sync.online() ? this.lookups.searchItems(q, { sold: true }) : of([]);
 
   protected async pickItem(item: ItemRef): Promise<void> {
     this.modal.set(null);

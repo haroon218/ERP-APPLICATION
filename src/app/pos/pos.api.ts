@@ -974,7 +974,7 @@ export class PosApi {
   /** Items for the menu grid (restaurants), with their categories. */
   menuTiles(): Observable<MenuTile[]> {
     return this.api
-      .list<MenuTile>('/inventory/items', { status: 'active', limit: 200 }, silent)
+      .list<MenuTile>('/inventory/items', { status: 'active', sold: true, limit: 200 }, silent)
       .pipe(map((p) => p.data));
   }
 

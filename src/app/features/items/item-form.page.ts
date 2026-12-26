@@ -39,7 +39,6 @@ import { HIDDEN, dec, formatMoney, formatQty, moneyOrDash, percent, sub } from '
 import { statusLabel } from '../../shared/util/status';
 import {
   FormField,
-  ITEM_KIND,
   ITEM_TYPES,
   ItemDetail,
   ItemFormSchema,
@@ -54,6 +53,9 @@ import {
   simpleItemSchema,
   toFormSchema,
   valuesOf,
+  MATERIAL,
+  kindName,
+  unusedFields,
 } from './items.api';
 import { BrandBarcodesCardComponent } from './brand-barcodes-card';
 import { CostingCardComponent } from './costing-card';
@@ -69,16 +71,29 @@ import { ItemStockTabComponent, stockTotals } from './item-stock-tab';
 import { PriceCheckComponent } from './price-check';
 import { RecipeApi, recipeKind } from './recipe.api';
 
+/** The kinds of item in a restaurant's words. */
+const FOOD_KINDS: Record<string, string> = {
+  combo: 'Dish (cooked to order from its recipe)',
+  material: 'Ingredient (you buy it and cook with it)',
+  stockable: 'Ready item (you buy it and sell it as it is)',
+};
+const FOOD_HINTS: Record<string, string> = {
+  combo: 'Like a burger or karahi. Next you add its recipe, and the recipe gives its cost.',
+  material: 'Like flour, chicken or oil. You do not sell it, so there is no sale price.',
+  stockable: 'Like a bottled drink. It has a cost and a sale price.',
+};
+
 /** Validates values against the schema. Returns messages keyed by field. */
 export function validateItem(
   schema: ItemFormSchema,
   values: ItemValues,
   editing = false,
+  unused: string[] = [],
 ): Record<string, string> {
   const errors: Record<string, string> = {};
   for (const section of schema.sections) {
     for (const f of section.fields) {
-      if (editing && f.createOnly) continue;
+      if ((editing && f.createOnly) || unused.includes(f.key)) continue;
       const v = values[f.key];
       if (f.required && (v === undefined || v === null || v === ''))
         errors[f.key] = `${f.label} is required.`;
@@ -154,10 +169,10 @@ export function validateItem(
             <div [class.bad]="low()"><b>{{ onHand() }}</b><span>On hand{{ low() ? ', below the reorder level' : '' }}</span></div>
             <div><b>{{ stockValue() }}</b><span>Stock value</span></div>
           }
-          <div><b>{{ money(it.sale_price) }}</b><span>Sale price per {{ it.base_uom }}</span></div>
+          @if (it.is_sold !== false) {<div><b>{{ money(it.sale_price) }}</b><span>Sale price per {{ it.base_uom }}</span></div>}
           @if (it.item_type !== 'combo') {
             <div><b>{{ money(it.last_cost) }}</b><span>Last cost per {{ it.base_uom }}</span></div>
-            <div><b>{{ margin() }}</b><span>Margin</span></div>
+            @if (it.is_sold !== false) {<div><b>{{ margin() }}</b><span>Margin</span></div>}
           } @else if (dishCost(); as cost) {
             <div><b>{{ money(cost) }}</b><span>Cost of its recipe today</span></div>
             <div><b>{{ dishMargin() }}</b><span>Margin</span></div>
@@ -180,7 +195,7 @@ export function validateItem(
             <erp-card>
               @for (g of groups(); track g.title) {
                 <erp-form-section [title]="g.title" [help]="g.help">
-                  @if (g.title === 'Stock' && !id()) {<ng-container [ngTemplateOutlet]="kind" />}
+                  @if (g.title === (food() ? 'Item' : 'Stock') && !id()) {<ng-container [ngTemplateOutlet]="kind" />}
                   @for (f of g.fields; track f.key) {
                     <ng-container [ngTemplateOutlet]="field" [ngTemplateOutletContext]="{ $implicit: f }" />
                   }
@@ -188,6 +203,11 @@ export function validateItem(
                     <erp-form-field label="Status" hint="A blocked or discontinued item cannot be bought or sold.">
                       <erp-select [options]="itemStates" [value]="text({ key: 'status', label: '', type: 'select' }) || detail()!.status" (valueChange)="set('status', $event)" ariaLabel="Status" />
                     </erp-form-field>
+                    @if (stockItem()) {
+                      <erp-form-field label="Do you sell it?" [hint]="sold() ? 'It is offered at the till.' : 'You only buy and use it. The till does not show it, and it needs no sale price.'">
+                        <erp-select [options]="soldOptions()" [value]="sold() ? 'yes' : 'no'" (valueChange)="set('is_sold', $event !== 'no')" ariaLabel="Do you sell it?" />
+                      </erp-form-field>
+                    }
                   }
                 </erp-form-section>
               }
@@ -379,14 +399,22 @@ export class ItemFormPage {
   /** Count and weight need a second unit before they can be switched on: this opens their setup. */
   protected readonly dualSetup = signal(false);
   protected readonly dualText = SECTION_TEXT['dual_unit'];
-  private readonly food = computed(() => this.context.industry() === 'restaurant');
+  protected readonly food = computed(() => this.context.industry() === 'restaurant');
   /** A restaurant's dish is a combo: it takes its ingredients out of stock when it is sold (ADR-0015). */
-  protected readonly itemTypes = computed(() => (this.food() ? ITEM_TYPES.map((t) => (t.value === 'combo' ? { ...t, label: 'Dish made to order (uses its recipe when sold)' } : t)) : ITEM_TYPES));
+  protected readonly itemTypes = computed(() => (this.food() ? ITEM_TYPES.map((t) => ({ ...t, label: FOOD_KINDS[t.value] ?? t.label })) : ITEM_TYPES));
   protected readonly kindHint = computed(() =>
     this.food()
-      ? 'Choose Dish for food you cook, then say what goes into it. Choose Stock item for ingredients and bottled drinks.'
+      ? (FOOD_HINTS[this.newKind()] ?? '')
       : 'Most items are stock items. A kit is put together from parts; a combo sells parts together.',
   );
+  private readonly newKind = computed(() => String(this.values()['item_type'] || 'stockable'));
+  protected readonly sold = computed(() => this.values()['is_sold'] !== false);
+  protected readonly soldOptions = computed(() => [
+    { value: 'yes', label: 'Yes' },
+    { value: 'no', label: this.food() ? 'No, it is an ingredient' : 'No, it is a material' },
+  ]);
+  /** Fields this kind of item has no use for: not shown and not asked for. */
+  private readonly unused = computed(() => (this.id() ? unusedFields(this.detail()?.item_type ?? '', this.sold()) : unusedFields(this.newKind())));
   protected readonly itemStates = ['active', 'blocked', 'discontinued'].map((s) => ({ value: s, label: statusLabel(s) }));
   protected readonly statusLabel = statusLabel;
   protected readonly money = moneyOrDash;
@@ -396,17 +424,18 @@ export class ItemFormPage {
 
   /** The basic fields of the form in their groups. */
   protected readonly groups = computed(() => {
-    const fields = this.schema()?.sections.find((x) => x.id === 'basic')?.fields ?? [];
+    const unused = this.unused();
+    const fields = (this.schema()?.sections.find((x) => x.id === 'basic')?.fields ?? []).filter((f) => !unused.includes(f.key));
     // A saved item's cost is in the figures above and its barcodes have their own tab.
     return groupFields(this.id() ? fields.filter((f) => f.key !== 'barcode' && f.key !== 'cost_price') : fields);
   });
   protected readonly sections = computed(() => this.schema()?.sections.filter((x) => x.id !== 'basic') ?? []);
   protected readonly subtitle = computed(() => {
     const d = this.detail();
-    if (!this.id()) return 'Only the name, unit and sale price are needed.';
+    if (!this.id()) return this.newKind() === MATERIAL ? 'Only the name and unit are needed.' : 'Only the name, unit and sale price are needed.';
     if (!d) return '';
     const cat = this.options.categories.find((c) => c.value === d.category_id)?.label;
-    return [d.code, ITEM_KIND[d.item_type] ?? statusLabel(d.item_type), cat].filter(Boolean).join(' · ');
+    return [d.code, kindName(d, this.food()) || statusLabel(d.item_type), cat].filter(Boolean).join(' · ');
   });
   /** A combo has no cost of its own: its recipe at today's stock cost (empty without a recipe). */
   protected readonly dishCost = signal('');
@@ -671,7 +700,7 @@ export class ItemFormPage {
     const schema = this.schema();
     if (!schema || this.saving()) return;
     const id = this.id();
-    const errors = validateItem(schema, this.values(), !!id);
+    const errors = validateItem(schema, this.values(), !!id, this.unused());
     this.errors.set(errors);
     this.saveError.set(null);
     if (Object.keys(errors).length) {

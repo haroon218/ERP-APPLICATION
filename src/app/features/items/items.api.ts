@@ -49,6 +49,8 @@ export interface ItemDetail {
   uoms?: { uom_id: string; code: string; factor: string }[] | null;
   deleted_at?: string | null;
   status: string;
+  /** False for an ingredient or material: bought and used, never offered at the till. */
+  is_sold?: boolean;
   version: number;
   /** Not in the item record today; shown when a stock-aware list sends it. */
   on_hand?: string;
@@ -68,6 +70,14 @@ export const ITEM_KIND: Record<string, string> = {
   finished: 'Finished good',
   finished_good: 'Finished good',
 };
+
+/** What kind of item it is, in the words of the trade: a restaurant's combo is a dish. */
+export function kindName(item: Pick<ItemDetail, 'item_type' | 'is_sold'>, food: boolean): string {
+  if (item.is_sold === false) return food ? 'Ingredient' : 'Material';
+  if (food && item.item_type === 'combo') return 'Dish';
+  if (food && item.item_type === 'stockable') return 'Ready item';
+  return ITEM_KIND[item.item_type] ?? '';
+}
 
 /** POST /inventory/items/{id}/variants. Overrides are keyed by the combination, e.g. "M/Black". */
 export interface VariantInput {
@@ -130,6 +140,8 @@ export interface CreateItemRequest {
   cost_price?: string;
   category_id?: string;
   reorder_level?: string;
+  /** False: an ingredient or material, never offered at the till. */
+  is_sold?: boolean;
 }
 
 /** GET/PUT /inventory/items/{id}/pharma (ADR-0048). */
@@ -196,6 +208,7 @@ export interface ItemPatch {
   collection?: string;
   /** Bakery (X4): days a batch sells; 0 clears. */
   shelf_life_days?: number;
+  is_sold?: boolean;
 }
 
 /** GET /inventory/items/{id}/variant-grid (X6): sizes × colours with stock. */
@@ -687,6 +700,16 @@ export class ItemsApi {
 
 type Options = { value: string; label: string }[];
 
+/** Kind on the New Item screen only: a stock item with is_sold = false. */
+export const MATERIAL = 'material';
+
+/** Prices a kind of item has no use for: a dish costs what its recipe costs, an ingredient is never sold. */
+export function unusedFields(kind: string, sold = true): string[] {
+  if (kind === MATERIAL || !sold) return ['sale_price', 'min_price'];
+  if (kind === 'combo') return ['cost_price', 'reorder_level'];
+  return [];
+}
+
 /** The six simple fields (spec Scenario 0). Keys are the API's field keys. */
 /**
  * Kinds of item the New Item screen offers, outside the six simple fields (docs/22 §4: a simple item needs
@@ -694,6 +717,7 @@ type Options = { value: string; label: string }[];
  */
 export const ITEM_TYPES: Options = [
   { value: 'stockable', label: 'Stock item' },
+  { value: MATERIAL, label: 'Material or supply (bought and used, not sold)' },
   { value: 'kit', label: 'Kit (made from parts, kept in stock)' },
   { value: 'combo', label: 'Combo (parts sold together, no stock of its own)' },
   { value: 'service', label: 'Service (no stock)' },
@@ -723,7 +747,7 @@ function basicFields(units: Options, categories: Options): Record<string, FormFi
       type: 'decimal',
       precision: 2,
       createOnly: true,
-      hint: 'Later purchases update the cost.',
+      hint: 'Optional. What you pay for one unit. Your purchases keep it up to date.',
     },
     sale_price: {
       key: 'sale_price',
@@ -731,6 +755,7 @@ function basicFields(units: Options, categories: Options): Record<string, FormFi
       type: 'decimal',
       precision: 2,
       required: true,
+      hint: 'What the customer pays for one unit.',
     },
     code: { key: 'code', label: 'Code', type: 'text', hint: 'Empty = the next number is given.', createOnly: true },
     description: { key: 'description', label: 'Description', type: 'text', hint: 'Shown on quotations and in the item search.' },
@@ -923,6 +948,7 @@ export function valuesOf(item: ItemDetail): ItemValues {
     sale_price: item.sale_price,
     category_id: item.category_id ?? null,
     reorder_level: item.reorder_level ? trimZeros(item.reorder_level) : '',
+    ...(item.is_sold === false ? { is_sold: false } : {}),
     // Only an item with a shelf life carries the key, so a save never clears one it did not show.
     ...(item.description ? { description: item.description } : {}),
     ...(item.min_price ? { min_price: item.min_price } : {}),
@@ -941,23 +967,27 @@ const str = (v: string | boolean | null | undefined): string =>
 
 /** POST body for a new item; empty optional values are left out (the API rejects "" for numbers and ids). */
 export function createRequest(v: ItemValues): CreateItemRequest {
+  const kind = str(v['item_type']);
+  // A price typed before the kind was changed is not sent.
+  const unused = unusedFields(kind);
+  const use = (key: string) => (unused.includes(key) ? '' : str(v[key]));
   const body: CreateItemRequest = {
     name: str(v['name']),
     unit: str(v['unit']),
-    sale_price: str(v['sale_price']),
+    sale_price: kind === MATERIAL ? '0' : str(v['sale_price']),
   };
-  if (str(v['item_type']) && str(v['item_type']) !== 'stockable')
-    body.item_type = str(v['item_type']);
+  if (kind === MATERIAL) body.is_sold = false;
+  else if (kind && kind !== 'stockable') body.item_type = kind;
   if (str(v['code'])) body.code = str(v['code']);
   if (str(v['barcode'])) body.barcode = str(v['barcode']);
-  if (str(v['cost_price'])) body.cost_price = str(v['cost_price']);
+  if (use('cost_price')) body.cost_price = use('cost_price');
   if (str(v['category_id'])) body.category_id = str(v['category_id']);
-  if (str(v['reorder_level'])) body.reorder_level = str(v['reorder_level']);
+  if (use('reorder_level')) body.reorder_level = use('reorder_level');
   return body;
 }
 
 /** PATCH body: only what the simple form can change on an existing item. */
-export function patchRequest(version: number, v: ItemValues, was?: Pick<ItemDetail, 'min_price' | 'status'> | null): ItemPatch {
+export function patchRequest(version: number, v: ItemValues, was?: Pick<ItemDetail, 'min_price' | 'status' | 'is_sold'> | null): ItemPatch {
   // The lowest price needs the price permission even when it is sent unchanged, so it goes only when changed.
   const min = str(v['min_price']) || '0';
   const minChanged = 'min_price' in v && !dec(min).eq(dec(was?.min_price || '0'));
@@ -970,6 +1000,7 @@ export function patchRequest(version: number, v: ItemValues, was?: Pick<ItemDeta
     ...('description' in v ? { description: str(v['description']) } : {}),
     ...(minChanged ? { min_price: min } : {}),
     ...(str(v['status']) && was && str(v['status']) !== was.status ? { status: str(v['status']) } : {}),
+    ...(typeof v['is_sold'] === 'boolean' && was && v['is_sold'] !== (was.is_sold ?? true) ? { is_sold: v['is_sold'] } : {}),
     // Sent once the field was filled or emptied; untouched items keep theirs.
     ...('shelf_life_days' in v ? { shelf_life_days: shelfLifeDays(v['shelf_life_days']) } : {}),
   };
